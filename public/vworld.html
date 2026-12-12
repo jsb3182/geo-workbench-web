@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="referrer" content="origin">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob: https://*.vworld.kr; style-src 'unsafe-inline' https://*.vworld.kr; connect-src blob: data: https://*.vworld.kr; img-src blob: data: https://*.vworld.kr; font-src data: https://*.vworld.kr; worker-src blob: https://*.vworld.kr; base-uri 'none'; form-action 'none'">
+  <title>브이월드 3D 지도</title>
+  <style>html,body,#vmap{width:100%;height:100%;margin:0;overflow:hidden;background:#e6edf4}</style>
+  <script>
+    // 브이월드 로더가 문서를 직접 작성하므로 독립된 지도 문서에서 동기 실행한다.
+    const initKey = window.frameElement?.mapKey?.()
+    if (initKey) document.write('<script src="https://map.vworld.kr/js/webglMapInit.js.do?version=3.0&amp;apiKey='+encodeURIComponent(initKey)+'"><\/script>')
+  </script>
+</head>
+<body><div id="vmap"></div></body>
+</html>

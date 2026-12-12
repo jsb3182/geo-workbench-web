@@ -5,6 +5,8 @@ test('공개판에서 합성 주소 101건을 브라우저 안에서 일괄 변�
   test.skip(process.env.TEST_DEMO!=='1','공개 예제 빌드 전용 검사')
   await page.goto('./')
   await expect(page.locator('[data-ready="true"]')).toBeVisible()
+  await page.getByRole('button',{name:'예제',exact:true}).click()
+  await expect(page.locator('.legend')).toBeVisible()
   const origin=new URL(page.url()).origin
   const sent:string[]=[]
   page.on('request',req=>{

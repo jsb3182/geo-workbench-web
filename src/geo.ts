@@ -12,6 +12,7 @@ export const shape=(g:Geometry,from=5186,to=4326):Geometry=>{
 }
 export const feature=(geometry:Geometry,properties:Record<string,any>={}):Feature=>({type:'Feature',geometry,properties})
 export const collection=(features:Feature[]):FeatureCollection=>({type:'FeatureCollection',features})
+export const seoul:XY=[126.97838,37.5664]
 export const center:XY=[127,38]
 const point=(x:number,y:number)=>xy([200000+x*.966-y*.259,600000+x*.259+y*.966])
 function box(x:number,y:number,w:number,h:number,kind:string):Feature{
@@ -35,7 +36,11 @@ function district(){
     for(let a=0;a<4;a++)for(let b=0;b<3;b++){
       const seed=Math.abs(i*43+j*17+a*7+b*11)
       f.push(box(x+a*33,y+b*28,33,28,'plot'))
-      if(seed%11)f.push(box(x+4+a*33,y+4+b*28,16+seed%10,11+seed%10,'building'))
+      if(seed%11){
+        const house=box(x+4+a*33,y+4+b*28,16+seed%10,11+seed%10,'building')
+        house.properties!.height=6+(seed%8)*3+(seed%17===0?24:0)
+        f.push(house)
+      }
     }
   }
   for(const y of [-56,48,258])f.push(box(-1400,y,2800,8,'avenue'))
@@ -52,9 +57,12 @@ function district(){
   return collection(f)
 }
 const demo=district()
+export function tileURL(layer:string,key:string){
+  return 'https://api.vworld.kr/req/wmts/1.0.0/'+encodeURIComponent(key)+'/'+layer+'/{z}/{y}/{x}.'+(layer==='Satellite'?'jpeg':'png')
+}
 export function style(mode:string,key:string):StyleSpecification{
   const offline=mode==='예제'
-  const tiles=(type:string)=>({type:'raster' as const,tiles:['https://api.vworld.kr/req/wmts/1.0.0/'+encodeURIComponent(key)+'/'+type+'/{z}/{y}/{x}.'+(type==='Satellite'?'jpeg':'png')],tileSize:256,maxzoom:19})
+  const tiles=(type:string)=>({type:'raster' as const,tiles:[tileURL(type,key)],tileSize:256,maxzoom:19})
   return {version:8,sources:offline?{demo:{type:'geojson',data:demo}}:
     {base:tiles(mode==='기본'?'Base':'Satellite'),hybrid:tiles('Hybrid')},
     layers:offline?[
@@ -66,6 +74,9 @@ export function style(mode:string,key:string):StyleSpecification{
       {id:'waterway',type:'fill',source:'demo',filter:['has','waterway'],paint:{
         'fill-color':['match',['get','kind'],'park','#bbdfbe','river','#9bd3ef','#fff9df'],
         'fill-antialias':false
-      }}
+      }},
+      {id:'buildings',type:'fill-extrusion',source:'demo',filter:['==','kind','building'],layout:{visibility:'none'},
+        paint:{'fill-extrusion-color':['interpolate',['linear'],['get','height'],6,'#f4f2e8',29,'#becfdd',50,'#94b1c8'],
+          'fill-extrusion-height':['get','height'],'fill-extrusion-vertical-gradient':true}}
     ]:[{id:'base',type:'raster',source:'base'},{id:'hybrid',type:'raster',source:'hybrid',layout:{visibility:mode==='하이브리드'?'visible':'none'}}]}
 }

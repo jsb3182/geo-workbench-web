@@ -1,20 +1,77 @@
 <script setup lang="ts">
-import {onMounted,onBeforeUnmount,ref,watch} from 'vue'
+import {onMounted,onBeforeUnmount,ref,watch,computed} from 'vue'
 import maplibre from 'maplibre-gl'
-import {LocateFixed,Plus,Minus,Compass} from 'lucide-vue-next'
+import {LocateFixed,Plus,Minus,Compass,RotateCcw,RotateCw,Building2} from 'lucide-vue-next'
 import type {Feature,Geometry} from 'geojson'
-import {center,style,collection,labels,xy,type XY} from './geo'
+import {openGlobe,type Camera} from './globe'
+import {seoul,center,style,collection,labels,xy,type XY} from './geo'
 
-const props=defineProps<{features:Feature[],mode:string,token:string,location?:XY}>()
-const emit=defineEmits<{click:[p:XY],status:[p:XY,z:number],error:[text:string]}>()
+const props=defineProps<{features:Feature[],mode:string,token:string,location?:XY,three:boolean}>()
+const emit=defineEmits<{click:[p:XY],status:[p:XY,z:number],error:[text:string],flat:[]}>()
 const root=ref<HTMLElement>()
 const ready=ref(false)
+const host=ref<HTMLElement>()
+const loading=ref(false),buildings=ref(true),tilt=ref(52),angle=ref(0)
+const real=()=>props.mode!=='예제'
+const active=computed(()=>props.three&&real())
+let globe:ReturnType<typeof openGlobe>|undefined
+const label=computed(()=>active.value?'브이월드 3D':props.three?'입체 예제':'평면')
+const report=(p:XY,z:number)=>emit('status',xy(p,4326,5186),z)
+function camera():Camera{
+  return {center:map.getCenter().toArray() as XY,zoom:map.getZoom(),bearing:map.getBearing()}
+}
+function applyCamera(c:Camera){
+  map.jumpTo({...c,pitch:0})
+  angle.value=c.bearing
+  report(c.center,c.zoom)
+}
+function sync(){
+  const v=props.three&&!real()
+  if(map.getLayer('buildings'))map.setLayoutProperty('buildings','visibility',v&&buildings.value?'visible':'none')
+  if(!active.value)map.jumpTo({pitch:v?tilt.value:0})
+}
+function stopGlobe(){
+  loading.value=false
+  if(!globe)return
+  const prev=globe
+  globe=undefined
+  const c=prev.view()
+  prev.close()
+  applyCamera(c)
+}
+function startGlobe(){
+  if(!active.value||!host.value)return
+  loading.value=true
+  const instance=openGlobe(host.value,props.token,{
+    camera:camera(),mode:props.mode,buildings:buildings.value,tilt:tilt.value,
+    click:p=>emit('click',p),move:p=>report(p,globe?.view().zoom??map.getZoom()),
+    changed:c=>{angle.value=c.bearing;report(c.center,c.zoom)},
+    ready:()=>{loading.value=false;ready.value=true},
+    fail:()=>{
+      if(globe!==instance)return
+      stopGlobe()
+      emit('flat')
+      emit('error','3D 지도를 열지 못해 2D로 전환했습니다. WebGL과 브이월드 인증 상태를 확인하세요.')
+    }
+  })
+  globe=instance
+  globe.draw(props.features,props.location)
+}
+function navigate(delta:number,rotation?:number){
+  const c=globe?.view()??camera()
+  const next={...c,zoom:Math.max(6,Math.min(21,c.zoom+delta)),bearing:rotation===undefined?c.bearing:rotation===0?0:c.bearing+rotation}
+  if(globe)globe.fly(next)
+  else map.easeTo({...next,duration:220})
+}
+watch(buildings,on=>{globe?.building(on);sync()})
+watch(tilt,v=>{globe?.tilt(v);sync()})
 let map:maplibre.Map
 let pin:maplibre.Marker|undefined
 let tags:maplibre.Marker[]=[]
 let observer:ResizeObserver
 function draw(){
-  if(!map?.isStyleLoaded()&&!map?.getSource('result'))return
+  if(active.value&&globe)return
+  if(!map?.getSource('demo')&&!map?.getSource('base'))return
   const data=collection(props.features)
   if(map.getSource('result'))(map.getSource('result') as maplibre.GeoJSONSource).setData(data)
   else{
@@ -35,6 +92,7 @@ function draw(){
     element.setAttribute('role','presentation')
   }
   ready.value=true
+  sync()
 }
 function fit(rows:Feature[],zoom=19){
   if(!map || !rows.length)return
@@ -42,40 +100,75 @@ function fit(rows:Feature[],zoom=19){
   function add(coords:any){ if(typeof coords[0]==='number')bounds.extend(coords as XY);else coords.forEach(add) }
   function extend(g:Geometry){ if(g.type==='GeometryCollection')g.geometries.forEach(extend);else add(g.coordinates) }
   rows.forEach(f=>extend(f.geometry))
-  if(!bounds.isEmpty())map.fitBounds(bounds,{padding:54,maxZoom:zoom,duration:0})
+  if(!bounds.isEmpty()){
+    map.fitBounds(bounds,{padding:54,maxZoom:zoom,duration:0})
+    globe?.fly(camera())
+    sync()
+  }
 }
-function bbox(){const b=map.getBounds();return [b.getWest(),b.getSouth(),b.getEast(),b.getNorth()]}
-function home(){map.jumpTo({center,zoom:16.65,bearing:0})}
-defineExpose({fit,bbox,home})
+function bbox(){if(globe)applyCamera(globe.view());const b=map.getBounds();return [b.getWest(),b.getSouth(),b.getEast(),b.getNorth()]}
+function home(){
+  map.jumpTo({center:real()?seoul:center,zoom:real()?16:16.65,bearing:0})
+  globe?.fly(camera())
+  sync()
+}
+function focus(){return globe?.view().center??camera().center}
+defineExpose({fit,bbox,home,focus})
 onMounted(()=>{
-  map=new maplibre.Map({container:root.value!,style:style(props.mode,props.token),attributionControl:false,center,zoom:16.65,maxZoom:22})
+  map=new maplibre.Map({container:root.value!,style:style(props.mode,props.token),attributionControl:false,center:real()?seoul:center,zoom:real()?16:16.65,maxPitch:70,maxZoom:22})
   map.addControl(new maplibre.ScaleControl({unit:'metric'}),'bottom-left')
+  report(camera().center,map.getZoom())
   map.on('style.load',draw)
+  map.on('rotate',()=>{if(!globe)angle.value=map.getBearing()})
   map.on('load',draw)
   map.on('error',()=>{if(props.mode!=='예제')emit('error','지도 타일을 읽지 못했습니다. 브이월드 인증키와 허용 도메인을 확인하세요.')})
   map.on('click',e=>emit('click',e.lngLat.toArray() as XY))
   map.on('mousemove',e=>emit('status',xy(e.lngLat.toArray(),4326,5186),map.getZoom()))
   map.on('zoomend',()=>{
+    if(globe)return
     emit('status',xy(map.getCenter().toArray(),4326,5186),map.getZoom())
     for(const tag of tags)tag.getElement().hidden=map.getZoom()<15.7
   })
   observer=new ResizeObserver(()=>map.resize())
   observer.observe(root.value!)
 })
-watch(()=>props.features,draw)
-watch(()=>[props.mode,props.token],()=>{ready.value=false;map.setStyle(style(props.mode,props.token),{diff:false})})
+watch(()=>props.features,()=>{draw();globe?.draw(props.features,props.location)})
+watch(()=>[props.mode,props.token,props.three] as const,([m,k],[old,prior,was3D])=>{
+  const crossing=(old==='예제')!==(m==='예제')
+  if(globe&&(!active.value||k!==prior))stopGlobe()
+  if(crossing)home()
+  if(!active.value&&(m!==old||k!==prior||was3D&&old!=='예제')){
+    ready.value=false
+    tags.forEach(t=>t.remove());tags=[]
+    map.setStyle(style(m,k),{diff:false})
+  }
+  sync()
+  if(active.value&&!globe)startGlobe()
+  else if(globe&&m!==old)globe.layer(m)
+})
 watch(()=>props.location,p=>{
+  globe?.draw(props.features,p)
   pin?.remove()
   if(p)pin=new maplibre.Marker({color:'#135ad7'}).setLngLat(p).addTo(map)
 })
-onBeforeUnmount(()=>{observer.disconnect();map.remove()})
+onBeforeUnmount(()=>{observer.disconnect();stopGlobe();map.remove()})
 </script>
 <template>
-  <div class="map" ref="root" :data-ready="ready" aria-label="공간정보 지도"></div>
+  <div class="map" ref="root" :data-ready="ready&&!loading" :data-view="label" aria-label="공간정보 지도" :aria-hidden="active" :inert="active"></div>
+  <div ref="host" v-show="active" class="globe-host"></div>
+  <div v-if="loading" class="map-loading" role="status">브이월드 3D 지형 로딩 중…</div>
   <div class="controls">
-    <button aria-label="북쪽 정렬" @click="map.resetNorth()"><Compass/></button>
-    <button aria-label="확대" @click="map.zoomIn()"><Plus/></button>
-    <button aria-label="축소" @click="map.zoomOut()"><Minus/></button>
-    <button aria-label="예제 위치로" @click="home"><LocateFixed/></button>
+    <button aria-label="북쪽 정렬" title="북쪽 정렬" @click="navigate(0,0)"><Compass :style="{transform:'rotate('+(-angle)+'deg)'}"/></button>
+    <button aria-label="확대" title="확대" @click="navigate(1)"><Plus/></button>
+    <button aria-label="축소" title="축소" @click="navigate(-1)"><Minus/></button>
+    <button :aria-label="real()?'서울시청으로':'예제 위치로'" :title="real()?'서울시청으로':'예제 위치로'" @click="home"><LocateFixed/></button>
+    <template v-if="three">
+      <button aria-label="왼쪽 회전" title="왼쪽 30도 회전" @click="navigate(0,-30)"><RotateCcw/></button>
+      <button aria-label="오른쪽 회전" title="오른쪽 30도 회전" @click="navigate(0,30)"><RotateCw/></button>
+    </template>
+  </div>
+  <div v-if="three" class="scene-tools" aria-label="3D 보기 설정">
+    <button :aria-pressed="buildings" @click="buildings=!buildings"><Building2/>건물</button>
+    <label>기울기<input aria-label="기울기" v-model.number="tilt" type="range" min="0" max="68" step="1"><span>{{tilt}}°</span></label>
   </div>
 </template>

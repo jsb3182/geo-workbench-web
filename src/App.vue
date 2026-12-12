@@ -5,24 +5,36 @@ import type {Feature,Geometry} from 'geojson'
 import MapView from './MapView.vue'
 import {xy,sample,center,shape,feature,type XY} from './geo'
 import {request} from './api'
+import {validKey,addressLookup} from './vworld'
+const props=defineProps<{sharedKey?:string}>()
+const shared=props.sharedKey||''
+const three=ref(false)
+const keyError=ref('')
+let pendingMode=''
 const tools=['지오코딩','필지 검색','데이터 추출','스냅 검수']
 const icons=[MapPin,Scan,FileDown,Waypoints]
 const modes=['예제','기본','위성','하이브리드']
 const layers:Record<string,string>={LP_PA_CBND_BUBUN:'연속지적도',LT_C_UQ111:'도시지역',LT_C_UQ112:'관리지역',LT_C_UQ113:'농림지역',LT_C_UQ114:'자연환경보전지역',LT_C_UD801:'지구단위계획',LT_C_SPBD:'건물',LT_C_ADSIDO_INFO:'시도',LT_C_ADSIGG_INFO:'시군구',LT_C_ADEMD_INFO:'읍면동'}
 const view=ref<InstanceType<typeof MapView>>()
-const tab=ref(0),sub=ref('단건 조회'),mode=ref('예제'),key=ref(''),draft=ref(''),config=ref(false)
+const tab=ref(0),sub=ref('단건 조회'),mode=ref(shared?'하이브리드':'예제'),key=ref(shared),draft=ref(''),config=ref(false)
 const sidebar=ref(window.innerWidth>=720),drawer=ref(false),busy=ref(false),message=ref(''),warning=ref('')
-const features=ref<Feature[]>(sample),location=ref<XY>(),mouse=ref<XY>([200000,600000]),zoom=ref(16.65)
-const input=ref(import.meta.env.VITE_DEMO==='true'?'수림동 4-1':''),type=ref('ROAD'),geo=ref<any>(),converted=ref(''),coords=ref('127, 38'),from=ref(4326),to=ref(5186)
+const features=ref<Feature[]>(shared?[]:sample),location=ref<XY>(),mouse=ref<XY>([200000,600000]),zoom=ref(16.65)
+const input=ref(!shared&&import.meta.env.VITE_DEMO==='true'?'수림동 4-1':''),type=ref('ROAD'),geo=ref<any>(),converted=ref(''),coords=ref('127, 38'),from=ref(4326),to=ref(5186)
 const progress=ref(0),batch=ref<any[]>([]),column=ref(''),failed=ref<any[]>([])
-const district=ref('9900010100'),lots=ref('4-1~3'),pnu=ref<string[]>([]),demo=ref(true)
+const district=ref('9900010100'),lots=ref('4-1~3'),pnu=ref<string[]>([])
 const fmt=ref('gpkg'),epsg=ref(5186),layer=ref('LP_PA_CBND_BUBUN'),scope=ref('지도 영역'),files=ref<string[]>([]),localFile=ref('')
 const snapData=ref<any>(),report=ref<any>(),sync=ref(false),brief=ref<any>(),note=ref(''),status=ref('연결 확인 중')
 const offline=import.meta.env.VITE_DEMO==='true'
 const picking=ref(false),parcels=ref<Feature[]>(sample),exportSet=computed(()=>tab.value===1?parcels.value:features.value)
-const selected=computed(()=>parcels.value[0]?.properties?.pnu)
+const selected=computed(()=>offline&&mode.value!=='예제'?undefined:parcels.value[0]?.properties?.pnu)
 const api=(path:string,body?:unknown)=>request(path,body,key.value)
-function tool(n:number){tab.value=n;sidebar.value=true;if(n===1)features.value=parcels.value;message.value='';if(innerWidth<900)drawer.value=false}
+function tool(n:number){
+  if(offline&&(n===1||n===3)&&mode.value!=='예제')changeMode('예제')
+  tab.value=n;sidebar.value=true
+  if(n===1)features.value=parcels.value
+  message.value=''
+  if(innerWidth<900)drawer.value=false
+}
 function panel(){drawer.value=!drawer.value;if(drawer.value&&innerWidth<900)sidebar.value=false}
 async function run(task:()=>Promise<void>){
   if(busy.value)return
@@ -31,11 +43,41 @@ async function run(task:()=>Promise<void>){
   finally{busy.value=false}
 }
 function changeMode(m:string){
-  if(m!=='예제'&&!key.value){config.value=true;message.value='브이월드 키를 입력한 다음 지도를 선택하세요.';return}
+  if(m!=='예제'&&!key.value){
+    pendingMode=m
+    keyError.value=''
+    config.value=true
+    return
+  }
+  const crossing=(m==='예제')!==(mode.value==='예제')
   mode.value=m
-  if(m==='예제')view.value?.home()
+  message.value=''
+  if(crossing){
+    geo.value=undefined;location.value=undefined;brief.value=undefined
+    if(offline){
+      features.value=m==='예제'?sample:[]
+      input.value=m==='예제'?'수림동 4-1':''
+      if(m!=='예제'){tab.value=0;sub.value='단건 조회'}
+    }
+  }
+  if(m==='예제'&&!crossing)view.value?.home()
 }
-function applyKey(){key.value=draft.value.trim();config.value=false;message.value='';if(!key.value)mode.value='예제'}
+function closeKey(){
+  config.value=false
+  draft.value='';keyError.value='';pendingMode=''
+}
+function applyKey(){
+  const value=draft.value.trim()
+  if(value&&!validKey(value)){keyError.value='인증키 형식을 확인하세요.';return}
+  key.value=value||shared
+  const target=pendingMode||(!value&&shared?'하이브리드':mode.value)
+  closeKey()
+  changeMode(key.value?target:'예제')
+}
+function startExample(){
+  three.value=false
+  changeMode('예제')
+}
 function show(rows:Feature[],fit=true){
   features.value=rows;location.value=undefined
   if(!rows.length)message.value='검색 결과가 없습니다.'
@@ -43,26 +85,34 @@ function show(rows:Feature[],fit=true){
   if(innerWidth<720)sidebar.value=false
 }
 function preset(){
-  tool(1);mode.value='예제';demo.value=true;lots.value='4-1~3';district.value='9900010100'
+  startExample();tool(1);lots.value='4-1~3';district.value='9900010100'
   parcels.value=sample;pnu.value=sample.map(f=>String(f.properties.pnu));fmt.value='gpkg';show(sample)
   if(innerWidth<720)sidebar.value=true
 }
 async function locate(p?:XY){
   if(!p&&!input.value.trim())throw Error('조회할 주소를 입력하세요.')
-  const item=p?await api('/reverse',{lon:p[0],lat:p[1]}):await api('/geocode',{address:input.value,type:type.value})
+  const examples=mode.value==='예제'
+  const item=offline&&mode.value!=='예제'?await addressLookup(key.value,type.value,input.value.trim(),p):p?await api('/reverse',{lon:p[0],lat:p[1]}):await api('/geocode',{address:input.value,type:type.value})
+  if(examples!==(mode.value==='예제'))return
   geo.value=item
-  show([feature({type:'Point',coordinates:[item.lon,item.lat]},item)])
+  show([feature({type:'Point',coordinates:[item.lon,item.lat]},item)],!p)
   location.value=[item.lon,item.lat]
 }
 async function clicked(p:XY){
   location.value=p
   if(drawer.value||picking.value){picking.value=false;await briefing(p);return}
-  if(mode.value==='예제'&&!key.value){
+  if(mode.value==='예제'&&(offline||!key.value)){
     const [x,y]=xy(p,4326,5186)
     geo.value={address:'예제 지도 선택 지점',lon:p[0],lat:p[1],x,y,source:'합성 지도'}
     tool(0);sub.value='단건 조회';return
   }
-  tool(0);sub.value='단건 조회';await locate(p)
+  tool(0);sub.value='단건 조회'
+  if(offline){
+    const [x,y]=xy(p,4326,5186)
+    geo.value={address:'선택한 위치',lon:p[0],lat:p[1],x,y,source:'지도 좌표'}
+    features.value=[]
+  }
+  await locate(p)
 }
 async function convert(){
   const points=coords.value.trim().split(/\r?\n/).map(s=>s.trim().split(/[\s,]+/).map(Number))
@@ -88,6 +138,7 @@ function upload(e:Event,kind:string){
   })
 }
 async function geocodeAll(){
+  if(offline&&mode.value!=='예제'){startExample();sub.value='파일 일괄'}
   const result:Feature[]=[]
   progress.value=0;failed.value=[]
   for(let i=0;i<batch.value.length;i+=100){
@@ -98,7 +149,6 @@ async function geocodeAll(){
   show(result)
 }
 async function search(real:boolean){
-  demo.value=false
   const result=await api('/parcels',{district:district.value,lots:lots.value,search:real})
   pnu.value=result.ids;parcels.value=result.features;show(result.features)
   if(!real)message.value='지번을 정규화했습니다. 필지 검색으로 경계를 조회하세요.'
@@ -119,7 +169,7 @@ async function download(){
 }
 const square=(a:number,b:number)=>({type:'Polygon',coordinates:[[[a,599970],[b,599970],[b,600030],[a,600030],[a,599970]]]})
 async function snapDemo(){
-  tool(3);mode.value='예제';snapData.value={epsg:5186,target:square(199951,200000),references:[square(200000.03,200049)]}
+  startExample();tool(3);snapData.value={epsg:5186,target:square(199951,200000),references:[square(200000.03,200049)]}
   await inspect()
   if(innerWidth<720)sidebar.value=true
 }
@@ -159,10 +209,10 @@ onMounted(async()=>{
   <nav aria-label="예제">
     <button @click="preset"><PanelsTopLeft/>필지 추출 예제</button>
     <button @click="run(snapDemo)"><ScanLine/>경계 검수 예제</button>
-    <button @click="run(()=>briefing())"><MapPinned/>위치 브리핑 예제</button>
+    <button @click="run(()=>briefing(view?.focus()))"><MapPinned/>위치 브리핑 예제</button>
   </nav>
   <div class="spacer"></div>
-  <button class="key" title="브이월드 키 설정" aria-label="브이월드 키 설정" @click="config=!config"><KeyRound/></button>
+  <button class="key" title="브이월드 키 설정" aria-label="브이월드 키 설정" @click="config?closeKey():config=true"><KeyRound/></button>
   <button class="brief" @click="panel"><PanelRight/>AI 브리핑</button>
 </header>
 <main :aria-busy="busy" :class="{expanded:sidebar}">
@@ -171,7 +221,8 @@ onMounted(async()=>{
       <button v-for="(t,i) in tools" :key="t" :class="{active:tab===i}" @click="tool(i)"><component :is="icons[i]"/>{{t}}</button>
     </div>
     <div class="scroll">
-      <p class="demo-note" v-if="offline">공개 예제는 수림동 4-1부터 4-3까지 지원합니다. <a href="https://github.com/jsb3182/geo-workbench-desktop/releases/latest" target="_blank" rel="noopener">데스크톱 다운로드</a></p>
+      <p class="demo-note" v-if="offline&&mode==='예제'">공개 예제는 수림동 4-1부터 4-3까지 지원합니다. <a href="https://github.com/jsb3182/geo-workbench-desktop/releases/latest" target="_blank" rel="noopener">데스크톱 다운로드</a></p>
+      <p class="demo-note" v-else-if="offline">{{sub==='파일 일괄'?'파일은 예제 주소만 이 탭에서 처리합니다.':'단건 주소와 클릭한 위치는 브이월드로 직접 전송합니다.'}}</p>
       <template v-if="tab===0">
         <h1>주소와 좌표 찾기</h1>
         <div class="segment"><button v-for="s in ['단건 조회','파일 일괄','좌표 변환']" :class="{active:sub===s}" @click="sub=s">{{s}}</button></div>
@@ -184,12 +235,17 @@ onMounted(async()=>{
         <template v-else>
           <div class="radios"><label><input type="radio" v-model="type" value="ROAD">도로명주소</label><label><input type="radio" v-model="type" value="PARCEL">지번주소</label></div>
           <template v-if="sub==='단건 조회'">
-            <form @submit.prevent="run(()=>locate())"><input aria-label="주소" v-model="input"  :placeholder="offline?'수림동 4-1':'조회할 주소를 입력하세요'"><button class="primary"><Search/>주소 검색</button></form>
+            <form @submit.prevent="run(()=>locate())"><input aria-label="주소" v-model="input"  :placeholder="offline&&mode==='예제'?'수림동 4-1':'조회할 주소를 입력하세요'"><button class="primary"><Search/>주소 검색</button></form>
             <p class="hint"><Locate/>지도를 클릭하면 해당 위치를 조회합니다.</p>
             <div v-if="geo" class="result"><h2>{{geo.address}}</h2>
               <dl><dt>경도</dt><dd>{{geo.lon.toFixed(7)}}</dd><dt>위도</dt><dd>{{geo.lat.toFixed(7)}}</dd><dt>중부원점 X</dt><dd>{{geo.x.toFixed(2)}}</dd><dt>중부원점 Y</dt><dd>{{geo.y.toFixed(2)}}</dd>
               <template v-if="geo.legalCode"><dt>법정동</dt><dd>{{geo.legalCode}}</dd></template><template v-if="geo.adminCode"><dt>행정동</dt><dd>{{geo.adminCode}}</dd></template></dl>
               <p>{{geo.source}}</p>
+            </div>
+            <div v-else-if="mode!=='예제'" class="example">
+              <h2>{{three?'3D 지형과 건물':'브이월드 지도'}}</h2>
+              <p>{{three?'기울기와 회전 도구로 건물과 지형을 살펴보세요.':'하이브리드는 위성 영상에 도로와 지명을 겹쳐 보여줍니다.'}}</p>
+              <button @click="view?.home()">서울시청으로 이동<ChevronRight/></button>
             </div>
             <div v-else class="example"><h2>예제 지도</h2><p>수림동의 가상 필지 3개를 표시했습니다. 실제 주소와 경계를 나타내지 않습니다.</p>
             <button @click="preset">선택 필지 보기<ChevronRight/></button></div>
@@ -243,13 +299,19 @@ onMounted(async()=>{
         <button class="primary" @click="run(download)"><Download/>다운로드</button>
       </div>
     </div>
-    <div class="connection"><Layers3/>{{status}}<span>{{features.length}}개 객체</span></div>
+    <div class="connection"><Layers3/>{{offline&&mode!=='예제'?'브이월드 · '+(three?'3D':'2D'):status}}<span>{{features.length}}개 객체</span></div>
   </section>
   <article>
-    <MapView ref="view" :features="features" :mode="mode" :token="key" :location="location" @click="p=>run(()=>clicked(p))" @status="(p,z)=>{mouse=p;zoom=z}" @error="s=>message=s"/>
+    <MapView ref="view" :features="features" :mode="mode" :three="three" @flat="three=false" :token="key" :location="location" @click="p=>run(()=>clicked(p))" @status="(p,z)=>{mouse=p;zoom=z}" @error="s=>message=s"/>
     <button class="toggle" aria-label="작업 패널 열기 또는 닫기" @click="sidebar=!sidebar"><PanelLeft/></button>
-    <div class="switch"><button v-for="m in modes" @click="changeMode(m)" :class="{active:m===mode}">{{m}}</button></div>
-    <div v-if="mode==='예제'" class="legend">가상 지도 <span>실제 지적 정보와 다릅니다</span></div>
+    <div class="map-toolbar">
+      <div class="switch dimension" role="group" aria-label="지도 차원">
+        <button :class="{active:!three}" :aria-pressed="!three" @click="three=false">2D</button>
+        <button :class="{active:three}" :aria-pressed="three" @click="three=true">3D</button>
+      </div>
+      <div class="switch" role="group" aria-label="배경지도"><button v-for="m in modes" @click="changeMode(m)" :aria-pressed="m===mode" :class="{active:m===mode}">{{m}}</button></div>
+    </div>
+    <div v-if="mode==='예제'" class="legend">{{three?'합성 3D':'가상 지도'}} <span>실제 지적 정보와 다릅니다</span></div>
   </article>
   <aside v-if="drawer">
     <div class="heading"><h1>AI 위치 브리핑</h1><button aria-label="닫기" @click="panel"><X/></button></div>
@@ -263,11 +325,13 @@ onMounted(async()=>{
     </template>
   </aside>
   <div class="settings" v-if="config">
-    <div class="heading"><h2>브이월드 인증키</h2><button aria-label="설정 닫기" @click="config=false"><X/></button></div>
-    <input type="password" v-model="draft" aria-label="인증키" autocomplete="off"><p>이 탭의 메모리에만 보관합니다. 새로고침하면 지워집니다.</p>
+    <div class="heading"><h2>브이월드 인증키</h2><button aria-label="설정 닫기" @click="closeKey"><X/></button></div>
+    <input type="password" v-model="draft" aria-label="인증키" placeholder="개인 인증키" autocomplete="off" @keyup.enter="applyKey">
+    <p role="alert" v-if="keyError">{{keyError}}</p>
+    <p>{{shared?'비워 두고 적용하면 등록된 공용 키를 사용합니다.':''}} 개인 키는 탭을 새로고침하면 지워집니다.</p>
     <button class="primary" @click="applyKey">적용</button>
   </div>
   <div v-if="message||busy||warning" role="status" class="notice">{{busy?'처리 중…':message||warning}}<button v-if="!busy" @click="message='';warning=''" aria-label="알림 닫기"><X/></button></div>
 </main>
-<footer><span>EPSG:5186</span><span>X {{mouse[0].toFixed(2)}}　 Y {{mouse[1].toFixed(2)}}</span><span>줌 {{zoom.toFixed(1)}}</span><small>{{mode==='예제'?'합성 공간 데이터':'국토교통부 브이월드(V-World)'}}</small></footer>
+<footer><span>EPSG:5186</span><span>X {{mouse[0].toFixed(2)}}　 Y {{mouse[1].toFixed(2)}}</span><span>줌 {{zoom.toFixed(1)}}</span><small :data-vworld="mode!=='예제'">{{mode==='예제'?'합성 공간 데이터':'국토교통부 브이월드(V-World)'}}</small></footer>
 </template>
