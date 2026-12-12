@@ -33,7 +33,7 @@ async function gpkg(){
       db.run('CREATE TABLE "'+name+'" (fid INTEGER PRIMARY KEY, 도형 MULTIPOLYGON)')
       db.run("INSERT INTO gpkg_geometry_columns VALUES(?,'도형','MULTIPOLYGON',5186,0,0)",[name])
       db.run("INSERT INTO gpkg_contents VALUES(?,'features',5186)",[name])
-      db.run('INSERT INTO "'+name+'" (도형) VALUES(?)',[b])
+      db.run('INSERT INTO "'+name+'" (fid,도형) VALUES(9007199254740993,?)',[b])
     }
     return upload('지적.gpkg',db.export())
   }finally{db.close()}
@@ -76,6 +76,8 @@ test('GeoJSON, SHP와 부속 파일, 여러 면 테이블을 가진 GeoPackage�
   await expect(page.getByText(/틈새 0\.030 m/).first()).toBeVisible()
   await expect(page.getByText(/중첩 0\.20 m²/).first()).toBeVisible()
   await expect(page.getByText('100.30 m²')).toBeVisible()
+  await expect(page.locator('.issue').filter({hasText:'레코드 1'}).first()).toBeVisible()
+  await expect(page.locator('.issue').filter({hasText:'FID 9007199254740993'}).first()).toBeVisible()
   await page.locator('.issue').first().click()
   await expect(page.locator('footer')).toContainText('줌 22.0')
   await expect(page.getByText('100.30 m²')).toBeVisible()
@@ -172,4 +174,54 @@ test('GeoPackage의 빈 레이어와 일반 도형 열의 점을 제외하고 �
   await page.getByRole('button',{name:'검사 시작'}).click()
   await expect(page.getByText('8개 면 검사 완료')).toBeVisible()
   await expect(page.getByText(/중첩 0\.20 m²/)).toBeVisible()
+})
+
+test('빈 도형 뒤의 원본 식별자를 보존하고 양 끝이 만나는 10cm 틈을 표시한다',async({page})=>{
+  const sample=JSON.parse(json('예제.geojson',200000,200010).buffer.toString())
+  sample.features[0].geometry.coordinates[0].splice(3,0,[200009.90,600005])
+  sample.features[0].id='필지-17'
+  sample.features.unshift({type:'Feature',geometry:null,properties:{}})
+  await picker(page).setInputFiles(upload('원본.geojson',JSON.stringify(sample)))
+  await page.getByRole('button',{name:'검사 시작'}).click()
+  const issue=page.locator('.issue').filter({hasText:'틈새 0.100 m'})
+  await expect(issue).toContainText('원본.geojson ID 필지-17')
+  await expect(issue).toContainText('원본.geojson 3번')
+})
+test('웹에서 여러 번 나눠 추가해도 전체 도형 한도를 지키고 기존 레이어를 유지한다',async({page})=>{
+  test.skip(process.env.TEST_DEMO!=='1','웹 한도')
+  await picker(page).setInputFiles(json('기존.geojson',200000))
+  await expect(page.getByText('1 / 8')).toBeVisible()
+  const shape=JSON.parse(json('예제.geojson',200010).buffer.toString()).features[0]
+  await picker(page).setInputFiles(upload('다수.geojson',JSON.stringify({type:'FeatureCollection',features:Array(20000).fill(shape)})))
+  await expect(page.getByRole('alert')).toContainText('면 2만 건')
+  await expect(page.getByText('1 / 8')).toBeVisible()
+  await picker(page).setInputFiles(json('추가.geojson',200010.03))
+  await expect(page.getByText('2 / 8')).toBeVisible()
+})
+test('웹에서 지나치게 많은 ZIP 항목은 추출을 중단한다',async({page})=>{
+  test.skip(process.env.TEST_DEMO!=='1','웹 한도')
+  const files=Object.fromEntries(Array.from({length:513},(_,i)=>[i+'.txt',new Uint8Array()]))
+  await picker(page).setInputFiles(upload('목록.zip',zipSync(files)))
+  await expect(page.getByRole('alert')).toContainText('512개')
+})
+
+test('웹에서 정점 합계가 초과된 새 레이어는 등록하지 않는다',async({page})=>{
+  test.skip(process.env.TEST_DEMO!=='1','웹 한도')
+  const coords=Array(400001).fill([127,37])
+  await picker(page).setInputFiles(upload('정점.geojson',JSON.stringify({type:'Polygon',coordinates:[coords]})))
+  await expect(page.getByRole('alert')).toContainText('정점 40만 개')
+  await expect(page.getByText('0 / 8')).toBeVisible()
+})
+test('웹에서 작업 시간이 넘으면 워커만 중단하고 다시 파일을 받을 수 있다',async({page})=>{
+  test.skip(process.env.TEST_DEMO!=='1','웹 한도')
+  await page.clock.install()
+  const path=/\/snap\.worker(?:-[\w-]+\.js|\.ts.*)$/
+  await page.route(path,route=>route.fulfill({status:200,contentType:'text/javascript',body:'self.onmessage=()=>{}'}))
+  await picker(page).setInputFiles(json('대기.geojson',200000))
+  await expect(page.getByText('파일 읽는 중')).toBeVisible()
+  await page.clock.fastForward(61000)
+  await expect(page.getByRole('alert')).toContainText('60초')
+  await page.unroute(path)
+  await picker(page).setInputFiles(json('정상.geojson',200010))
+  await expect(page.getByText('1 / 8')).toBeVisible()
 })

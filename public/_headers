@@ -1,0 +1,12 @@
+/*
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: SAMEORIGIN
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()
+  Content-Security-Policy: frame-ancestors 'self'; base-uri 'none'; object-src 'none'; form-action 'none'
+
+/
+  Content-Security-Policy: frame-src 'self'; worker-src 'self' blob:; img-src 'self' blob: data: https://*.vworld.kr; font-src 'self' data:
+
+/vworld.html
+  X-Robots-Tag: noindex

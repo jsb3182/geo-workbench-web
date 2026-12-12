@@ -2,6 +2,12 @@ import {test,expect,type Page} from '@playwright/test'
 import {readFile} from 'node:fs/promises'
 
 const click=(page:Page,name:string)=>page.getByRole('button',{name,exact:true}).first().click()
+const reply=async(page:Page)=>{
+  const frame=page.locator('iframe[sandbox]')
+  await expect(frame).toHaveCount(1)
+  await frame.contentFrame().locator('body').waitFor({state:'attached'})
+  await frame.evaluate(el=>(el as HTMLIFrameElement).contentWindow?.postMessage('응답','*'))
+}
 const data=(s:string)=>({name:'입력.csv',mimeType:'text/csv',buffer:Buffer.from(s)})
 test('도구 전환 후에도 일괄 결과만 내보내고 새 입력은 이전 결과를 제거한다',async({page})=>{
   test.skip(process.env.TEST_DEMO!=='1','공개판 처리 검사')
@@ -62,21 +68,15 @@ test('새로운 탭은 뒤늦은 주소 응답으로 변경되지 않는다',asy
   await click(page,'하이브리드')
   await page.getByLabel('인증키',{exact:true}).fill(crypto.randomUUID())
   await click(page,'적용')
-  const reply=async()=>{
-    const frame=page.locator('iframe[sandbox]')
-    await expect(frame).toHaveCount(1)
-    await frame.contentFrame().locator('body').waitFor({state:'attached'})
-    await frame.evaluate(el=>(el as HTMLIFrameElement).contentWindow?.postMessage('응답','*'))
-  }
   await page.getByLabel('주소',{exact:true}).fill('합성주소')
   await click(page,'주소 검색')
   await click(page,'스냅 검수')
-  await reply()
+  await reply(page)
   await expect(page.locator('main')).toHaveAttribute('aria-busy','false')
   await expect(page.locator('.connection')).toContainText('0개 객체')
   await click(page,'지오코딩')
   await click(page,'주소 검색')
-  await reply()
+  await reply(page)
   await expect(page.locator('.result')).toContainText('9900010100')
   await expect(page.locator('.result')).toContainText('9900010200')
 })
@@ -94,11 +94,10 @@ test('예제의 없는 주소를 다시 검색하면 이전 위치와 결과가 
   await expect(page.locator('.connection')).toContainText('0개 객체')
 })
 
-test('장소는 정확한 이름을 우선하며 법정동 코드와 필지 번호를 구분한다',async({page})=>{
-  test.skip(process.env.TEST_DEMO!=='1','공개판 검색 검사')
+async function realMapFixture(page:Page,delay=false){
   await page.route('**/map-config',route=>route.fulfill({json:{key:''}}))
   await page.route('https://api.vworld.kr/**',route=>route.abort())
-  await page.addInitScript(()=>{
+  await page.addInitScript(delay=>{
     const descriptor=Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype,'srcdoc')!
     Object.defineProperty(HTMLIFrameElement.prototype,'srcdoc',{...descriptor,set(html:string){
       const point={x:127,y:38}
@@ -108,13 +107,19 @@ test('장소는 정확한 이름을 우선하며 법정동 코드와 필지 번�
       const r=html.includes('/req/search')?{result:{items}}:html.includes('/req/data')?
         {record:{total:1},result:{featureCollection:{features:[feature]}}}:
         {refined:{text:'합성동 4-1',structure:{level4LC:pnu}},result:{point}}
-      descriptor.set!.call(this,'<script>parent.postMessage('+JSON.stringify({response:{status:'OK',...r}})+',"*")<\/script>')
+      const wait=delay&&html.includes('/req/data')?'window.onmessage=()=>':''
+      descriptor.set!.call(this,'<script>'+wait+'parent.postMessage('+JSON.stringify({response:{status:'OK',...r}})+',"*")<\/script>')
     }})
-  })
+  },delay)
   await page.goto('./')
   await click(page,'하이브리드')
   await page.getByLabel('인증키',{exact:true}).fill(crypto.randomUUID())
   await click(page,'적용')
+}
+
+test('장소는 정확한 이름을 우선하며 법정동 코드와 필지 번호를 구분한다',async({page})=>{
+  test.skip(process.env.TEST_DEMO!=='1','공개판 검색 검사')
+  await realMapFixture(page)
   await page.getByLabel('장소명').check()
   await page.locator('form input').fill('합성청사')
   await click(page,'장소 검색')
@@ -131,4 +136,120 @@ test('장소는 정확한 이름을 우선하며 법정동 코드와 필지 번�
   await expect(page.locator('.export')).toHaveCount(0)
   await click(page,'레이어 조회')
   await expect(page.locator('.export')).toBeVisible()
+})
+
+test('읍면동 추출과 법정동 필지 선택은 탭을 왕복해도 각자의 코드와 결과를 유지한다',async({page})=>{
+  test.skip(process.env.TEST_DEMO!=='1','공개판 필지 상태 검사')
+  await realMapFixture(page)
+  await click(page,'필지 검색')
+  const district=page.getByLabel('법정동 코드'),lots=page.getByLabel('지번 목록')
+  await district.fill('9900010100')
+  await lots.fill('4-1')
+  await page.locator('.row').getByRole('button',{name:'필지 검색'}).click()
+  await expect(page.getByText('1개 필지 선택')).toBeVisible()
+  await click(page,'데이터 추출')
+  await page.getByLabel('범위').selectOption('읍면동')
+  const area=page.getByLabel('읍면동 코드')
+  await area.fill('99000202')
+  await click(page,'레이어 조회')
+  await expect(page.getByText('조회 결과 1건')).toBeVisible()
+  await click(page,'필지 검색')
+  await expect(district).toHaveValue('9900010100')
+  await expect(lots).toHaveValue('4-1')
+  await expect(page.getByText('1개 필지 선택')).toBeVisible()
+  await expect(page.locator('.list button')).toBeEnabled()
+  await district.fill('9900030300')
+  await expect(page.locator('.export')).toHaveCount(0)
+  await click(page,'데이터 추출')
+  await expect(area).toHaveValue('99000202')
+  await expect(page.getByText('조회 결과 1건')).toBeVisible()
+  await expect(page.locator('.export')).toBeVisible()
+  await area.fill('99000203')
+  await expect(page.getByText('조회 결과 0건')).toBeVisible()
+  await expect(page.locator('.export')).toHaveCount(0)
+  await page.getByLabel('범위').selectOption('선택 필지')
+  await click(page,'필지 검색')
+  await district.fill('9900010100')
+  await page.locator('.row').getByRole('button',{name:'필지 검색'}).click()
+  await expect(page.getByText('1개 필지 선택')).toBeVisible()
+  await click(page,'데이터 추출')
+  await click(page,'레이어 조회')
+  await expect(page.locator('.export')).toBeVisible()
+  await click(page,'필지 검색')
+  await lots.fill('4-2')
+  await expect(page.locator('.list button')).toHaveCount(0)
+  await expect(page.locator('.export')).toHaveCount(0)
+  await click(page,'데이터 추출')
+  await expect(page.getByText('조회 결과 0건')).toBeVisible()
+  await expect(page.locator('.export')).toHaveCount(0)
+})
+
+test('지번을 수정한 뒤에는 늦게 도착한 필지 경계가 지도와 다운로드에 섞이지 않는다',async({page})=>{
+  test.skip(process.env.TEST_DEMO!=='1','공개판 필지 응답 순서 검사')
+  await realMapFixture(page,true)
+  await click(page,'필지 검색')
+  const district=page.getByLabel('법정동 코드'),lots=page.getByLabel('지번 목록')
+  await district.fill('9900010100')
+  await lots.fill('4-1')
+  for(const [field,value] of [[lots,'4-2'],[district,'9900030300']] as const){
+    await page.locator('.row').getByRole('button',{name:'필지 검색'}).click()
+    await expect(page.locator('iframe[sandbox]')).toHaveCount(1)
+    await field.fill(value)
+    await reply(page)
+    await expect(page.locator('main')).toHaveAttribute('aria-busy','false')
+    await expect(page.getByText('0개 필지 선택')).toBeVisible()
+    await expect(page.locator('.list button')).toHaveCount(0)
+    await expect(page.locator('.connection')).toContainText('0개 객체')
+    await expect(page.locator('.export')).toHaveCount(0)
+    await lots.fill('4-1')
+  }
+})
+
+test('읍면동 추출은 9자리 코드를 거부하고 입력 변경 시 후속 요청을 멈춘다',async({page})=>{
+  test.skip(process.env.TEST_DEMO!=='1','공개판 레이어 응답 순서 검사')
+  await realMapFixture(page,true)
+  await click(page,'데이터 추출')
+  await page.getByLabel('범위').selectOption('읍면동')
+  const area=page.getByLabel('읍면동 코드')
+  await area.fill('990002020')
+  await click(page,'레이어 조회')
+  await expect(page.locator('.notice')).toContainText('읍면동 코드 8자리')
+  await area.fill('9900020200')
+  await click(page,'레이어 조회')
+  await expect(page.locator('iframe[sandbox]')).toHaveCount(1)
+  await area.fill('99000303')
+  await reply(page)
+  await expect(page.locator('main')).toHaveAttribute('aria-busy','false')
+  await expect(page.locator('iframe[sandbox]')).toHaveCount(0)
+  await expect(page.getByText('조회 결과 0건')).toBeVisible()
+  await expect(page.locator('.export')).toHaveCount(0)
+})
+
+test('내보내는 중 지번이 바뀌면 재조회한 필지 파일만 다운로드한다',async({page})=>{
+  test.skip(process.env.TEST_DEMO!=='1','공개판 필지 내보내기 검사')
+  await page.route('**/map-config',route=>route.fulfill({json:{key:''}}))
+  await page.goto('./')
+  await click(page,'예제')
+  await click(page,'필지 검색')
+  await expect(page.getByText('3개 필지 선택')).toBeVisible()
+  const files:string[]=[]
+  page.on('download',file=>files.push(file.suggestedFilename()))
+  // 비동기 파일 생성이 끝나기 전에 같은 이벤트 루프에서 입력을 바꾼다.
+  await page.getByLabel('지번 목록').evaluate((el:HTMLTextAreaElement)=>{
+    document.querySelector<HTMLButtonElement>('.export button')!.click()
+    el.value='4-2'
+    el.dispatchEvent(new Event('input',{bubbles:true}))
+  })
+  await expect(page.locator('.export')).toHaveCount(0)
+  await expect(page.locator('main')).toHaveAttribute('aria-busy','false')
+  await page.locator('.row').getByRole('button',{name:'필지 검색'}).click()
+  await expect(page.getByText('1개 필지 선택')).toBeVisible()
+  await page.getByLabel('파일 형식').selectOption('csv')
+  const next=page.waitForEvent('download')
+  await click(page,'다운로드')
+  const csv=await readFile(await (await next).path(),'utf8')
+  expect(files).toEqual(['result.csv'])
+  expect(csv).toContain('수림동 4-2')
+  expect(csv).not.toContain('수림동 4-1')
+  expect(csv).not.toContain('수림동 4-3')
 })

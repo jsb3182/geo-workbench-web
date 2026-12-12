@@ -3,7 +3,7 @@ import {computed,ref,shallowRef,onBeforeUnmount,nextTick} from 'vue'
 import {FileUp,X,ScanLine,TriangleAlert,ChevronRight,Check,LocateFixed} from 'lucide-vue-next'
 import {feature,shape} from './geo'
 import type {Feature} from 'geojson'
-import {codes,maxLayers,webLimit,type Layer,type Preview,type Review,type Scope,type Task,type Index} from './snap'
+import {codes,maxLayers,webLimit,webBudget,type Layer,type Preview,type Review,type Scope,type Task,type Index} from './snap'
 
 const props=defineProps<{local:boolean,offline:boolean}>()
 const emit=defineEmits<{draw:[rows:Feature[],zoom?:Feature],save:[record:{issues:number,sync:boolean,afterArea:number}]}>()
@@ -17,9 +17,12 @@ const available=computed(()=>props.local?Infinity:webLimit-[...new Set(layers.va
 const ready=computed(()=>layers.value.length>0&&layers.value.every(l=>!!l.crs)&&(scope.value!=='between'||layers.value.length>1))
 const findings=computed(()=>(report.value?.findings||[]).map((f,i)=>({...f,i})).filter(f=>filter.value<0||[f.a.layer,f.b.layer].includes(filter.value)))
 const visible=computed(()=>findings.value.slice(page.value*pageSize,(page.value+1)*pageSize))
-const label=(i:Index)=>(example.value?'예제':layers.value[i.layer]?.name)+' '+(i.row+1)+'번'
+function label(i:Index){
+  const layer=example.value?undefined:layers.value[i.layer]
+  return (layer?.name||'예제')+' '+(layer?.records?.[i.row]??(i.row+1)+'번')
+}
 const layerCount=(i:number)=>report.value?.findings.filter(f=>f.a.layer===i||f.b.layer===i).length||0
-let worker:Worker|undefined
+let worker:Worker|undefined,deadline:number|undefined
 let current:Feature[]=[]
 let zoomToError=false
 function draw(rows:Feature[],zoom?:Feature){
@@ -33,6 +36,7 @@ function clearResult(){
   draw([])
 }
 function stop(){
+  window.clearTimeout(deadline)
   worker?.terminate();worker=undefined;busy.value=''
 }
 function cancel(){
@@ -56,6 +60,7 @@ function changeFilter(){
 }
 function receive({data}:MessageEvent<{layers?:Layer[],report?:Review,preview?:Preview,index?:number,error?:string,done?:number,total?:number}>){
   if(data.done!==undefined){busy.value=data.done+' / '+data.total+'개 면 검사 중';return}
+  window.clearTimeout(deadline)
   busy.value=''
   if(data.error){error.value=data.error;nextTick(()=>alert.value?.scrollIntoView({block:'nearest'}));return}
   if(data.layers){
@@ -91,6 +96,10 @@ function send(task:Task){
       worker.onmessage=receive
       worker.onerror=failed
     }
+    if(!props.local)deadline=window.setTimeout(()=>{
+      cancel()
+      error.value='검수 작업이 60초를 넘겨 중단했습니다. 영역 또는 레이어를 나눠 다시 시도하세요.'
+    },webBudget.timeout)
     worker.postMessage(task)
   }catch{failed()}
 }
@@ -99,7 +108,8 @@ function add(list:FileList|null){
   if(!list?.length||busy.value)return
   const files=Array.from(list)
   if(picker.value)picker.value.value=''
-  send({action:'read',files,remaining:maxLayers-layers.value.length,available:available.value})
+  const used=layers.value.reduce((n,l)=>({features:n.features+l.faces.length,vertices:n.vertices+(l.vertices??0)}),{features:0,vertices:0})
+  send({action:'read',files,used,remaining:maxLayers-layers.value.length,available:available.value})
 }
 function remove(i?:number){
   layers.value=layers.value.filter((_,j)=>i!==undefined&&j!==i)
@@ -115,7 +125,7 @@ function inspect(){
   clearResult()
   const square=(a:number,b:number)=>({type:'Polygon' as const,coordinates:[[[a,599970],[b,599970],[b,600030],[a,600030],[a,599970]]]})
   const sample={name:'예제',crs:'5186',source:{size:0},faces:[square(199951,200000),square(200000.03,200049)]}
-  send({action:'inspect',layers:example.value?[sample]:layers.value,scope:example.value?'all':scope.value,sync:sync.value})
+  send({action:'inspect',local:props.local,layers:example.value?[sample]:layers.value,scope:example.value?'all':scope.value,sync:sync.value})
 }
 function demo(){example.value=true;inspect()}
 defineExpose({demo,restore})
@@ -128,7 +138,7 @@ defineExpose({demo,restore})
     </button>
     <input hidden ref="picker" type="file" aria-label="경계 파일" multiple accept=".json,.geojson,.shp,.shx,.dbf,.prj,.qpj,.cpg,.sbn,.sbx,.qix,.xml,.zip,.gpkg" @change="add(picker?.files||null)">
     <p v-if="!layers.length&&!example" class="help">면 레이어를 최대 8개까지 선택하거나 끌어 놓으세요. .shp와 같은 이름의 .prj를 함께 선택하면 좌표계를 읽습니다.</p>
-    <p class="help">파일은 브라우저에서만 처리합니다.{{local?'':' 합계 20MB까지 지원합니다.'}}</p>
+    <p class="help">파일은 브라우저에서만 처리합니다.{{local?'':' 압축 해제 후 합계 20MB, 면 2만 건, 정점 40만 개까지 지원합니다.'}}</p>
     <p ref="alert" role="alert" v-if="error">{{error}}</p>
     <div v-if="example" class="demo-note">
       경계 검수 예제 · 2개 면
