@@ -3,7 +3,7 @@ import {parseShp} from 'shpjs'
 import init from 'sql.js'
 import wasm from 'sql.js/dist/sql-wasm.wasm?url'
 import type {Geometry,Polygon} from 'geojson'
-import {codes,type Surface,type Layer} from './snap'
+import {codes,webBudget,type Usage,type Surface,type Layer} from './snap'
 
 const text=(b:Uint8Array)=>new TextDecoder().decode(b).trim()
 const extension=(name:string)=>name.split('.').pop()?.toLowerCase()
@@ -15,9 +15,15 @@ function crs(code:string,wkt=''){
   if(/^(PROJCS|GEOGCS|PROJCRS|GEOGCRS|GEODCRS)\s*\[/i.test(wkt))return {crs:'wkt',wkt}
   return {crs:''}
 }
-function layer(name:string,items:(Geometry|null)[],system:{crs:string,wkt?:string},source:{size:number}):Layer{
+function checkUsage(usage:Usage){
+  if(usage.features>webBudget.features||usage.vertices>webBudget.vertices)
+    throw Error('웹 검수는 면 2만 건, 정점 40만 개까지 지원합니다. 파일을 나눠서 추가하세요.')
+}
+function layer(name:string,items:(Geometry|null)[],system:{crs:string,wkt?:string},source:{size:number},labels:string[]):Layer{
   const faces:Surface[]=[]
-  for(const g of items){
+  const records:string[]=[]
+  let vertices=0
+  for(const [i,g] of items.entries()){
     if(g===null)continue
     if(!g||!(g.type==='Polygon'||g.type==='MultiPolygon'))throw Error(onlyFaces)
     const parts=g.type==='Polygon'?[g.coordinates]:g.coordinates
@@ -27,13 +33,15 @@ function layer(name:string,items:(Geometry|null)[],system:{crs:string,wkt?:strin
       for(const ring of polygon){
         if(!Array.isArray(ring)||ring.length<4||ring.some(p=>!Array.isArray(p)||!Number.isFinite(p[0])||!Number.isFinite(p[1])))
           throw Error('면의 정점 좌표를 확인하세요.')
+        vertices+=ring.length
         if(ring[0][0]!==ring.at(-1)![0]||ring[0][1]!==ring.at(-1)![1])throw Error('닫히지 않은 경계가 있습니다.')
       }
     }
+    records.push(labels[i]||String(i+1)+'번')
     faces.push({type:g.type,coordinates:g.coordinates} as Surface)
   }
   if(!faces.length)throw Error('검사할 면이 없습니다.')
-  return {name,faces,source,...system}
+  return {name,faces,records,vertices,source,...system}
 }
 
 // 표준 GeoPackage 헤더의 바이트 순서, 선택적 범위, WKB 하위 도형별 차원을 따로 읽는다.
@@ -76,7 +84,7 @@ function gpGeometry(raw:Uint8Array,srid:number,mixed:boolean):Surface|null{
   return result
 }
 const quote=(s:string)=>'"'+s.replaceAll('"','""')+'"'
-async function gpkg(bytes:Uint8Array,name:string,source:{size:number},remaining:number){
+async function gpkg(bytes:Uint8Array,name:string,source:{size:number},remaining:number,usage?:Usage){
   if(text(bytes.subarray(0,15))!=='SQLite format 3')throw Error('GeoPackage 파일을 확인하세요.')
   const SQL=await init({locateFile:()=>wasm})
   const db=new SQL.Database(bytes)
@@ -88,22 +96,34 @@ async function gpkg(bytes:Uint8Array,name:string,source:{size:number},remaining:
       "WHERE c.data_type='features' AND upper(g.geometry_type_name) IN ('POLYGON','MULTIPOLYGON','GEOMETRY') ORDER BY g.table_name")[0]?.values||[]
     const layers:Layer[]=[]
     for(const [table,column,srid,org,id,wkt,kind] of rows){
-      const stmt=db.prepare('SELECT '+quote(String(column))+' FROM '+quote(String(table)))
-      const items:Surface[]=[]
+      // SQLite의 64비트 기본키는 숫자로 변환하지 않고 원문 그대로 보존한다.
+      const pk=db.exec('SELECT name FROM pragma_table_info(?) WHERE pk=1 AND upper(type)=\'INTEGER\'',[String(table)])[0]?.values[0]?.[0]
+      const idExpr=pk?'CAST('+quote(String(pk))+' AS TEXT)':'NULL'
+      const stmt=db.prepare('SELECT '+quote(String(column))+','+idExpr+' FROM '+quote(String(table)))
+      const items:Surface[]=[],labels:string[]=[]
+      let row=0
       try{
         while(stmt.step()){
-          const raw=stmt.get()[0]
+          row++
+          const [raw,id]=stmt.get()
           if(raw===null)continue
           if(!(raw instanceof Uint8Array))throw Error('도형 열이 올바르지 않습니다.')
           const g=gpGeometry(raw,Number(srid),kind==='GEOMETRY')
           if(!g)continue
           if(layers.length>=remaining)throw Error(limit)
+          if(usage){
+            usage.features++
+            const polygons=g.type==='Polygon'?[g.coordinates]:g.coordinates
+            for(const polygon of polygons)for(const ring of polygon)usage.vertices+=ring.length
+            checkUsage(usage)
+          }
+          labels.push(id===null?row+'번':'FID '+id)
           items.push(g)
         }
       }finally{stmt.free()}
       if(!items.length)continue
       const system=crs(String(org).toUpperCase()==='EPSG'?String(id):'',String(wkt))
-      layers.push(layer(name+' / '+table,items,system,source))
+      layers.push(layer(name+' / '+table,items,system,source,labels))
     }
     if(!layers.length)throw Error('GeoPackage에 검사할 면 레이어가 없습니다.')
     return layers
@@ -115,15 +135,17 @@ function shapefile(name:string,b:Uint8Array,prj:string,source:{size:number}){
   const type=dv.getInt32(32,true)
   if(dv.getInt32(0)!==9994||dv.getInt32(24)*2!==b.length||dv.getInt32(28,true)!==1000)throw Error('SHP 헤더가 올바르지 않습니다.')
   if(![5,15,25].includes(type))throw Error(onlyFaces)
+  const labels:string[]=[]
   for(let offset=100;offset<b.length;){
     const len=dv.getInt32(offset+4)*2,record=dv.getInt32(offset+8,true)
     if(len<4||offset+8+len>b.length||(record!==0&&record!==type))throw Error('SHP 도형이 손상되었습니다.')
+    labels.push('레코드 '+dv.getInt32(offset))
     offset+=8+len
   }
   const shapes=parseShp(b)
   // 경위도로 보이는 SHP도 화면에서 좌표계를 바꿀 수 있다.
   const authority=prj.match(/(?:AUTHORITY|ID)\s*\[\s*"EPSG"\s*,\s*"?(\d+)"?\s*\]\s*\]$/i)
-  const result=layer(name,shapes,crs(authority?.[1]||'',prj),source)
+  const result=layer(name,shapes,crs(authority?.[1]||'',prj),source,labels)
   if(!prj&&result.faces.every(g=>{
     const p=g.type==='Polygon'?g.coordinates[0][0]:g.coordinates[0][0][0]
     return Math.abs(p[0])<=180&&Math.abs(p[1])<=90
@@ -131,7 +153,9 @@ function shapefile(name:string,b:Uint8Array,prj:string,source:{size:number}){
   return result
 }
 
-export async function readLayers(files:File[],remaining:number,available:number){
+export async function readLayers(files:File[],remaining:number,available:number,used:Usage={features:0,vertices:0}){
+  const usage=Number.isFinite(available)?{...used}:undefined
+  let entries=0
   if(!remaining)throw Error(limit)
   if(files.reduce((total,f)=>total+f.size,0)>available)throw Error(oversized)
   const result:Layer[]=[]
@@ -142,18 +166,22 @@ export async function readLayers(files:File[],remaining:number,available:number)
   for(const file of files){
     const {name}=file,ext=extension(name)
     if(side.includes(file))continue
+    const start=result.length
     if(result.length>=remaining)throw Error(limit)
     const b=new Uint8Array(await file.arrayBuffer())
     const source={size:file.size}
     try{
-      if(ext==='gpkg')result.push(...await gpkg(b,name,source,remaining-result.length))
+      if(ext==='gpkg')result.push(...await gpkg(b,name,source,remaining-result.length,usage))
       else if(ext==='geojson'||ext==='json'){
         const data=JSON.parse(text(b))
         const items=data.type==='FeatureCollection'?data.features.map((f:{geometry:Geometry})=>f.geometry):
           [data.type==='Feature'?data.geometry:data]
         const declared=String(data.crs?.properties?.name||data.crs?.properties?.code||'')
         const code=!declared||/CRS84$/i.test(declared)?'4326':declared.match(/\d+$/)?.[0]||''
-        result.push(layer(name,items,crs(code),source))
+        const features=data.type==='FeatureCollection'?data.features:[data]
+        const labels=features.map((f:{id?:unknown},i:number)=>
+          typeof f.id==='string'||typeof f.id==='number'?'ID '+f.id:(i+1)+'번')
+        result.push(layer(name,items,crs(code),source,labels))
       }else if(ext==='shp'){
         const related=side.filter(s=>stem(s.name)===stem(name))
         const prj=related.find(s=>/\.prj$/i.test(s.name))||related.find(s=>/\.qpj$/i.test(s.name))
@@ -164,6 +192,7 @@ export async function readLayers(files:File[],remaining:number,available:number)
         // fflate는 UTF-8 표시가 있는 이름을 직접 읽는다. 구형 윈도우 ZIP에만 CP949를 적용한다.
         const decoder=new TextDecoder('euc-kr')
         const contents=unzipSync(b,{filenameDecoder:bytes=>decoder.decode(bytes),filter:entry=>{
+          if(usage&&++entries>webBudget.entries)throw Error('한 번에 추가하는 ZIP 파일의 항목을 512개 이하로 줄여 주세요.')
           total+=entry.originalSize
           if(!Number.isSafeInteger(total)||total>available)throw Error(oversized)
           return !/(^|\/)(__MACOSX\/|\._)/i.test(entry.name)&&/\.(shp|prj|qpj)$/i.test(entry.name)
@@ -178,6 +207,13 @@ export async function readLayers(files:File[],remaining:number,available:number)
           result.push(shapefile(name+' / '+key,contents[key],prj?text(contents[prj]):'',source))
         }
       }else throw Error('지원하지 않는 파일 형식입니다.')
+      if(usage&&ext!=='gpkg'){
+        for(const item of result.slice(start)){
+          usage.features+=item.faces.length
+          usage.vertices+=item.vertices||0
+        }
+        checkUsage(usage)
+      }
       available-=source.size
       if(available<0)throw Error(oversized)
     }catch(e){

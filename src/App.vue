@@ -7,7 +7,7 @@ import MapView from './MapView.vue'
 import {xy,sample,center,feature,type XY} from './geo'
 import {request} from './api'
 import {parseParcels} from './parcels'
-import {validKey,addressLookup,placeLookup,dataLookup,polygonFilter} from './vworld'
+import {publicQueries,validKey,addressLookup,placeLookup,dataLookup,polygonFilter} from './vworld'
 const props=defineProps<{sharedKey?:string}>()
 const shared=props.sharedKey||''
 const three=ref(false)
@@ -24,6 +24,7 @@ const features=ref<Feature[]>(shared?[]:sample),location=ref<XY>(),mouse=ref<XY>
 const input=ref(!shared&&import.meta.env.VITE_DEMO==='true'?'수림동 4-1':''),type=ref('ROAD'),geo=ref<any>(),converted=ref(''),coords=ref('127, 38'),from=ref(4326),to=ref(5186)
 const progress=ref(0),batch=ref<any[]>([]),column=ref(''),failed=ref<any[]>([])
 const district=ref(shared?'':'9900010100'),lots=ref(shared?'':'4-1~3'),pnu=ref<string[]>([])
+const areaCode=ref('')
 const fmt=ref('gpkg'),epsg=ref(5186),layer=ref('LP_PA_CBND_BUBUN'),scope=ref('지도 영역'),files=ref<string[]>([]),localFile=ref('')
 const snapPanel=ref<InstanceType<typeof SnapPanel>>()
 const brief=ref<any>(),note=ref(''),status=ref('연결 확인 중')
@@ -34,18 +35,22 @@ const exportSet=computed(()=>tab.value===1?parcels.value:tab.value===2?layerResu
   tab.value===0&&sub.value==='파일 일괄'?batchResult.value:[])
 const selected=computed(()=>tab.value===1?parcels.value[0]?.properties?.pnu:undefined)
 const real=computed(()=>mode.value!=='예제')
+watch(publicQueries,n=>{
+  if(n===20)warning.value='이 탭에서 공용 키로 20회 조회했습니다. 대량 조회는 열쇠 버튼에서 개인 키를 설정하세요.'
+})
 const api=(path:string,body?:unknown)=>request(path,body,key.value===shared?'':key.value)
 let revision=0
-watch([tab,sub,mode,key],()=>{revision++;message.value=''}, {flush:'sync'})
+watch([tab,sub,mode,key,district,lots,layer,scope,areaCode],()=>{revision++;message.value=''}, {flush:'sync'})
 function resetBatch(){
   batchResult.value=[];progress.value=0;failed.value=[]
   if(tab.value===0&&sub.value==='파일 일괄')features.value=[]
 }
 watch([type,column],resetBatch,{flush:'sync'})
 watch([district,lots],()=>{
-  if(tab.value===1){parcels.value=[];pnu.value=[];features.value=[]}
+  parcels.value=[];pnu.value=[]
+  if(tab.value===1)features.value=[]
 },{flush:'sync'})
-watch([layer,scope,district,parcels],()=>{
+watch([layer,scope,areaCode,()=>scope.value==='선택 필지'?parcels.value:undefined],()=>{
   layerResult.value=[]
   if(tab.value===2)features.value=[]
 },{flush:'sync'})
@@ -93,8 +98,8 @@ function changeMode(m:string){
     geo.value=undefined;location.value=undefined;brief.value=undefined;places.value=[]
     if(type.value==='PLACE')type.value='ROAD'
     if(offline){
-      parcels.value=m==='예제'?sample:[]
       district.value=m==='예제'?'9900010100':'';lots.value=m==='예제'?'4-1~3':''
+      areaCode.value='';parcels.value=m==='예제'?sample:[]
       pnu.value=[];layerResult.value=[];features.value=parcels.value
       input.value=m==='예제'?'수림동 4-1':''
       if(tab.value===3)nextTick(()=>snapPanel.value?.restore())
@@ -110,6 +115,7 @@ function closeKey(){
 function applyKey(){
   const value=draft.value.trim()
   if(value&&!validKey(value)){keyError.value='인증키 형식을 확인하세요.';return}
+  if(key.value===shared&&value&&value!==shared)warning.value=''
   key.value=value||shared
   const target=pendingMode||(!value&&shared?'하이브리드':mode.value)
   closeKey()
@@ -237,8 +243,12 @@ async function search(fetch:boolean){
   if(!fetch){message.value='지번을 정규화했습니다. 필지 검색으로 경계를 조회하세요.';return}
   let result:Feature[]=[]
   if(offline&&real.value){
-    for(const id of ids){
+    for(const [i,id] of ids.entries()){
       if(started!==revision)return
+      if(i&&key.value===shared){
+        await new Promise(resolve=>setTimeout(resolve,200))
+        if(started!==revision)return
+      }
       const rows=await dataLookup(key.value,'LP_PA_CBND_BUBUN',{attrFilter:'pnu:=:'+id},1)
       for(const row of rows){
         if(String(row.properties?.pnu??row.properties?.PNU)!==id)throw Error('지번과 조회된 경계가 일치하지 않습니다.')
@@ -258,31 +268,34 @@ async function dissolve(){
   pnu.value=[];parcels.value=[feature(geometry,{name:'통합 필지'})];show(parcels.value)
 }
 async function fetchLayer(){
-  const started=revision,source=scope.value,name=layer.value,area=district.value
+  const started=revision,source=scope.value,name=layer.value,area=areaCode.value.trim()
   layerResult.value=[];features.value=[]
   if(source==='선택 필지'&&!parcels.value.length)throw Error('먼저 필지를 선택하세요.')
+  if(source==='읍면동'&&!/^\d{8}(?:\d{2})?$/.test(area))throw Error('읍면동 코드 8자리 또는 법정동 코드 10자리를 입력하세요.')
   const box=view.value!.bbox()
   const geometry=source==='선택 필지'?(parcels.value.length===1?parcels.value[0].geometry:await api('/dissolve',{features:parcels.value})):undefined
+  if(started!==revision)return
   let result:Feature[]
   if(offline){
     if(!real.value)throw Error('실제 지도에서 레이어를 조회하세요.')
     let selection=geometry
     if(source==='읍면동'){
-      if(!/^\d{8,10}$/.test(area))throw Error('읍면동 코드 8자리 또는 법정동 코드 10자리를 입력하세요.')
       const [region]=await dataLookup(key.value,'LT_C_ADEMD_INFO',{attrFilter:'emd_cd:=:'+area.slice(0,8)},1)
+      if(started!==revision)return
       if(!region)throw Error('해당 읍면동이 없습니다.')
       selection=region.geometry
     }
     const geomFilter=selection?polygonFilter(selection):'BOX('+box.map(n=>n.toFixed(7)).join(',')+')'
     result=await dataLookup(key.value,name,{geomFilter})
   }else result=await api('/layer',{layer:name,...(source==='지도 영역'?{bbox:box}:source==='읍면동'?{district:area}:{geometry})})
-  if(started!==revision||layer.value!==name||scope.value!==source||district.value!==area)return
+  if(started!==revision)return
   layerResult.value=result;show(result)
   if(offline&&result.length===1000)message.value='최대 1,000건을 표시합니다. 더 작은 영역을 선택해 주세요.'
 }
 async function download(){
-  const format=fmt.value
-  const blob=await api('/export',{features:exportSet.value,format,epsg:epsg.value})
+  const started=revision,format=fmt.value,crs=epsg.value,rows=exportSet.value
+  const blob=await api('/export',{features:rows,format,epsg:crs})
+  if(started!==revision||rows!==exportSet.value||format!==fmt.value||crs!==epsg.value)return
   const link=document.createElement('a');link.href=URL.createObjectURL(blob)
   link.download='result.'+(format==='shp'?'zip':format);link.click();setTimeout(()=>URL.revokeObjectURL(link.href),5000)
 }
@@ -395,7 +408,7 @@ onMounted(async()=>{
       <template v-if="tab===1">
         <h1>다중 필지 검색</h1>
         <p v-if="real" class="hint">서울시청 예시로 법정동 코드 1114010300, 지번 31을 입력하세요.</p>
-        <label>법정동 코드<input v-model="district" :disabled="busy" placeholder="예) 1114010300" maxlength="10"></label>
+        <label>법정동 코드<input v-model="district" inputmode="numeric" placeholder="예) 1114010300" maxlength="10"></label>
         <label>지번 목록<textarea v-model="lots" placeholder="4-1~30, -35~76, 산1-6"/></label>
         <div class="row"><button @click="run(()=>search(false))">PNU 변환</button><button class="primary" @click="run(()=>search(true))"><Search/>필지 검색</button></div>
         <h2>{{parcels.length}}개 필지 선택</h2>
@@ -406,7 +419,7 @@ onMounted(async()=>{
         <h1>브이월드 데이터 추출</h1>
         <label>레이어<select v-model="layer"><option v-for="(n,k) in layers" :value="k">{{n}}</option></select></label>
         <label>범위<select v-model="scope"><option>지도 영역</option><option>읍면동</option><option>선택 필지</option></select></label>
-        <label v-if="scope==='읍면동'">읍면동 코드<input v-model="district"></label>
+        <label v-if="scope==='읍면동'">읍면동 코드<input v-model="areaCode" inputmode="numeric"></label>
         <button class="primary" @click="run(fetchLayer)">레이어 조회</button>
         <p>조회 결과 {{layerResult.length}}건</p>
       </template>
@@ -447,6 +460,7 @@ onMounted(async()=>{
     <div class="heading"><h2>브이월드 인증키</h2><button aria-label="설정 닫기" @click="closeKey"><X/></button></div>
     <input type="password" v-model="draft" aria-label="인증키" placeholder="개인 인증키" autocomplete="off" @keyup.enter="applyKey">
     <p role="alert" v-if="keyError">{{keyError}}</p>
+    <p v-if="shared">이 탭의 공용 키 조회 {{publicQueries.toLocaleString('ko-KR')}}회 · 배경지도 제외</p>
     <p>{{shared?'비워 두고 적용하면 등록된 공용 키를 사용합니다.':''}} 개인 키는 탭을 새로고침하면 지워집니다.</p>
     <button class="primary" @click="applyKey">적용</button>
   </div>

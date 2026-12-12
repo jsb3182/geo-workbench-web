@@ -1,15 +1,15 @@
 import {readLayers} from './snapFiles'
 import {inspect} from './snapEngine'
-import type {Task} from './snap'
+import {webBudget,type Task} from './snap'
 
 let detail:ReturnType<typeof inspect>['preview']|undefined
 self.onmessage=async({data:t}:MessageEvent<Task>)=>{
   try{
     if(t.action==='read'){
-      const layers=await readLayers(t.files,t.remaining,t.available)
+      const layers=await readLayers(t.files,t.remaining,t.available,t.used)
       self.postMessage({layers})
     }else if(t.action==='inspect'){
-      const result=inspect(t.layers,t.scope,t.sync,(done,total)=>self.postMessage({done,total}))
+      const result=inspect(t.layers,t.scope,t.sync,(done,total)=>self.postMessage({done,total}),t.local?Infinity:webBudget.pairs)
       detail=result.preview
       self.postMessage({report:result.report})
     }else if(detail)self.postMessage({preview:detail(t.index),index:t.index})

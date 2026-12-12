@@ -1,5 +1,9 @@
+import {ref} from 'vue'
 import {xy,type XY} from './geo'
 
+// 단건 조회와 데이터 요청만 이 탭의 메모리에서 센다. 주소와 키를 저장소에 쓰지 않는다.
+export const publicQueries=ref(0)
+let publicKey=''
 export const validKey=(s:string)=>/^[a-f\d]{8}(-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(s)
 export async function publicMapKey(){
   if(window.location.origin!=='https://geo-workbench-33r.pages.dev')return ''
@@ -8,13 +12,15 @@ export async function publicMapKey(){
       headers:{'X-Map-Client':'geo-workbench'},signal:AbortSignal.timeout(5000)})
     if(!response.ok)return ''
     const {key}=await response.json()
-    return typeof key==='string'&&validKey(key)?key:''
+    publicKey=typeof key==='string'&&validKey(key)?key:''
+    return publicKey
   }catch{return ''}
 }
 
 // 외부 스크립트는 동일 출처 권한이 없는 임시 프레임에서만 실행한다.
 function query(path:'address'|'search'|'data',key:string,args:Record<string,string>){
   if(!key)throw Error('브이월드 인증키를 설정하세요.')
+  if(key===publicKey)publicQueries.value++
   const params=new URLSearchParams({service:path,version:'2.0',crs:'EPSG:4326',format:'json',key,
     domain:window.location.hostname,callback:'onResult',...args})
   return new Promise<any>((resolve,reject)=>{
