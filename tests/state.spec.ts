@@ -94,9 +94,12 @@ test('예제의 없는 주소를 다시 검색하면 이전 위치와 결과가 
   await expect(page.locator('.connection')).toContainText('0개 객체')
 })
 
-async function realMapFixture(page:Page,delay=false){
+async function realMapFixture(page:Page,delay=false,releaseTiles?:Promise<void>){
   await page.route('**/map-config',route=>route.fulfill({json:{key:''}}))
-  await page.route('https://api.vworld.kr/**',route=>route.abort())
+  await page.route('https://api.vworld.kr/**',async route=>{
+    await releaseTiles
+    await route.abort()
+  })
   await page.addInitScript(delay=>{
     const descriptor=Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype,'srcdoc')!
     Object.defineProperty(HTMLIFrameElement.prototype,'srcdoc',{...descriptor,set(html:string){
@@ -252,4 +255,22 @@ test('내보내는 중 지번이 바뀌면 재조회한 필지 파일만 다운�
   expect(csv).toContain('수림동 4-2')
   expect(csv).not.toContain('수림동 4-1')
   expect(csv).not.toContain('수림동 4-3')
+})
+
+test('늦은 지도 타일 오류가 지역 코드 검증 안내를 덮어쓰지 않는다',async({page})=>{
+  test.skip(process.env.TEST_DEMO!=='1','공개판 안내 우선순위 검사')
+  let resume!:()=>void
+  const gate=new Promise<void>(resolve=>{resume=resolve})
+  const failed=page.waitForEvent('requestfailed',r=>r.url().includes('/req/wmts/'))
+  await realMapFixture(page,false,gate)
+  await click(page,'데이터 추출')
+  await page.getByLabel('범위').selectOption('읍면동')
+  await page.getByLabel('읍면동 코드').fill('990001010')
+  await click(page,'레이어 조회')
+  const notice=page.locator('.notice')
+  await expect(notice).toContainText('읍면동 코드 8자리')
+  resume()
+  await failed
+  await expect(notice).toHaveAttribute('data-map-warning','true')
+  await expect(notice).toContainText('읍면동 코드 8자리')
 })

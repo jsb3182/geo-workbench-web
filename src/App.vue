@@ -11,7 +11,7 @@ import {publicQueries,validKey,addressLookup,placeLookup,dataLookup,polygonFilte
 const props=defineProps<{sharedKey?:string}>()
 const shared=props.sharedKey||''
 const three=ref(false)
-const keyError=ref('')
+const keyError=ref(''),mapWarning=ref('')
 let pendingMode=''
 const tools=['지오코딩','필지 검색','데이터 추출','스냅 검수']
 const icons=[MapPin,Scan,FileDown,Waypoints]
@@ -93,6 +93,7 @@ function changeMode(m:string){
   }
   const crossing=(m==='예제')!==(mode.value==='예제')
   mode.value=m
+  mapWarning.value=''
   message.value=''
   if(crossing){
     geo.value=undefined;location.value=undefined;brief.value=undefined;places.value=[]
@@ -434,7 +435,7 @@ onMounted(async()=>{
     <div class="connection"><Layers3/>{{offline&&mode!=='예제'?'브이월드 · '+(three?'3D':'2D'):status}}<span>{{features.length}}개 객체</span></div>
   </section>
   <article>
-    <MapView ref="view" :features="features" :mode="mode" :three="three" @flat="three=false" :token="key" :location="location" @click="p=>run(()=>clicked(p))" @status="updateStatus" @error="s=>message=s"/>
+    <MapView ref="view" :features="features" :mode="mode" :three="three" @flat="three=false" :token="key" :location="location" @click="p=>run(()=>clicked(p))" @status="updateStatus" @error="s=>mapWarning=s"/>
     <button class="toggle" aria-label="작업 패널 열기 또는 닫기" @click="sidebar=!sidebar"><PanelLeft/></button>
     <div class="map-toolbar">
       <div class="switch dimension" role="group" aria-label="지도 차원">
@@ -464,7 +465,7 @@ onMounted(async()=>{
     <p>{{shared?'비워 두고 적용하면 등록된 공용 키를 사용합니다.':''}} 개인 키는 탭을 새로고침하면 지워집니다.</p>
     <button class="primary" @click="applyKey">적용</button>
   </div>
-  <div v-if="message||busy||warning" role="status" class="notice">{{busy?'처리 중…':message||warning}}<button v-if="!busy" @click="message='';warning=''" aria-label="알림 닫기"><X/></button></div>
+  <div v-if="message||busy||warning||mapWarning" role="status" class="notice" :data-map-warning="!!mapWarning">{{busy?'처리 중…':message||warning||mapWarning}}<button v-if="!busy" @click="message='';warning='';mapWarning=''" aria-label="알림 닫기"><X/></button></div>
 </main>
 <footer><span>EPSG:5186</span><span>X {{mouse[0].toFixed(2)}}　 Y {{mouse[1].toFixed(2)}}</span><span>줌 {{zoom.toFixed(1)}}</span><small :data-vworld="mode!=='예제'">{{mode==='예제'?'합성 공간 데이터':'국토교통부 브이월드(V-World)'}}</small></footer>
 </template>
