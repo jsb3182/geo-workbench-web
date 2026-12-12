@@ -12,17 +12,17 @@ export async function publicMapKey(){
   }catch{return ''}
 }
 
-// 주소 API의 JSONP 응답을 별도 출처의 샌드박스 안에서만 실행한다.
-export function addressLookup(key:string,type:string,input:string,position?:XY){
-  const params=new URLSearchParams({service:'address',version:'2.0',crs:'EPSG:4326',format:'json',key,
-    domain:window.location.hostname,callback:'onAddress',type:position?'BOTH':type,
-    ...(position?{request:'getaddress',point:position.join(',')}:{request:'getcoord',address:input})})
+// 외부 스크립트는 동일 출처 권한이 없는 임시 프레임에서만 실행한다.
+function query(path:'address'|'search'|'data',key:string,args:Record<string,string>){
+  if(!key)throw Error('브이월드 인증키를 설정하세요.')
+  const params=new URLSearchParams({service:path,version:'2.0',crs:'EPSG:4326',format:'json',key,
+    domain:window.location.hostname,callback:'onResult',...args})
   return new Promise<any>((resolve,reject)=>{
     const frame=document.createElement('iframe')
     frame.hidden=true
     frame.sandbox.add('allow-scripts')
     frame.referrerPolicy='origin'
-    const timer=setTimeout(()=>finish('브이월드 주소 응답이 지연되고 있습니다.'),9000)
+    const timer=setTimeout(()=>finish('브이월드 응답이 지연되고 있습니다. 잠시 후 다시 시도하세요.'),12000)
     function finish(message?:string){
       clearTimeout(timer)
       window.removeEventListener('message',receive)
@@ -32,17 +32,73 @@ export function addressLookup(key:string,type:string,input:string,position?:XY){
     function receive(event:MessageEvent){
       if(event.source!==frame.contentWindow||event.origin!=='null')return
       const r=event.data?.response
-      const row=position?r?.result?.[0]:r?.result
-      if(r?.status!=='OK'||!row){finish('주소를 찾지 못했습니다. 주소 유형과 검색 위치를 확인하세요.');return}
-      const [lon,lat]=position??[Number(row.point?.x),Number(row.point?.y)]
-      if(!(lon>=124&&lon<=132.5&&lat>=32&&lat<=40)){finish('주소의 좌표를 확인할 수 없습니다.');return}
-      const [x,y]=xy([lon,lat],4326,5186)
+      if(!r){finish('브이월드 응답을 읽지 못했습니다.');return}
+      if(r.status==='NOT_FOUND'){finish();resolve(null);return}
+      if(r.status!=='OK'){
+        const code=String(r.error?.code||'').replace(/[^a-z0-9_]/gi,'').slice(0,32)
+        finish('브이월드 요청이 거절되었습니다. 인증 범위와 검색 조건을 확인하세요.'+(code?' ('+code+')':''))
+        return
+      }
       finish()
-      resolve({address:position?row.text:r.refined?.text||input,lon,lat,x,y,source:'국토교통부 브이월드'})
+      resolve(r)
     }
     window.addEventListener('message',receive)
-    frame.srcdoc='<meta name="referrer" content="origin"><script>function onAddress(data){parent.postMessage(data,"'+window.location.origin+'")}<\/script>'+
-      '<script src="https://api.vworld.kr/req/address?'+params.toString().replaceAll('&','&amp;')+'"><\/script>'
+    frame.srcdoc='<meta name="referrer" content="origin"><script>function onResult(data){parent.postMessage(data,"'+window.location.origin+'")}<\/script>'+
+      '<script src="https://api.vworld.kr/req/'+path+'?'+params.toString().replaceAll('&','&amp;')+'" onerror="onResult(null)"><\/script>'
     document.body.append(frame)
   })
+}
+
+function positionOf(row:any){
+  const lon=Number(row?.point?.x),lat=Number(row?.point?.y)
+  if(!(lon>=124&&lon<=132.5&&lat>=32&&lat<=40))throw Error('검색 결과의 좌표를 확인할 수 없습니다.')
+  return [lon,lat] as XY
+}
+function locationInfo([lon,lat]:XY,address:string){
+  const [x,y]=xy([lon,lat],4326,5186)
+  return {address,lon,lat,x,y,source:'국토교통부 브이월드'}
+}
+export async function addressLookup(key:string,type:string,input:string,position?:XY){
+  const r=await query('address',key,position?{type:'BOTH',request:'getaddress',point:position.join(',')}:
+    {type,request:'getcoord',address:input,refine:'true'})
+  const row=position?r?.result?.[0]:r?.result
+  if(!row)throw Error('주소를 찾지 못했습니다. 주소 유형과 검색 위치를 확인하세요.')
+  const s=(position?row:r.refined)?.structure||{}
+  const code=String(s.level4LC||'')
+  const legalCode=/^\d{10}(?:\d{9})?$/.test(code)?code.slice(0,10):undefined
+  const find=(kind:string)=>r.result.find((v:any)=>v.type?.toUpperCase()===kind)?.text
+  return {...locationInfo(position??positionOf(row),position?row.text:r.refined?.text||input),
+    legalCode,pnu:code.length===19&&legalCode?code:undefined,adminCode:s.level4AC,road:position?find('ROAD'):undefined,parcel:position?find('PARCEL'):undefined}
+}
+export async function placeLookup(key:string,input:string){
+  const r=await query('search',key,{request:'search',type:'place',query:input,size:'10',page:'1'})
+  const rows:any[]=r?.result?.items||[]
+  if(!rows.length)throw Error('장소를 찾지 못했습니다. 지역명과 장소명을 함께 입력하세요.')
+  const normalize=(s:string)=>s.replace(/\s+/g,'').toLowerCase()
+  const exact=(row:any)=>Number(normalize(row.title||'')===normalize(input))
+  rows.sort((a,b)=>exact(b)-exact(a))
+  return rows.map(row=>({...locationInfo(positionOf(row),row.title),road:row.address?.road,parcel:row.address?.parcel}))
+}
+export async function dataLookup(key:string,layer:string,filter:Record<string,string>,limit=1000){
+  const features:import('geojson').Feature[]=[]
+  for(let page=1;features.length<limit;page++){
+    const r=await query('data',key,{request:'GetFeature',data:layer,size:String(limit),page:String(page),geometry:'true',attribute:'true',...filter})
+    const rows=r?.result?.featureCollection?.features
+    if(!r||!rows?.length)break
+    for(const f of rows){
+      if(!f.geometry||!['Polygon','MultiPolygon'].includes(f.geometry.type))throw Error('조회한 레이어의 면 도형을 읽을 수 없습니다.')
+      features.push(f)
+      if(features.length===limit)break
+    }
+    if(features.length>=Number(r.record?.total||features.length))break
+  }
+  return features
+}
+
+export function polygonFilter(g:import('geojson').Geometry){
+  if(g.type!=='Polygon'&&g.type!=='MultiPolygon')throw Error('조회 범위에 면을 선택하세요.')
+  const polygon=(rings:number[][][])=>'('+rings.map(r=>'('+r.map(([x,y])=>x.toFixed(7)+' '+y.toFixed(7)).join(',')+')').join(',')+')'
+  const wkt=g.type==='Polygon'?'POLYGON'+polygon(g.coordinates):'MULTIPOLYGON('+g.coordinates.map(polygon).join(',')+')'
+  if(encodeURIComponent(wkt).length>7200)throw Error('선택한 경계가 복잡합니다. 지도 영역을 좁혀서 조회하세요.')
+  return wkt
 }

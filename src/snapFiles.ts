@@ -37,20 +37,22 @@ function layer(name:string,items:(Geometry|null)[],system:{crs:string,wkt?:strin
 }
 
 // 표준 GeoPackage 헤더의 바이트 순서, 선택적 범위, WKB 하위 도형별 차원을 따로 읽는다.
-function gpGeometry(raw:Uint8Array,srid:number):Surface|null{
+function gpGeometry(raw:Uint8Array,srid:number,mixed:boolean):Surface|null{
   const dv=new DataView(raw.buffer,raw.byteOffset,raw.byteLength)
   const flags=raw[3],size=[0,32,48,48,64][(flags>>1)&7]
   if(raw[0]!==71||raw[1]!==80||raw[2]!==0||size===undefined||(flags&224)||dv.getInt32(4,!!(flags&1))!==srid)
     throw Error('GeoPackage 도형 헤더와 좌표계를 확인하세요.')
   if(flags&16)return null
   let pos=8+size
-  function read(child:boolean):Surface{
+  function read(child:boolean):Surface|null{
     const order=dv.getUint8(pos++)
     if(order>1)throw Error('WKB 바이트 순서가 올바르지 않습니다.')
     const little=order===1
     const uint=()=>{const v=dv.getUint32(pos,little);pos+=4;return v}
     const type=uint(),family=type%1000,extra=Math.floor(type/1000)
     if(extra>3)throw Error(onlyFaces)
+    // 일반 GEOMETRY 열은 점·선·도형 모음이 섞일 수 있다. 면 전용 열과 복합 면 내부는 엄격히 읽는다.
+    if(mixed&&!child&&[1,2,4,5,7].includes(family))return null
     const n=uint()
     if(family===6&&!child){
       const coordinates:Polygon['coordinates'][]=[]
@@ -70,7 +72,7 @@ function gpGeometry(raw:Uint8Array,srid:number):Surface|null{
     return {type:'Polygon',coordinates}
   }
   const result=read(false)
-  if(pos!==dv.byteLength)throw Error('GeoPackage의 도형 길이가 올바르지 않습니다.')
+  if(result&&pos!==dv.byteLength)throw Error('GeoPackage의 도형 길이가 올바르지 않습니다.')
   return result
 }
 const quote=(s:string)=>'"'+s.replaceAll('"','""')+'"'
@@ -80,13 +82,12 @@ async function gpkg(bytes:Uint8Array,name:string,source:{size:number},remaining:
   const db=new SQL.Database(bytes)
   try{
     db.run('PRAGMA trusted_schema=OFF; PRAGMA query_only=ON;')
-    const rows=db.exec("SELECT g.table_name,g.column_name,g.srs_id,s.organization,s.organization_coordsys_id,s.definition "+
+    const rows=db.exec("SELECT g.table_name,g.column_name,g.srs_id,s.organization,s.organization_coordsys_id,s.definition,upper(g.geometry_type_name) "+
       "FROM gpkg_geometry_columns g JOIN gpkg_contents c ON c.table_name=g.table_name "+
       "JOIN gpkg_spatial_ref_sys s ON s.srs_id=g.srs_id JOIN sqlite_schema t ON t.type='table' AND t.name=g.table_name "+
       "WHERE c.data_type='features' AND upper(g.geometry_type_name) IN ('POLYGON','MULTIPOLYGON','GEOMETRY') ORDER BY g.table_name")[0]?.values||[]
-    if(!rows.length)throw Error('GeoPackage에 면 레이어가 없습니다.')
-    if(rows.length>remaining)throw Error(limit)
-    return rows.map(([table,column,srid,org,id,wkt])=>{
+    const layers:Layer[]=[]
+    for(const [table,column,srid,org,id,wkt,kind] of rows){
       const stmt=db.prepare('SELECT '+quote(String(column))+' FROM '+quote(String(table)))
       const items:Surface[]=[]
       try{
@@ -94,13 +95,18 @@ async function gpkg(bytes:Uint8Array,name:string,source:{size:number},remaining:
           const raw=stmt.get()[0]
           if(raw===null)continue
           if(!(raw instanceof Uint8Array))throw Error('도형 열이 올바르지 않습니다.')
-          const g=gpGeometry(raw,Number(srid))
-          if(g)items.push(g)
+          const g=gpGeometry(raw,Number(srid),kind==='GEOMETRY')
+          if(!g)continue
+          if(layers.length>=remaining)throw Error(limit)
+          items.push(g)
         }
       }finally{stmt.free()}
+      if(!items.length)continue
       const system=crs(String(org).toUpperCase()==='EPSG'?String(id):'',String(wkt))
-      return layer(name+' / '+table,items,system,source)
-    })
+      layers.push(layer(name+' / '+table,items,system,source))
+    }
+    if(!layers.length)throw Error('GeoPackage에 검사할 면 레이어가 없습니다.')
+    return layers
   }finally{db.close()}
 }
 
@@ -155,7 +161,9 @@ export async function readLayers(files:File[],remaining:number,available:number)
         result.push(shapefile(name,b,prj?(await prj.text()).trim():'',source))
       }else if(ext==='zip'){
         let total=0
-        const contents=unzipSync(b,{filter:entry=>{
+        // fflate는 UTF-8 표시가 있는 이름을 직접 읽는다. 구형 윈도우 ZIP에만 CP949를 적용한다.
+        const decoder=new TextDecoder('euc-kr')
+        const contents=unzipSync(b,{filenameDecoder:bytes=>decoder.decode(bytes),filter:entry=>{
           total+=entry.originalSize
           if(!Number.isSafeInteger(total)||total>available)throw Error(oversized)
           return !/(^|\/)(__MACOSX\/|\._)/i.test(entry.name)&&/\.(shp|prj|qpj)$/i.test(entry.name)

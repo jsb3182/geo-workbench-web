@@ -38,6 +38,28 @@ async function gpkg(){
     return upload('지적.gpkg',db.export())
   }finally{db.close()}
 }
+function legacyZip(){
+  const zip=Buffer.from(zipSync({'abcd.shp':shp(200000),'abcd.prj':prj,'일반.shp':shp(200010.03),'일반.prj':prj}))
+  // 이름 길이를 유지한 채 ZIP의 로컬 헤더와 중앙 디렉터리에 CP949 ‘경계’를 기록한다.
+  for(let i=zip.indexOf('abcd.');i!==-1;i=zip.indexOf('abcd.',i+4))zip.set([0xb0,0xe6,0xb0,0xe8],i)
+  return upload('윈도우.zip',zip)
+}
+
+async function mixedPackage(){
+  const SQL=await init()
+  const db=new SQL.Database((await gpkg()).buffer)
+  try{
+    db.run("CREATE TABLE 빈경계 (도형 POLYGON); INSERT INTO gpkg_geometry_columns VALUES('빈경계','도형','POLYGON',5186,0,0); INSERT INTO gpkg_contents VALUES('빈경계','features',5186)")
+    const point=Buffer.alloc(29)
+    point.set([71,80,0,1]);point.writeInt32LE(5186,4);point[8]=1;point.writeInt32LE(1,9)
+    point.writeDoubleLE(200000,13);point.writeDoubleLE(600000,21)
+    db.run("UPDATE gpkg_geometry_columns SET geometry_type_name='GEOMETRY' WHERE table_name='세 번째'")
+    db.run('INSERT INTO "세 번째" (도형) VALUES(?)',[point])
+    db.run("CREATE TABLE 지점 (도형 GEOMETRY); INSERT INTO gpkg_geometry_columns VALUES('지점','도형','GEOMETRY',5186,0,0); INSERT INTO gpkg_contents VALUES('지점','features',5186)")
+    db.run('INSERT INTO 지점 (도형) VALUES(?)',[point])
+    return upload('혼합.gpkg',db.export())
+  }finally{db.close()}
+}
 const picker=(page:Page)=>page.locator('input[type=file][multiple]')
 test.beforeEach(async({page})=>{
   await page.goto('./')
@@ -131,4 +153,23 @@ test('면 이외의 입력과 압축 해제 후 20MB를 넘는 ZIP을 거부한�
     await expect(page.getByRole('alert')).toContainText('20MB')
   }
   await expect(page.getByText('0 / 8')).toBeVisible()
+})
+
+test('ZIP 안의 CP949와 UTF-8 한글 레이어 이름을 구분하고 각각의 좌표계를 연결한다',async({page})=>{
+  await picker(page).setInputFiles(legacyZip())
+  await expect(page.getByLabel('윈도우.zip / 경계.shp 좌표계')).toHaveValue('5186')
+  await expect(page.getByLabel('윈도우.zip / 일반.shp 좌표계')).toHaveValue('5186')
+  await page.getByRole('button',{name:'검사 시작'}).click()
+  await expect(page.getByText('2개 면 검사 완료')).toBeVisible()
+})
+
+test('GeoPackage의 빈 레이어와 일반 도형 열의 점을 제외하고 면이 있는 레이어만 8개까지 센다',async({page})=>{
+  const base=Array.from({length:6},(_,i)=>json(i+'.geojson',200100+i*100))
+  await picker(page).setInputFiles([...base,await mixedPackage()])
+  await expect(page.getByText('8 / 8')).toBeVisible()
+  await expect(page.getByText('혼합.gpkg / 세 번째',{exact:true})).toBeVisible()
+  await expect(page.getByText('혼합.gpkg / 네 번째',{exact:true})).toBeVisible()
+  await page.getByRole('button',{name:'검사 시작'}).click()
+  await expect(page.getByText('8개 면 검사 완료')).toBeVisible()
+  await expect(page.getByText(/중첩 0\.20 m²/)).toBeVisible()
 })

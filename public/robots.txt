@@ -1,0 +1,8 @@
+User-agent: *
+Allow: /
+Disallow: /map-config
+Disallow: /api/
+Disallow: /vworld.html
+Disallow: /revision.txt
+
+Sitemap: https://geo-workbench-33r.pages.dev/sitemap.xml
