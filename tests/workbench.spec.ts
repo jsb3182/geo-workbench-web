@@ -1,6 +1,6 @@
 import {test,expect} from '@playwright/test'
 test('합성 지도와 필지 추출, 검수, 위치 브리핑',async({page})=>{
-  await page.goto('/')
+  await page.goto('./')
   await expect(page.locator('.maplibregl-canvas')).toBeVisible()
   await expect(page.locator('[data-ready="true"]')).toBeVisible()
   const click=(name:string)=>page.getByRole('button',{name,exact:true}).click()
@@ -20,7 +20,7 @@ test('합성 지도와 필지 추출, 검수, 위치 브리핑',async({page})=>{
   await expect(page.locator('pre')).toContainText('lon')
 })
 test('좌표 변환 및 파일 열 선택',async({page})=>{
-  await page.goto('/')
+  await page.goto('./')
   await page.getByRole('button',{name:'좌표 변환',exact:true}).click()
   await page.getByRole('button',{name:'변환 실행'}).click()
   await expect(page.locator('output')).toContainText('200000')
