@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GIS 공간분석으로 SHP·GeoPackage 경계 틈새와 중첩 검사 | 지오 워크벤치</title>
+  <meta name="description" content="GeoJSON·SHP·GeoPackage에서 최대 8개 면 레이어를 비교합니다. 스냅 검수로 폴리곤 경계의 틈새와 중첩, 정점 불일치를 찾고 보정 전후를 확인하세요.">
+  <link rel="canonical" href="https://geo-workbench-33r.pages.dev/guides/spatial-analysis/">
+  <meta property="og:type" content="article">
+  <meta property="og:locale" content="ko_KR">
+  <meta property="og:site_name" content="지오 워크벤치">
+  <meta property="og:url" content="https://geo-workbench-33r.pages.dev/guides/spatial-analysis/">
+  <meta property="og:title" content="GIS 공간분석으로 SHP·GeoPackage 경계 틈새와 중첩 검사 | 지오 워크벤치">
+  <meta property="og:description" content="GeoJSON·SHP·GeoPackage에서 최대 8개 면 레이어를 비교합니다. 스냅 검수로 폴리곤 경계의 틈새와 중첩, 정점 불일치를 찾고 보정 전후를 확인하세요.">
+  <link rel="stylesheet" href="../guide.css">
+</head>
+<body>
+  <a class="skip" href="#content">본문으로 이동</a>
+  <header><div><a href="../../">지오 워크벤치</a><span>GIS 사용법</span></div></header>
+  <div class="layout">
+    <nav aria-label="GIS 사용법">
+      <a href="../geocoding/">주소 지오코딩</a>
+      <a href="../coordinates/">좌표 변환</a>
+      <a href="../gis-data/">GIS 데이터 추출</a>
+      <a href="../spatial-analysis/" aria-current="page">공간분석</a>
+    </nav>
+    <main id="content">
+      <h1>GIS 공간분석으로 경계 오류 찾기</h1>
+      <p>두 구역이 한 경계를 공유해야 하는데 지도에서 가느다란 틈이 보인다면, 면끼리 겹쳤는지 또는 벌어졌는지 확인하세요. 파일이 없으면 작업실의 경계 검수 예제로 시작할 수 있습니다.</p>
+      <a class="open" href="../../#snap">스냅 검수 열기</a>
+      <h2>서로 다른 두 도면 비교하기</h2>
+      <ol>
+        <li><strong>스냅 검수 → 레이어 추가</strong>에서 대상 SHP와 같은 이름의 PRJ를 함께 선택하고, 기준이 될 GeoPackage를 추가합니다. GeoJSON과 SHP ZIP도 지원합니다.</li>
+        <li>각 레이어의 원본 좌표계를 확인하세요. 검사 범위에서 <strong>서로 다른 레이어끼리</strong>를 선택합니다. 한 도면 안의 오류만 찾으려면 <strong>레이어별로 따로</strong>를 선택합니다.</li>
+        <li><strong>검사 시작</strong>을 누르고 목록에서 오류를 선택해 해당 경계를 확대합니다. 원본 식별자와 면적 변화, 정점 위치를 함께 확인합니다.</li>
+      </ol>
+      <h2>틈새가 있어도 보정되지 않는 이유</h2>
+      <p>검사는 <code>EPSG:5186</code>에서 0.5m 이내의 이웃 면을 찾습니다. 스냅 보정 허용오차는 5cm입니다. 예를 들어 양 끝이 닿고 가운데가 10cm 벌어진 두 경계는 틈새로 표시돼도 보정 범위를 벗어납니다.</p>
+      <p><strong>기준선 고정</strong>은 대상 면만, <strong>공유 경계 동기화</strong>는 양쪽 면을 움직여 미리 봅니다. 각 비교는 원본에서 시작하며 파일에 보정 결과를 저장하지 않습니다.</p>
+      <h2>파일 크기와 레이어 수</h2>
+      <p>검수 파일은 브라우저 안에서 처리합니다. 압축 해제 후 합계 20MB, 면 레이어 최대 8개까지 지원합니다. GeoPackage 안에 면 테이블이 두 개라면 두 레이어로 계산합니다.</p>
+    </main>
+  </div>
+</body>
+</html>

@@ -3,15 +3,15 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>지오 워크벤치(geo-workbench) | 공간정보 작업실</title>
-  <meta name="description" content="도로명주소, 지번, 장소명을 검색하고 브이월드 2D·3D 지도에서 위치를 확인하세요. GeoJSON, SHP, GeoPackage의 경계 틈새와 중첩을 브라우저에서 검수할 수 있습니다.">
+  <title>지오 워크벤치 | 공간정보 GIS 지도, 지오코딩과 공간분석</title>
+  <meta name="description" content="브이월드 2D·3D 지도에서 도로명주소와 지번을 검색하고 지오코딩으로 위도·경도를 확인하세요. GIS 공간정보 추출, 좌표 변환, SHP·GeoPackage 경계 공간분석을 지원합니다.">
   <link rel="canonical" href="https://geo-workbench-33r.pages.dev/">
   <meta property="og:type" content="website">
   <meta property="og:locale" content="ko_KR">
   <meta property="og:site_name" content="지오 워크벤치">
   <meta property="og:url" content="https://geo-workbench-33r.pages.dev/">
-  <meta property="og:title" content="지오 워크벤치(geo-workbench) | 공간정보 작업실">
-  <meta property="og:description" content="도로명주소, 지번, 장소명을 검색하고 브이월드 2D·3D 지도에서 위치를 확인하세요. GeoJSON, SHP, GeoPackage의 경계 틈새와 중첩을 브라우저에서 검수할 수 있습니다.">
+  <meta property="og:title" content="지오 워크벤치 | 공간정보 GIS 지도, 지오코딩과 공간분석">
+  <meta property="og:description" content="브이월드 2D·3D 지도에서 도로명주소와 지번을 검색하고 지오코딩으로 위도·경도를 확인하세요. GIS 공간정보 추출, 좌표 변환, SHP·GeoPackage 경계 공간분석을 지원합니다.">
   <script type="application/ld+json">
     {
       "@context": "https://schema.org",
@@ -27,10 +27,12 @@
   <div id="app">
     <section style="grid-row:1/-1;max-width:44rem;padding:24px;overflow:auto">
       <h1>지오 워크벤치(geo-workbench) 공간정보 작업실</h1>
-      <p>도로명주소, 지번, 장소명을 검색하고 브이월드 2D·3D 지도에서 위치를 확인하세요. 지도에서 한 지점을 선택하면 주소와 좌표를 조회할 수 있습니다.</p>
-      <h2>경계 스냅 검수</h2>
-      <p>GeoJSON, SHP, GeoPackage 파일에서 면 레이어를 최대 8개까지 선택하세요. 레이어 안이나 레이어 사이의 틈새, 중첩과 정점 불일치를 찾아 보정 전후를 비교할 수 있습니다.</p>
-      <noscript><p>지도와 검수 도구를 사용하려면 브라우저에서 자바스크립트를 켜세요.</p></noscript>
+      <p>브이월드 2D·3D 지도에서 도로명주소와 지번, 장소를 검색하세요. <a href="./guides/geocoding/">주소 지오코딩과 역지오코딩</a>으로 주소와 위치를 찾고, <a href="./guides/coordinates/">GPS 좌표 변환</a>으로 위도·경도와 중부원점 좌표를 변환합니다.</p>
+      <h2>필지 검색과 GIS 데이터 추출</h2>
+      <p>지번 목록에서 필지를 찾고 연속지적도와 건물을 조회합니다. <a href="./guides/gis-data/">공간정보를 GeoPackage와 CSV로 추출하는 방법</a>을 확인하세요.</p>
+      <h2>공간분석과 스냅 검수</h2>
+      <p>GeoJSON, SHP, GeoPackage 면 레이어를 최대 8개까지 비교합니다. <a href="./guides/spatial-analysis/">경계의 틈새와 중첩을 검사하는 방법</a>과 보정 전후의 차이를 확인하세요.</p>
+      <noscript><p>지도와 검수 도구를 사용하려면 브라우저에서 자바스크립트를 켜세요. 사용법은 이 페이지에서 바로 열 수 있습니다.</p></noscript>
     </section>
   </div>
   <script type="module" src="/src/main.ts"></script>

@@ -178,3 +178,12 @@ a{color:var(--action)}
 .places button[aria-pressed=true]{background:var(--selected);color:var(--action)}
 .places button:focus-visible{outline-offset:-3px}
 .places small{display:block;font-weight:400;font-size:13px;color:var(--secondary)}
+.help-button svg{color:var(--action)}
+#guides{position:fixed;inset:54px 16px auto auto;margin:0;width:min(292px,calc(100% - 32px));padding:16px;border:1px solid var(--edge);border-radius:6px;background:var(--paper);color:var(--ink)}
+#guides:not(:popover-open){display:none}
+#guides:popover-open{display:grid;justify-content:stretch}
+#guides small{color:var(--secondary);font-size:13px;margin-bottom:8px}
+#guides a{display:flex;align-items:center;justify-content:space-between;min-height:44px;padding:8px;text-decoration:none;border-top:1px solid var(--edge);font-weight:600}
+#guides a:hover{background:var(--selected)}
+@media(max-width:960px){.help-button span{display:none}.help-button{width:38px;padding:0}}
+@media(max-width:380px){.brand{font-size:16px}.brief{padding:8px;gap:4px}.brief svg.lucide{display:none}.brand svg.lucide{width:22px}}

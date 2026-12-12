@@ -2,7 +2,10 @@ import {readFileSync} from 'node:fs'
 import {defineConfig} from 'vite'
 import vue from '@vitejs/plugin-vue'
 export default defineConfig({
- base:'./',plugins:[vue(),{
+ base:'./',
+ build:{rollupOptions:{input:['index.html','guides/geocoding/index.html','guides/coordinates/index.html',
+   'guides/gis-data/index.html','guides/spatial-analysis/index.html']}},
+ plugins:[vue(),{
    name:'dependency-licenses',
    generateBundle(){
      for(const [name,path] of Object.entries({

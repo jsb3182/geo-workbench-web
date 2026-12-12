@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,onMounted,ref,nextTick,watch} from 'vue'
-import {Layers3,MapPin,Scan,PanelsTopLeft,FileDown,ScanLine,Waypoints,KeyRound,Search,Download,ChevronRight,PanelLeft,PanelRight,Flag,Locate,Combine,X,MapPinned,FolderOpen} from 'lucide-vue-next'
+import {Layers3,MapPin,Scan,PanelsTopLeft,FileDown,ScanLine,Waypoints,KeyRound,Search,Download,ChevronRight,PanelLeft,PanelRight,Flag,Locate,Combine,X,MapPinned,FolderOpen,BookOpen} from 'lucide-vue-next'
 import type {Feature} from 'geojson'
 import SnapPanel from './SnapPanel.vue'
 import MapView from './MapView.vue'
@@ -332,6 +332,10 @@ async function save(kind:string,record?:unknown){
   message.value='저장했습니다.'
 }
 onMounted(async()=>{
+  // 사용법에서 넘어온 경우에만 작업 패널을 연다. 주소나 파일은 URL로 받지 않는다.
+  const requested=['#geocoding','#parcels','#extract','#snap'].indexOf(window.location.hash)
+  if(requested>=0)tool(requested)
+  if(window.location.hash==='#coordinates'){tool(0);sub.value='좌표 변환'}
   try{
     const health=await api('/health')
     status.value=offline?'공개 예제':health.profile==='local'?'로컬':'웹'
@@ -351,6 +355,15 @@ onMounted(async()=>{
     <button @click="run(()=>briefing(view?.focus()))"><MapPinned/>위치 브리핑 예제</button>
   </nav>
   <div class="spacer"></div>
+  <button class="help-button" popovertarget="guides" aria-label="GIS 사용법" title="GIS 사용법"><BookOpen/><span>GIS 사용법</span></button>
+  <nav id="guides" popover="auto" aria-label="GIS 사용법">
+    <strong>GIS 사용법</strong>
+    <small>작업을 유지하고 새 탭에서 엽니다.</small>
+    <a href="./guides/geocoding/" target="_blank" rel="noopener">주소 지오코딩<ChevronRight aria-hidden="true"/></a>
+    <a href="./guides/coordinates/" target="_blank" rel="noopener">좌표 변환<ChevronRight aria-hidden="true"/></a>
+    <a href="./guides/gis-data/" target="_blank" rel="noopener">GIS 데이터 추출<ChevronRight aria-hidden="true"/></a>
+    <a href="./guides/spatial-analysis/" target="_blank" rel="noopener">공간분석<ChevronRight aria-hidden="true"/></a>
+  </nav>
   <button class="key" title="브이월드 키 설정" aria-label="브이월드 키 설정" @click="config?closeKey():config=true"><KeyRound/></button>
   <button class="brief" @click="panel"><PanelRight/>AI 브리핑</button>
 </header>

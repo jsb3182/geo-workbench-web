@@ -1,38 +1,90 @@
 import {test,expect} from '@playwright/test'
 
 const canonical='https://geo-workbench-33r.pages.dev/'
-test.use({javaScriptEnabled:false})
+const guides=[
+  ['geocoding','주소 지오코딩','역지오코딩','geocoding','주소와 좌표 찾기'],
+  ['coordinates','좌표 변환','EPSG:5186','coordinates','주소와 좌표 찾기'],
+  ['gis-data','GIS 데이터 추출','연속지적도','extract','브이월드 데이터 추출'],
+  ['spatial-analysis','공간분석','스냅 검수','snap','국소 스냅 검수']
+]
 
-test('자바스크립트 없이도 한국어 서비스 안내와 대표 주소를 읽을 수 있다',async({page})=>{
-  const response=await page.goto('./')
-  expect(response?.ok()).toBe(true)
-  await expect(page.locator('html')).toHaveAttribute('lang','ko')
-  await expect(page).toHaveTitle(/지오 워크벤치.*geo-workbench.*공간정보 작업실/)
-  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href',canonical)
-  await expect(page.locator('meta[property="og:url"]')).toHaveAttribute('content',canonical)
-  await expect(page.locator('meta[property="og:title"]')).toHaveAttribute('content',await page.title())
-  const description=await page.locator('meta[name="description"]').getAttribute('content')
-  expect(description).toContain('GeoPackage')
-  await expect(page.locator('meta[property="og:description"]')).toHaveAttribute('content',description!)
-  const site=JSON.parse((await page.locator('script[type="application/ld+json"]').textContent())!)
-  expect(site).toMatchObject({'@type':'WebSite',name:'지오 워크벤치',url:canonical})
-  expect(site.alternateName).toContain('geo-workbench')
-  const body=page.locator('#app')
-  await expect(body.getByRole('heading',{level:1})).toBeVisible()
-  for(const phrase of ['도로명','지번','브이월드','2D','3D','SHP','GeoPackage','스냅 검수','자바스크립트'])
-    await expect(body).toContainText(phrase,{useInnerText:true})
+test.describe('검색 로봇과 스크립트를 끈 방문자',()=>{
+  test.use({javaScriptEnabled:false})
+
+  test('작업실과 모든 사용법에 고유한 제목, 설명, 대표 주소와 일반 링크가 있다',async({page})=>{
+    const seen=new Set<string>()
+    for(const [slug,title,keyword,tool] of [['','지오 워크벤치','공간정보',''],...guides]){
+      const path=slug?'guides/'+slug+'/':''
+      const response=await page.goto('./'+path)
+      expect(response?.status()).toBe(200)
+      expect(response?.headers()['x-robots-tag']||'').not.toMatch(/noindex/i)
+      await expect(page.locator('html')).toHaveAttribute('lang','ko')
+      await expect(page.locator('meta[name=robots][content*="noindex" i]')).toHaveCount(0)
+      const heading=page.getByRole('heading',{level:1})
+      await expect(heading).toBeVisible()
+      await expect(heading).toContainText(title)
+      await expect(page.locator('body')).toContainText(keyword,{useInnerText:true})
+      await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href',canonical+path)
+      await expect(page.locator('meta[property="og:url"]')).toHaveAttribute('content',canonical+path)
+      const description=await page.locator('meta[name="description"]').getAttribute('content')
+      expect(description).toContain(keyword)
+      expect(await page.title()).toContain(title)
+      for(const [name,value] of [['title',await page.title()],['description',description!]]){
+        expect(seen.has(value)).toBe(false)
+        seen.add(value)
+        await expect(page.locator('meta[property="og:'+name+'"]')).toHaveAttribute('content',value)
+      }
+      if(slug){
+        await expect(page.locator('main a[href="../../#'+tool+'"]')).toBeVisible()
+        await expect(page.locator('nav a[aria-current=page]')).toContainText(title)
+        await expect(page.locator('script[src]')).toHaveCount(0)
+      }else{
+        const site=JSON.parse((await page.locator('script[type="application/ld+json"]').textContent())!)
+        expect(site).toMatchObject({'@type':'WebSite',name:'지오 워크벤치',url:canonical})
+        expect(site.alternateName).toContain('geo-workbench')
+        for(const phrase of ['도로명','지번','브이월드','2D','3D','SHP','GeoPackage','스냅 검수','자바스크립트','GIS','지오코딩','공간분석'])
+          await expect(page.locator('#app')).toContainText(phrase,{useInnerText:true})
+        for(const [name] of guides)await expect(page.locator('#app a[href="./guides/'+name+'/"]')).toBeVisible()
+      }
+    }
+  })
+
+  test('사이트맵은 공개 문서만 포함하고 로봇 규칙은 내부 요청을 제외한다',async({request})=>{
+    const robots=await request.get('./robots.txt')
+    expect(robots.ok()).toBe(true)
+    const rules=await robots.text()
+    expect(rules).toContain('User-agent: *')
+    for(const path of ['/map-config','/api/','/vworld.html'])expect(rules).toContain('Disallow: '+path)
+    expect(rules).toContain('Sitemap: '+canonical+'sitemap.xml')
+    const sitemap=await request.get('./sitemap.xml')
+    expect(sitemap.ok()).toBe(true)
+    const xml=await sitemap.text()
+    expect(xml).toContain('http://www.sitemaps.org/schemas/sitemap/0.9')
+    const urls=Array.from(xml.matchAll(/<loc>([^<]+)<\/loc>/g),match=>match[1])
+    expect(urls.sort()).toEqual([canonical,...guides.map(([slug])=>canonical+'guides/'+slug+'/')].sort())
+  })
 })
 
-test('공개 색인 안내가 내부 경로를 제외하고 대표 사이트맵을 가리킨다',async({request})=>{
-  const robots=await request.get('./robots.txt')
-  expect(robots.ok()).toBe(true)
-  const rules=await robots.text()
-  expect(rules).toContain('User-agent: *')
-  for(const path of ['/map-config','/api/','/vworld.html'])expect(rules).toContain('Disallow: '+path)
-  expect(rules).toContain('Sitemap: '+canonical+'sitemap.xml')
-  const sitemap=await request.get('./sitemap.xml')
-  expect(sitemap.ok()).toBe(true)
-  const xml=await sitemap.text()
-  expect(xml).toContain('http://www.sitemaps.org/schemas/sitemap/0.9')
-  expect(xml.match(/<loc>[^<]*<\/loc>/g)).toEqual(['<loc>'+canonical+'</loc>'])
+test('모바일에서 사용법을 찾아 작업실의 해당 기능을 바로 연다',async({page})=>{
+  await page.setViewportSize({width:320,height:800})
+  await page.goto('./')
+  await page.getByRole('button',{name:'GIS 사용법'}).click()
+  const nav=page.getByRole('navigation',{name:'GIS 사용법'})
+  for(const [slug,title] of guides){
+    const link=nav.getByRole('link',{name:title})
+    await expect(link).toBeVisible()
+    await expect(link).toHaveAttribute('href','./guides/'+slug+'/')
+  }
+  await page.keyboard.press('Escape')
+  const header=await page.locator('header').boundingBox()
+  const examples=await page.getByRole('navigation',{name:'예제'}).boundingBox()
+  expect(examples!.y+examples!.height).toBeLessThanOrEqual(header!.y+header!.height)
+  await expect(nav).toBeHidden()
+  for(const [slug,,,tool,heading] of guides){
+    await page.goto('./guides/'+slug+'/')
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+    await page.locator('main a[href="../../#'+tool+'"]').click()
+    await expect(page.getByRole('heading',{level:1,name:heading})).toBeVisible()
+    if(tool==='coordinates')await expect(page.getByRole('button',{name:'변환 실행'})).toBeVisible()
+  }
 })

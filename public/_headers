@@ -8,5 +8,8 @@
 /
   Content-Security-Policy: frame-src 'self'; worker-src 'self' blob:; img-src 'self' blob: data: https://*.vworld.kr; font-src 'self' data:
 
+/vworld
+  X-Robots-Tag: noindex
+
 /vworld.html
   X-Robots-Tag: noindex

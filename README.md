@@ -15,7 +15,13 @@ Node 24에서 `npm ci`, `npm run dev`로 실행한다. 개발용 API는 로컬 1
 - 운영 지도에서 도로명주소, 지번주소, 장소명 중 하나를 선택한다. 장소명과 정확히 일치하는 결과를 먼저 표시한다. 검색어와 선택 지점은 브이월드에 직접 전송한다. 일치하는 주소가 없으면 이전 결과를 지운다.
 - 지번 조회 결과에 19자리 필지 번호가 있으면 **이 필지 조회**로 경계를 연다. **필지 검색**에서는 법정동 코드 10자리와 지번을 입력한다. 예를 들어 1114010300과 31로 서울시청 필지를 찾는다. 여러 지번은 쉼표나 줄바꿈으로 구분한다. PNU 변환은 브라우저에서 수행하고 실제 필지 경계는 번호마다 한 번씩 브이월드에 요청한다.
 - **데이터 추출**에서 지도 영역, 선택 필지 또는 읍면동을 지정해 레이어를 조회한다. 공개판은 1,000건까지 처리한다. 복잡한 경계는 지도 영역을 좁혀서 조회한다. 각 도구의 결과를 따로 보관하며 GeoPackage로 점·면·복합 면과 속성을 내보낼 수 있다.
-- 검색용 대표 주소는 Cloudflare 운영 도메인이다. 첫 HTML에 한국어 설명과 대표 URL을 넣고 공개 루트에 robots.txt와 sitemap.xml을 제공한다. 외부 검색엔진 노출 여부는 각 검색엔진에서 별도로 확인한다.
+## GIS 사용법과 검색 노출
+
+[주소 지오코딩](https://geo-workbench-33r.pages.dev/guides/geocoding/) · [좌표 변환](https://geo-workbench-33r.pages.dev/guides/coordinates/) · [GIS 데이터 추출](https://geo-workbench-33r.pages.dev/guides/gis-data/) · [경계 공간분석](https://geo-workbench-33r.pages.dev/guides/spatial-analysis/)
+
+작업실의 **GIS 사용법**은 입력 내용과 도면을 유지하도록 새 탭에서 열린다. 사용법은 자바스크립트 없이 읽을 수 있다. 각 문서의 실행 링크는 작업실에서 해당 도구만 열고 검색어나 좌표를 URL에 담지 않는다.
+
+공식 주소는 Cloudflare 운영 도메인이다. GitHub Pages의 같은 문서도 대표 주소는 운영 도메인을 가리킨다. 사용법을 추가할 때는 Vite 빌드 입력과 작업실 메뉴, 문서 간 링크, [사이트맵](https://geo-workbench-33r.pages.dev/sitemap.xml), tests/indexing.spec.ts를 함께 점검한다. 검색엔진 소유 확인 HTML은 인프라의 운영 배포에서만 추가한다.
 
 ## 스냅 검수
 

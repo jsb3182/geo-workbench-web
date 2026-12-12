@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GPS 좌표 변환 방법과 EPSG:4326·5186·3857 비교 | 지오 워크벤치</title>
+  <meta name="description" content="경도·위도를 EPSG:5186 중부원점 X·Y로 바꾸는 예제입니다. EPSG:4326과 EPSG:3857의 단위, 여러 좌표를 한 번에 변환하는 방법을 확인하세요.">
+  <link rel="canonical" href="https://geo-workbench-33r.pages.dev/guides/coordinates/">
+  <meta property="og:type" content="article">
+  <meta property="og:locale" content="ko_KR">
+  <meta property="og:site_name" content="지오 워크벤치">
+  <meta property="og:url" content="https://geo-workbench-33r.pages.dev/guides/coordinates/">
+  <meta property="og:title" content="GPS 좌표 변환 방법과 EPSG:4326·5186·3857 비교 | 지오 워크벤치">
+  <meta property="og:description" content="경도·위도를 EPSG:5186 중부원점 X·Y로 바꾸는 예제입니다. EPSG:4326과 EPSG:3857의 단위, 여러 좌표를 한 번에 변환하는 방법을 확인하세요.">
+  <link rel="stylesheet" href="../guide.css">
+</head>
+<body>
+  <a class="skip" href="#content">본문으로 이동</a>
+  <header><div><a href="../../">지오 워크벤치</a><span>GIS 사용법</span></div></header>
+  <div class="layout">
+    <nav aria-label="GIS 사용법">
+      <a href="../geocoding/">주소 지오코딩</a>
+      <a href="../coordinates/" aria-current="page">좌표 변환</a>
+      <a href="../gis-data/">GIS 데이터 추출</a>
+      <a href="../spatial-analysis/">공간분석</a>
+    </nav>
+    <main id="content">
+      <h1>GPS 좌표 변환과 좌표계 선택</h1>
+      <p>주소 없이 좌표만 있어도 위치를 확인할 수 있습니다. 원본의 좌표계와 단위를 먼저 확인한 뒤, 겹쳐 볼 지도나 도면과 같은 좌표계를 출력값으로 선택하세요.</p>
+      <a class="open" href="../../#coordinates">좌표 변환 열기</a>
+      <h2>입력 좌표계 고르기</h2>
+      <dl>
+        <dt>EPSG:4326</dt><dd>WGS84 경위도입니다. 경도, 위도 순서로 도 단위 값을 입력합니다.</dd>
+        <dt>EPSG:5186</dt><dd>중부원점 좌표입니다. 동쪽 방향 X와 북쪽 방향 Y를 미터 단위로 입력합니다.</dd>
+        <dt>EPSG:3857</dt><dd>웹 지도에서 사용하는 웹 메르카토르입니다. 표시 좌표와 실제 지표면의 거리에는 차이가 있습니다.</dd>
+      </dl>
+      <h2>중부원점으로 변환해 보기</h2>
+      <ol>
+        <li><strong>지오코딩 → 좌표 변환</strong>에서 입력은 <code>EPSG:4326</code>, 출력은 <code>EPSG:5186</code>을 선택합니다.</li>
+        <li>좌표 쌍에 <code>127, 38</code>을 넣고 <strong>변환 실행</strong>을 누릅니다. 여러 점은 한 줄에 한 쌍씩 입력하세요.</li>
+        <li>예제 결과는 <code>200000.000, 600000.000</code>입니다. 반대 방향으로 변환하면 처음 입력했던 경도와 위도를 확인할 수 있습니다.</li>
+      </ol>
+      <h2>점이 엉뚱한 곳에 나타난다면</h2>
+      <p>위도부터 복사한 값은 순서를 바꾸세요. SHP 도면은 함께 받은 PRJ 파일에서 원래 좌표계를 확인합니다. 도면의 좌표계 이름만 바꾸면 숫자는 그대로 남습니다.</p>
+    </main>
+  </div>
+</body>
+</html>
