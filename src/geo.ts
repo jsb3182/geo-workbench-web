@@ -1,0 +1,71 @@
+import proj4 from 'proj4'
+import type {Feature,Geometry,FeatureCollection} from 'geojson'
+import type {StyleSpecification} from 'maplibre-gl'
+
+proj4.defs('EPSG:5186','+proj=tmerc +lat_0=38 +lon_0=127 +k=1 +x_0=200000 +y_0=600000 +ellps=GRS80 +units=m +no_defs')
+export type XY=[number,number]
+export const xy=(p:number[],from=5186,to=4326)=>proj4('EPSG:'+from,'EPSG:'+to,p) as XY
+export const shape=(g:Geometry,from=5186,to=4326):Geometry=>{
+  const walk=(a:any):any=>typeof a[0]==='number'?xy(a,from,to):a.map(walk)
+  if(g.type==='GeometryCollection')return {...g,geometries:g.geometries.map(v=>shape(v,from,to))}
+  return {...g,coordinates:walk(g.coordinates)}
+}
+export const feature=(geometry:Geometry,properties:Record<string,any>={}):Feature=>({type:'Feature',geometry,properties})
+export const collection=(features:Feature[]):FeatureCollection=>({type:'FeatureCollection',features})
+export const center:XY=[127,38]
+const point=(x:number,y:number)=>xy([200000+x*.966-y*.259,600000+x*.259+y*.966])
+function box(x:number,y:number,w:number,h:number,kind:string):Feature{
+  return feature({type:'Polygon',coordinates:[[[x,y],[x+w,y],[x+w,y+h],[x,y+h],[x,y]].map(([a,b])=>point(a,b))]},{kind})
+}
+export const sample = [0,1,2].map(i=>({...box(-56+i*36,-29,36,58,'lot'),properties:{pnu:'990001010010004000'+(i+1),name:'수림동 4-'+(i+1)}}))
+export const labels:[string,XY,string][]=[
+  ['수림동',point(-182,114),'area'],['여 울 천',point(126,-170),'water'],['솔빛공원',point(148,119),'park'],
+  ['가람초등학교',point(-130,-93),'school'],['여울구청',point(0,213),'school'],
+  ['다온로',point(-140,45),'road'],['수림중앙길',point(124,-46),'road'],['솔빛도서관',point(289,24),'school'],
+  ['가온동',point(346,-214),'area'],['수림역',point(-240,-85),'station'],['수림교',point(-30,-202),'road']
+]
+function district(){
+  const f:Feature[]=[]
+  // 결정적 합성 도로망이다. 실제 지적도나 주소를 포함하지 않는다.
+  for(let i=-9;i<=9;i++)for(let j=-10;j<=10;j++){
+    const x=i*148-66, y=j*105-43
+    f.push(box(x-1,y-1,134,88,'block'))
+    if(i===1 && j===1){f.push(box(x,y,132,86,'park'));continue}
+    if(i===-1 && j===-1){f.push(box(x,y,132,86,'campus'),box(x+8,y+8,112,21,'school'));continue}
+    for(let a=0;a<4;a++)for(let b=0;b<3;b++){
+      const seed=Math.abs(i*43+j*17+a*7+b*11)
+      f.push(box(x+a*33,y+b*28,33,28,'plot'))
+      if(seed%11)f.push(box(x+4+a*33,y+4+b*28,16+seed%10,11+seed%10,'building'))
+    }
+  }
+  for(const y of [-56,48,258])f.push(box(-1400,y,2800,8,'avenue'))
+  for(const x of [-80,70,366])f.push(box(x,-1200,10,2400,'avenue'))
+  const riverStart=f.length
+  const curve=(x:number)=>-194+44*Math.sin(x/210)
+  for(let i=-1400;i<1400;i+=30){
+    const x=i+31,y=curve(i),z=curve(x)
+    for(const [d,kind] of [[57,'park'],[38,'river']] as const)
+      f.push(feature({type:'Polygon',coordinates:[[point(i,y-d),point(x,z-d),point(x,z+d),point(i,y+d),point(i,y-d)]]},{kind}))
+  }
+  for(const x of [-370,-79,217,511])f.push(box(x,curve(x)-68,10,136,'bridge'))
+  for(const entry of f.slice(riverStart))entry.properties!.waterway=true
+  return collection(f)
+}
+const demo=district()
+export function style(mode:string,key:string):StyleSpecification{
+  const offline=mode==='예제'
+  const tiles=(type:string)=>({type:'raster' as const,tiles:['https://api.vworld.kr/req/wmts/1.0.0/'+encodeURIComponent(key)+'/'+type+'/{z}/{y}/{x}.'+(type==='Satellite'?'jpeg':'png')],tileSize:256,maxzoom:19})
+  return {version:8,sources:offline?{demo:{type:'geojson',data:demo}}:
+    {base:tiles(mode==='기본'?'Base':'Satellite'),hybrid:tiles('Hybrid')},
+    layers:offline?[
+      {id:'paper',type:'background',paint:{'background-color':'#fafbf8'}},
+      {id:'district',type:'fill',source:'demo',filter:['!has','waterway'],paint:{
+        'fill-color':['match',['get','kind'],'block','#d8dbd7','plot','#f0efe9','building','#deddd7','avenue','#ffdf95','park','#bbdfbe','river','#9bd3ef','campus','#f7e8c7','school','#e5cca1','bridge','#fff9df','#fafbf8'],
+        'fill-outline-color':['match',['get','kind'],'plot','#d6d8d2','building','#d1d2cf','bridge','#b3ac99','rgba(0,0,0,0)']
+      }},
+      {id:'waterway',type:'fill',source:'demo',filter:['has','waterway'],paint:{
+        'fill-color':['match',['get','kind'],'park','#bbdfbe','river','#9bd3ef','#fff9df'],
+        'fill-antialias':false
+      }}
+    ]:[{id:'base',type:'raster',source:'base'},{id:'hybrid',type:'raster',source:'hybrid',layout:{visibility:mode==='하이브리드'?'visible':'none'}}]}
+}

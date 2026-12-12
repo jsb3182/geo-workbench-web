@@ -1,0 +1,12 @@
+import {createApp} from 'vue'
+import 'pretendard/dist/web/static/pretendard-dynamic-subset.css'
+import '@fontsource-variable/jetbrains-mono'
+import 'maplibre-gl/dist/maplibre-gl.css'
+import './style.css'
+import App from './App.vue'
+const app=createApp(App)
+if(import.meta.env.VITE_SENTRY_DSN){
+  import('@sentry/vue').then(s=>s.init({app,dsn:import.meta.env.VITE_SENTRY_DSN,sendDefaultPii:false,
+    beforeSend:()=>({type:undefined,message:'지도 화면 오류',level:'error'})}))
+}
+app.mount('#app')
