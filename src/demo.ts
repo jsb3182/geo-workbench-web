@@ -76,17 +76,6 @@ export async function demoApi(path:string,d:any):Promise<any>{
         return feature({type:'Point',coordinates:[loc.lon,loc.lat]},{...r,...loc})
       }catch{return {properties:{...r,error:'예제에 없는 주소'}}}
     })
-    case '/snap':{
-      if(d.epsg!==5186)throw Error('업로드 도형 검수는 데스크톱에서 사용할 수 있습니다.')
-      const ring=d.target.coordinates[0],right=d.references[0].coordinates[0][0][0]
-      const gap=right-ring[1][0]
-      const after=JSON.parse(JSON.stringify(d.target))
-      if(gap<=0.05)for(const i of [1,2])after.coordinates[0][i][0]=right
-      const line={type:'LineString',coordinates:ring.slice(1,3)}
-      const h=ring[2][1]-ring[1][1],w=ring[1][0]-ring[0][0]
-      return {before:d.target,after,references:d.references,beforeArea:w*h,afterArea:(w+gap)*h,
-        matchPercent:100*h/(2*(w+h)),vertexDiff:0,issues:['틈새','정점 불일치'].map(type=>({type,distance:gap,geometry:line}))}
-    }
     case '/brief':return {evidence:d,tool:'브라우저 좌표 계산',text:'선택 지점은 경도 '+d.lon.toFixed(6)+', 위도 '+d.lat.toFixed(6)+'입니다. 공개 예제에는 실제 토지 이용 정보가 없습니다.'}
     case '/reviews':case '/feedback':throw Error('공개 예제에서는 기록을 전송하지 않습니다.')
     default:throw Error('실제 데이터 조회는 국내 API 또는 데스크톱을 이용하세요.')

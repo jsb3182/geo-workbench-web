@@ -3,11 +3,13 @@ import {defineConfig} from 'vite'
 import vue from '@vitejs/plugin-vue'
 export default defineConfig({
  base:'./',plugins:[vue(),{
-   name:'font-licenses',
+   name:'dependency-licenses',
    generateBundle(){
      for(const [name,path] of Object.entries({
        'Pretendard-GOV':'pretendard-gov/dist/LICENSE.txt',
-       'JetBrains-Mono':'@fontsource-variable/jetbrains-mono/LICENSE'
+       'JetBrains-Mono':'@fontsource-variable/jetbrains-mono/LICENSE',
+       shpjs:'shpjs/LICENSE.md',fflate:'fflate/LICENSE',fastpriorityqueue:'fastpriorityqueue/LICENSE',
+       parsedbf:'parsedbf/LICENSE','but-unzip':'but-unzip/LICENSE'
      })) this.emitFile({type:'asset',fileName:'licenses/'+name+'.txt',source:readFileSync('node_modules/'+path)})
    }
  }],
