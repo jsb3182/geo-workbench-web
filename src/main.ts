@@ -1,5 +1,5 @@
 import {createApp} from 'vue'
-import 'pretendard/dist/web/static/pretendard-dynamic-subset.css'
+import 'pretendard-gov/dist/web/variable/pretendardvariable-gov-dynamic-subset.css'
 import '@fontsource-variable/jetbrains-mono'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import './style.css'

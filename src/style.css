@@ -4,7 +4,7 @@
 :root {
  --field:#778394;--primary:#256ef4;--action:#0b50d0;--paper:#fff;--surface:#f4f5f6;--edge:#cdd1d5;--ink:#192534;--secondary:#4b5a6b;
  --selected:#edf4ff;--error:#d63d4a;--caution:#ffb114;--success:#008a1e;--park:#22623b;--water:#185d81;
- --body:'Pretendard GOV',Pretendard,sans-serif;--number:'JetBrains Mono Variable',monospace;
+ --body:'Pretendard GOV Variable','Pretendard GOV',Pretendard,sans-serif;--number:'JetBrains Mono Variable',monospace;
  font:14px/1.5 var(--body);color:var(--ink);background:var(--paper);font-variant-numeric:tabular-nums;
 }
 *{box-sizing:border-box}

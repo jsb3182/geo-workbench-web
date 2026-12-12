@@ -1,7 +1,16 @@
+import {readFileSync} from 'node:fs'
 import {defineConfig} from 'vite'
 import vue from '@vitejs/plugin-vue'
 export default defineConfig({
- base:'./',plugins:[vue()],
+ base:'./',plugins:[vue(),{
+   name:'font-licenses',
+   generateBundle(){
+     for(const [name,path] of Object.entries({
+       'Pretendard-GOV':'pretendard-gov/dist/LICENSE.txt',
+       'JetBrains-Mono':'@fontsource-variable/jetbrains-mono/LICENSE'
+     })) this.emitFile({type:'asset',fileName:'licenses/'+name+'.txt',source:readFileSync('node_modules/'+path)})
+   }
+ }],
  server:{watch:{ignored:['**/build/**','**/.hallmark/**']},host:'127.0.0.1',port:5179,strictPort:true,proxy:{
    '/api':{target:'http://127.0.0.1:18761',changeOrigin:true,configure(proxy){
      proxy.on('proxyReq',(out,req)=>{
