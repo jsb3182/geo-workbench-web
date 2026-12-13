@@ -11,12 +11,15 @@ export function prepareSheet(matrix:unknown[][]):SheetData{
   if(header.length>256||body.length>10000||body.length*header.length>500000)throw Error(sizeError)
   const fields=header.map(v=>String(v??'').trim())
   if(fields.some(f=>!f||f.length>160)||new Set(fields).size!==fields.length)throw Error('첫 행에 160자 이내의 빈칸이나 중복이 없는 열 이름을 넣으세요.')
+  let chars=0
   const rows=body.map((values,i)=>{
     if(values.length>fields.length)throw Error((i+2)+'행이 첫 행의 열 수를 초과했습니다.')
     const cells=fields.map((_,j)=>{
       const value=values[j]
       if(typeof value==='number'&&Number.isInteger(value)&&!Number.isSafeInteger(value))throw Error((i+2)+'행의 긴 번호는 원본에서 텍스트로 저장하세요.')
       const text=value instanceof Date?value.toISOString():String(value??'')
+      chars+=text.length
+      if(chars>20*1024*1024)throw Error('셀 문자열 합계가 너무 큽니다. 파일을 나눠 주세요.')
       if(text.length>32767)throw Error((i+2)+'행에 32,767자를 초과하는 셀이 있습니다.')
       return text
     })
@@ -34,7 +37,7 @@ export function guessColumn(fields:string[]){
 }
 export function normalize(text:string){
   return text.normalize('NFKC').replace(/[‐‑–—−]/g,'-').trim().replace(/\s+/g,' ')
-    .replace(/ *- */g,'-').replace(/(\d) *번지$/,'$1').replace(/산 +(?=\d)/g,'산').toLowerCase()
+    .replace(/ *- */g,'-').replace(/(\d) *번지$/,'$1').replace(/(^| )산 +(?=\d)/g,'$1산').toLowerCase()
 }
 export function lotId(input:string,district:string){
   if(!/^\d{10}$/.test(district))return ''
