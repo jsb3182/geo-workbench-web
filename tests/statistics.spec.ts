@@ -23,8 +23,8 @@ test('반경 교차와 전체 포함을 구분하고 도형까지 거리를 계�
   expect(summarize(box,rows,[],'within',100).hits.map(h=>h.id)).toEqual(['w1'])
 })
 test('전국 카메라 요청을 방지할 수 있도록 고정 권역만 열거',()=>{
-  expect(tiles([126.1,37.1,127.9,37.9])).toEqual([17])
-  expect(tiles([126,37,128.1,38.1])).toEqual([17,18,21,22])
+  expect(tiles([126.8,37.3,127.2,37.7])).toEqual([159])
+  expect(tiles([126.75,37.25,127.3,37.8])).toEqual([159,160,176,177])
   expect(tiles([0,0,1,1])).toEqual([])
 })
 test('통계지도에서 교통과 격자를 독립 토글하고 화면 이동 시 재집계',async({page})=>{
@@ -89,5 +89,16 @@ test('실패한 레이어에 0건을 표시하지 않고 다른 레이어 유지
   await panel.getByLabel('주의운전',{exact:true}).check()
   await expect(panel.getByRole('alert')).toContainText('주의운전 조회 실패')
   await expect(panel.locator('[data-layer="safe"] output')).toHaveText('–')
+  await expect(panel.locator('[data-total]')).toHaveText('3')
+})
+test('예측 구간 목록은 공식 번호로 조회하고 지점 미확인 시 속도만 제공',async({page})=>{
+  await page.route('**/map-config',route=>route.fulfill({status:404}))
+  await page.route('**/its-sections.json',route=>route.fulfill({json:[{id:1,name:'경부고속도로',start:'양재IC',end:'안성IC'}]}))
+  await page.route('**/map-layers?layer=forecast&section=1',route=>route.fulfill({json:{date:'20261213',hour:'15',main:80,detour:40}}))
+  await page.goto('/#stats')
+  const panel=page.locator('.stats-panel')
+  await panel.getByLabel('교통예측',{exact:true}).check()
+  await panel.getByLabel('예측 구간').selectOption('1')
+  await expect(panel.locator('.forecasts')).toContainText('80 km/h')
   await expect(panel.locator('[data-total]')).toHaveText('3')
 })

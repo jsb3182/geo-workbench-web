@@ -15,9 +15,10 @@ export type Hit=Entry&{distance:number,row?:Feature,cell?:XY}
 export type Filter='all'|'intersect'|'within'
 export const palette=['#a4e4df','#4fc1bc','#138d9b','#135e87','#223e70']
 export function tiles([w,s,e,n]:number[]){
-  return Array.from({length:24},(_,i)=>i).filter(i=>{
-    const x=124+i%4*2,y=33+Math.floor(i/4)
-    return x<e&&x+2>w&&y<n&&y+1>s
+  if(e<=124||w>=132||n<=33||s>=39)return []
+  return Array.from({length:221},(_,i)=>i).filter(i=>{
+    const x=123.75+i%17*0.5,y=32.75+Math.floor(i/17)*0.5
+    return x<e&&x+0.5>w&&y<n&&y+0.5>s
   })
 }
 export function rect(w:number,s:number,e:number,n:number):Geometry{

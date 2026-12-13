@@ -52,7 +52,7 @@ const busy=computed(()=>loading.value||waiting.value)
 function countFor(k:Kind){
   if(!on[k]||props.three||k==='forecast'&&!forecasts.value.length)return '–'
   if(k==='building'&&waiting.value||k!=='building'&&k!=='result'&&k!=='forecast'&&loading.value)return '…'
-  if(k==='building'&&buildingNote.value&&!buildings.value.length||k==='camera'&&wide.value)return '–'
+  if(k==='building'&&buildingNote.value&&!buildings.value.length||(k==='camera'||k==='safe')&&wide.value)return '–'
   const source=k==='safe'?'주의운전':k==='camera'?'CCTV':['accident','work','block','other'].includes(k)?'사고·공사·통제':''
   if(errors.value.includes(source))return '–'
   return (counts.value[k]||0).toLocaleString('ko-KR')
@@ -123,7 +123,7 @@ watch(()=>on.result&&mode.value==='all',visible=>emit('results',visible),{immedi
             <p v-if="buildingNote">{{buildingNote}}</p>
           </template>
           <template v-else>
-            <p v-if="wide">CCTV는 4개 권역까지 조회합니다. 더 확대하세요.</p>
+            <p v-if="wide">주의운전과 CCTV는 4개 권역까지 조회합니다. 더 확대하세요.</p>
             <p v-if="errors.length" role="alert">{{[...new Set(errors)].join(', ')}} 조회 실패 <button @click="retry++">다시 조회</button></p>
             <small v-if="time">ITS 조회 {{new Date(time).toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Seoul'})}} · 최대 30분 캐시 <button class="renew" @click="retry++">갱신</button></small>
             <small v-if="on.block">통제 문구가 있는 항목은 전체에서 한 번만 셉니다.</small>

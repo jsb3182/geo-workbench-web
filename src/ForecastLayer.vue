@@ -16,10 +16,10 @@ async function catalog(){
   busy.value=true
   note.value=''
   try{
-    const [{readSheet},file]=await Promise.all([import('read-excel-file/browser'),service('sections')])
-    const [, ...rows]=await readSheet(await file.blob())
-    sections.value=rows.map(row=>({id:Number(row[0]),name:String(row[4]),start:String(row[5]),end:String(row[6])}))
-      .filter(s=>Number.isInteger(s.id)&&s.id>0)
+    const file=await fetch('/its-sections.json',{credentials:'omit',signal:AbortSignal.timeout(5000)})
+    if(!file.ok)throw Error()
+    const rows:Section[]=await file.json()
+    sections.value=rows.filter(s=>Number.isInteger(s.id)&&s.id>0&&s.start&&s.end&&s.name)
     if(!sections.value.length)throw Error()
   }catch{
     // 공식 구간표를 읽지 못해도 확인한 경부선 구간은 선택할 수 있다.
@@ -29,7 +29,7 @@ async function catalog(){
   finally{busy.value=false}
 }
 void catalog()
-const normalize=(s:string)=>s.replace(/\([^)]*\)|\s/g,'').replace(/나들목/gi,'IC').replace(/분기점|JCT/gi,'JC').toUpperCase()
+const normalize=(s:string)=>s.replace(/\s/g,'').replace(/나들목/gi,'IC').replace(/분기점|JCT/gi,'JC').toUpperCase()
 async function locate(token:string,label:string,index:number){
   const name=label.replace(/\([^)]*\)/g,'')
   const matches=(await placeLookup(token,name)).filter(m=>normalize(m.address)===normalize(name))

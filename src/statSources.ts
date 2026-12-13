@@ -5,7 +5,7 @@ import {dataLookup} from './vworld'
 
 export async function service(code:string){
   const response=await fetch('/map-layers?layer='+code,{headers:{'X-Map-Client':'geo-workbench'},
-    credentials:'omit',referrerPolicy:'origin',signal:AbortSignal.timeout(18000)})
+    credentials:'omit',referrerPolicy:'origin',signal:AbortSignal.timeout(32000)})
   if(!response.ok)throw Error()
   return response
 }
@@ -14,12 +14,12 @@ const names:Record<string,string>={event:'사고·공사·통제',safe:'주의�
 export function useTraffic(box:()=>number[],enabled:Record<Kind,boolean>,paused:()=>boolean){
   const batches=shallowRef<Record<string,Batch>>({}),errors=ref<string[]>([]),retry=ref(0)
   const zones=computed(()=>tiles(box()))
-  const wide=computed(()=>enabled.camera&&zones.value.length>4)
+  const wide=computed(()=>(enabled.camera||enabled.safe)&&zones.value.length>4)
   const query=computed(()=>{
     if(paused()||!zones.value.length)return ''
     const list=[]
     if(enabled.accident||enabled.work||enabled.block||enabled.other)list.push('event')
-    if(enabled.safe)list.push('safe')
+    if(enabled.safe&&!wide.value)list.push(...zones.value.map(i=>'safe&tile='+i))
     if(enabled.camera&&!wide.value)list.push(...zones.value.map(i=>'camera&tile='+i))
     return list.join(',')
   })
@@ -61,8 +61,8 @@ export function useTraffic(box:()=>number[],enabled:Record<Kind,boolean>,paused:
     const seen=new Set<string>(),items:Entry[]=[]
     for(const batch of current.value)for(const item of batch.items){
       if(!enabled[item.kind]&&!(item.blocked&&enabled.block))continue
-      if(item.kind==='camera'){
-        const key=[item.name,item.x,item.y].join('/')
+      if(item.kind==='camera'||item.kind==='safe'){
+        const key=[item.kind,item.name,item.x,item.y,item.detail].join('/')
         if(seen.has(key))continue
         seen.add(key)
       }
