@@ -44,6 +44,7 @@
       <p>지도는 <a href="https://maplibre.org/">MapLibre GL JS</a>, 좌표 변환은 <a href="https://github.com/proj4js/proj4js">Proj4js</a>, 도형 연산은 <a href="https://github.com/bjornharrtell/jsts">JSTS</a>와 <a href="https://turfjs.org/">Turf</a>를 사용합니다. 화면 구성에는 <a href="https://www.krds.go.kr/">대한민국 디자인 시스템</a>을 참고했습니다.</p>
       <h2>로컬 학습과 검증 자료</h2>
       <p><a href="https://www.ktdb.go.kr/www/contents.do?key=202">국가교통DB</a>의 2024년 지역간 기준망과 <a href="https://www.its.go.kr/nodelink/nodelinkRef">전국 표준노드링크</a>는 서로 다른 자료입니다. <a href="https://www.aihub.or.kr/aihubdata/data/view.do?aihubDataSe=realm&amp;currMenu=115&amp;dataSetSn=71556&amp;topMenu=100">한국지능정보사회진흥원 AI Hub 주소 음성 데이터</a>는 국내 주소 표현 연구에 활용했습니다. 신청 원본과 개인 학습 가중치는 공개판에 포함하지 않습니다.</p>
+      <p><a href="../chat/#parcels">조건별 필지 분석</a>은 브라우저에서 질문의 단위와 범위를 확인하고 JSTS와 Proj4js로 계산합니다. 이 PC에서 선택할 수 있는 Qwen 모델은 <a href="https://www.code.go.kr/stdcode/regCodeL.do">행정안전부 법정동코드</a>의 명칭을 바탕으로 만든 합성 질문을 학습했습니다. <a href="https://github.com/jsb3182/geo-workbench-ai/blob/main/spatial_samples.py">질문 생성 코드</a>와 <a href="https://github.com/jsb3182/geo-workbench-ai/blob/main/TRAINING.md#spatial">모델별 평가 결과</a>를 확인할 수 있습니다.</p>
       <h2>모듈별 소스 코드</h2>
       <ol>
         <li><a href="https://github.com/jsb3182/geo-workbench-web">웹 작업실</a>에서 챗봇과 브라우저의 지도 계산을 구현합니다.</li>

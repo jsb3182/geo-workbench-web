@@ -69,5 +69,10 @@ test('도움말과 제작자 페이지에서 출처와 소스에 접근한다',a
   await expect(page.getByRole('heading',{level:1})).toContainText('공간분석')
   await page.goto('./guides/about/')
   await expect(page.getByRole('link',{name:'jsb3182',exact:true})).toHaveAttribute('href','https://github.com/jsb3182')
-  await expect(page.locator('a[href^="https://github.com/jsb3182/"]')).toHaveCount(6)
+  const github='https://github.com/jsb3182/'
+  for(const path of ['gis_search_retry_2','geo-workbench-web','geo-workbench-backend','geo-workbench-ai',
+    'geo-workbench-desktop','geo-workbench-infra','geo-workbench-ai/blob/main/spatial_samples.py',
+    'geo-workbench-ai/blob/main/TRAINING.md#spatial']){
+    await expect(page.locator('a[href="'+github+path+'"]')).toHaveCount(1)
+  }
 })
