@@ -199,7 +199,7 @@ export function inspect(layers:Layer[],scope:Scope,sync:boolean,progress:(n:numb
     const matched=OverlayOp.intersection(boundary,BufferOp.bufferOp(y.getBoundary(),snapTolerance))
     const focus=type==='틈새'?{type:'LineString',coordinates:openings.get(index)!}:
       writer.write(type==='중첩'?OverlayOp.intersection(x,y):matched.isEmpty()?boundary:matched)
-    return {changed,before:writer.write(x),after:writer.write(after),reference:writer.write(reference),focus,
+    return {changed,before:writer.write(x),after:writer.write(after),originalReference:writer.write(y),reference:writer.write(reference),focus,
       beforeArea:x.getArea(),afterArea:after.getArea(),vertexDiff:after.getNumPoints()-x.getNumPoints(),
       matchPercent:Math.min(100,100*matched.getLength()/boundary.getLength())}
   }

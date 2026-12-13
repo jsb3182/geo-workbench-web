@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {computed,ref,shallowRef,onBeforeUnmount,nextTick,markRaw} from 'vue'
 import {FileUp,X,ScanLine,TriangleAlert,ChevronRight,Check,LocateFixed,Eye,EyeOff,ArrowUp,ArrowDown,GripVertical,ScanSearch,Table2} from 'lucide-vue-next'
+import SnapCompare from './SnapCompare.vue'
 import SnapTable from './SnapTable.vue'
 import {makeSheet,type Sheet} from './snapLayers'
 import {feature,shape} from './geo'
@@ -12,6 +13,7 @@ const emit=defineEmits<{openTable:[],fit:[rows:Feature[],reveal?:boolean],draw:[
 const layers=shallowRef<Layer[]>([])
 const stack=ref<Sheet[]>([])
 const moving=ref(-1)
+const comparing=ref(false)
 const table=ref(-1),chosen=shallowRef<number[]>([])
 const sheet=computed(()=>stack.value.find(v=>v.index===table.value))
 const display=computed(()=>example.value?[]:stack.value.map(v=>({...v,selected:table.value===v.index?chosen.value:undefined})))
@@ -421,6 +423,8 @@ defineExpose({demo,restore,display,pickFace})
           <dl><dt>보정 전</dt><dd>{{preview.beforeArea.toFixed(2)}} m²</dd><dt>보정 후</dt><dd>{{preview.afterArea.toFixed(2)}} m²</dd>
           <dt>정점 증감</dt><dd>{{preview.vertexDiff}}</dd><dt>경계 일치율</dt><dd>{{preview.matchPercent.toFixed(2)}}%</dd></dl>
           <p class="help">빨강은 보정 전, 초록은 보정 후 경계입니다.</p>
+          <button class="compare-action" @click="comparing=true" :disabled="!!busy">보정 전후 비교</button>
+          <SnapCompare v-if="comparing" :preview="preview" @close="comparing=false"/>
           <template v-if="!example">
             <label>검토 사유<input v-model="note" maxlength="180" :disabled="!!busy" placeholder="예외 처리 시 필수"></label>
             <div class="snap-options">

@@ -33,6 +33,7 @@ test('공유 경계 중간의 어긋난 정점을 입력 순서와 무관하게 
 test('동기화는 반대쪽 정점도 보정하고 일치하는 두 면은 오류로 표시하지 않는다',()=>{
   const r=compare(bent,straight,true)
   expect(r.report.findings.map(f=>f.type)).toEqual(['정점 불일치'])
+  expect(r.preview(0).originalReference).toEqual(straight)
   expect(r.preview(0).reference).not.toEqual(straight)
   expect(compare(box(),straight).report.findings).toEqual([])
 })

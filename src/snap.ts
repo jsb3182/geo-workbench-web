@@ -31,7 +31,7 @@ export type Finding={
 export type Review={count:number,pairs:number,findings:Finding[],overview:Surface[]}
 export type Preview={
   changed:boolean
-  before:Surface,after:Surface,reference:Surface,focus:Geometry
+  before:Surface,after:Surface,originalReference:Surface,reference:Surface,focus:Geometry
   beforeArea:number,afterArea:number,vertexDiff:number,matchPercent:number
 }
 export type Edit=Index&{geometry:Surface}
