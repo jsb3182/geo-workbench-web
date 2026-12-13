@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import {computed,onBeforeUnmount,ref,toRaw,watch} from 'vue'
+import {computed,onBeforeUnmount,onMounted,ref,toRaw,watch} from 'vue'
 import type {Feature} from 'geojson'
 import {sample,type XY} from './geo'
 import {metrics,verifyIntent,type Intent} from './parcelAnalysis'
@@ -24,6 +24,8 @@ const limit=computed(()=>props.plan.min!==undefined?fmt(props.plan.min)+' m² �
   props.plan.max!==undefined?fmt(props.plan.max)+' m² 이하':'면적 제한 없음')
 let worker:Worker|undefined
 const controller=new AbortController()
+const heading=ref<HTMLElement>()
+onMounted(()=>heading.value?.focus())
 function stop(){
   controller.abort()
   worker?.terminate()
@@ -80,7 +82,7 @@ async function run(){
 
 <template>
   <section class="review" aria-label="필지 분석 확인">
-    <strong>분석 조건 확인</strong>
+    <strong tabindex="-1" ref="heading">분석 조건 확인</strong>
     <p>{{query}}</p>
     <dl>
       <dt>범위</dt><dd>{{scope}}</dd>
@@ -113,7 +115,7 @@ dl{display:grid;grid-template-columns:48px 1fr;gap:8px;margin:12px 0 16px}
 dt,small{color:var(--secondary)}
 dd{margin:0;font-weight:600}
 small{display:block;font-size:13px;line-height:1.5;margin:8px 0}
-.agree{display:flex;align-items:center;gap:8px;margin:14px 0 8px}
+.agree{display:flex;align-items:center;gap:8px;margin:16px 0 8px}
 input{width:18px;height:18px;margin:0}
 .row{margin-top:16px}
 </style>

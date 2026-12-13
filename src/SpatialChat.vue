@@ -18,6 +18,11 @@ const messages=ref<{query:string,text:string,speeds?:Speeds,route?:boolean,map?:
 const latest=ref<HTMLElement>()
 const fmt=(n:number)=>n.toLocaleString('ko-KR',{maximumFractionDigits:2})
 const distance=(m:number)=>m>=1000?fmt(m/1000)+' km':fmt(m)+' m'
+const editor=ref<HTMLTextAreaElement>()
+function cancel(){
+  pending.value=undefined
+  nextTick(()=>editor.value?.focus())
+}
 const pending=ref<{query:string,plan:Intent}>()
 watch(()=>props.active,on=>{if(!on)pending.value=undefined})
 function finish(text:string,point?:XY){
@@ -25,7 +30,7 @@ function finish(text:string,point?:XY){
   if(point)previous=point
   messages.value=[...messages.value.slice(-5),{query:pending.value.query,text}]
   pending.value=undefined
-  nextTick(()=>latest.value?.scrollIntoView({block:'nearest'}))
+  nextTick(()=>editor.value?.focus())
 }
 let previous:XY|undefined
 let worker:Worker|undefined
@@ -70,8 +75,6 @@ async function send(input=question.value,chosen?:Zone){
     const parcel=chosen?undefined:parseParcelsQuestion(query)
     if(parcel){
       pending.value={query,plan:parcel}
-      await nextTick()
-      latest.value?.scrollIntoView({block:'nearest'})
       return
     }
     const plan=chosen?{tool:'traffic' as const,a:undefined,b:undefined,radius:undefined}:understand(query)
@@ -144,11 +147,11 @@ async function send(input=question.value,chosen?:Zone){
       <p v-if="progress">{{progress}}</p>
     </div>
     <ParcelReview v-if="pending" v-bind="pending" :box="box" :find="find" :sources="sources"
-      @cancel="pending=undefined" @done="finish"/>
+      @cancel="cancel" @done="finish"/>
     <form ref="latest" v-show="!pending" @submit.prevent="send()">
       <label for="analysis-query">공간분석 질문</label>
       <div class="compose">
-        <textarea id="analysis-query" v-model="question" :disabled="!!progress" maxlength="160" placeholder="서울시청에서 강남역까지 최단거리" rows="2" @keydown.enter.exact="e=>{if(!e.isComposing){e.preventDefault();send()}}"/>
+        <textarea ref="editor" id="analysis-query" v-model="question" :disabled="!!progress" maxlength="160" placeholder="서울시청에서 강남역까지 최단거리" rows="2" @keydown.enter.exact="e=>{if(!e.isComposing){e.preventDefault();send()}}"/>
         <button aria-label="질문 보내기" :disabled="!question.trim()||!!progress"><ArrowUp/></button>
       </div>
     </form>

@@ -70,6 +70,10 @@ watch(tilt,v=>{globe?.tilt(v);sync()})
 let map:maplibre.Map
 let pin:maplibre.Marker|undefined
 let tags:maplibre.Marker[]=[]
+// 작업 패널 너비가 바뀔 때 지도 경계에 잘린 예제 지명을 감춘다.
+const tagVisibility=new IntersectionObserver(entries=>{
+  for(const e of entries)(e.target as HTMLElement).style.visibility=e.intersectionRatio>=.999?'visible':'hidden'
+},{threshold:.999})
 let numbers:maplibre.Marker[]=[]
 function showOverlays(rows:Feature[]){
   drawStatistics(map,rows)
@@ -108,6 +112,7 @@ function draw(){
   }
   showOverlays(props.statistics||[])
   paint(props.sheets||[])
+  tagVisibility.disconnect()
   tags.forEach(t=>t.remove())
   tags=[]
   if(props.mode==='예제')for(const [title,p,c] of labels){
@@ -117,6 +122,7 @@ function draw(){
     tags.push(new maplibre.Marker({element}).setLngLat(p).addTo(map))
     element.removeAttribute('tabindex')
     element.setAttribute('role','presentation')
+    tagVisibility.observe(element)
   }
   ready.value=true
   sync()
@@ -186,7 +192,8 @@ watch(()=>[props.mode,props.token,props.three] as const,([m,k],[old,prior,was3D]
   if(crossing)home()
   if(!active.value&&(m!==old||k!==prior||was3D&&old!=='예제')){
     ready.value=false
-    tags.forEach(t=>t.remove());tags=[]
+    tagVisibility.disconnect()
+  tags.forEach(t=>t.remove());tags=[]
     map.setStyle(style(m,k),{diff:false})
   }
   sync()
@@ -198,7 +205,7 @@ watch(()=>props.location,p=>{
   pin?.remove()
   if(p)pin=new maplibre.Marker({color:'#135ad7'}).setLngLat(p).addTo(map)
 })
-onBeforeUnmount(()=>{observer.disconnect();stopGlobe();map.remove()})
+onBeforeUnmount(()=>{tagVisibility.disconnect();observer.disconnect();stopGlobe();map.remove()})
 </script>
 <template>
   <div class="map" ref="root" :data-ready="ready&&!loading" :data-selection="sheets?.find(s=>s.rows.length&&s.shown&&s.transparency<100&&s.selected)?.selected?.length||0" :data-view="label" aria-label="공간정보 지도" :aria-hidden="active" :inert="active"></div>
