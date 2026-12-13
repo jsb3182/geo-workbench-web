@@ -3,6 +3,7 @@ import {computed,onMounted,ref,nextTick,watch} from 'vue'
 import {Layers3,MapPin,Scan,PanelsTopLeft,FileDown,ScanLine,Waypoints,KeyRound,Search,Download,ChevronRight,PanelLeft,PanelRight,Flag,Locate,Combine,X,MapPinned,FolderOpen,BookOpen} from 'lucide-vue-next'
 import type {Feature} from 'geojson'
 import SnapPanel from './SnapPanel.vue'
+import SpatialChat from './SpatialChat.vue'
 import RoadContext from './RoadContext.vue'
 import RouteChat from './RouteChat.vue'
 import MapView from './MapView.vue'
@@ -29,7 +30,13 @@ const district=ref(shared?'':'9900010100'),lots=ref(shared?'':'4-1~3'),pnu=ref<s
 const areaCode=ref('')
 const fmt=ref('gpkg'),epsg=ref(5186),layer=ref('LP_PA_CBND_BUBUN'),scope=ref('지도 영역'),files=ref<string[]>([]),localFile=ref('')
 const snapPanel=ref<InstanceType<typeof SnapPanel>>()
-const routeMode=ref(false),routeOpened=ref(false)
+const routeMode=ref(false),routeOpened=ref(false),analysisMode=ref(true)
+function drawAnalysis(rows:Feature[]){
+  three.value=false
+  features.value=rows
+  location.value=undefined
+  nextTick(()=>view.value?.fit(rows,16))
+}
 const brief=ref<any>(),note=ref(''),status=ref('연결 확인 중')
 const offline=import.meta.env.VITE_DEMO==='true'
 const places=ref<Awaited<ReturnType<typeof placeLookup>>>([])
@@ -176,7 +183,7 @@ async function locate(p?:XY){
   selectLocation(item,!p)
 }
 async function clicked(p:XY){
-  if(drawer.value&&routeMode.value)return
+  if(drawer.value&&(routeMode.value||analysisMode.value))return
   if(tab.value===3&&!drawer.value&&!picking.value)return
   location.value=p
   if(drawer.value||picking.value){picking.value=false;await briefing(p);return}
@@ -321,6 +328,7 @@ function drawSnap(rows:Feature[],zoom?:Feature){
 }
 async function briefing(p:XY=center){
   routeMode.value=false
+  analysisMode.value=false
   drawer.value=true;if(innerWidth<900)sidebar.value=false
   location.value=p;note.value=''
   const evidence={lon:p[0],lat:p[1],zoom:zoom.value,selected_pnu:selected.value||null,bbox:view.value?.bbox(),demo:mode.value==='예제'}
@@ -343,6 +351,7 @@ async function save(kind:string,record?:unknown){
 }
 onMounted(async()=>{
   // 사용법에서 넘어온 경우에만 작업 패널을 연다. 주소나 파일은 URL로 받지 않는다.
+  if(window.location.hash==='#chat')panel()
   const requested=['#geocoding','#parcels','#extract','#snap'].indexOf(window.location.hash)
   if(requested>=0)tool(requested)
   if(window.location.hash==='#coordinates'){tool(0);sub.value='좌표 변환'}
@@ -369,13 +378,15 @@ onMounted(async()=>{
   <nav id="guides" popover="auto" aria-label="GIS 사용법">
     <strong>GIS 사용법</strong>
     <small>작업을 유지하고 새 탭에서 엽니다.</small>
+    <a href="./guides/chat/" target="_blank" rel="noopener">AI 챗봇<ChevronRight aria-hidden="true"/></a>
+    <a href="./guides/about/" target="_blank" rel="noopener">제작자와 출처<ChevronRight aria-hidden="true"/></a>
     <a href="./guides/geocoding/" target="_blank" rel="noopener">주소 지오코딩<ChevronRight aria-hidden="true"/></a>
     <a href="./guides/coordinates/" target="_blank" rel="noopener">좌표 변환<ChevronRight aria-hidden="true"/></a>
     <a href="./guides/gis-data/" target="_blank" rel="noopener">GIS 데이터 추출<ChevronRight aria-hidden="true"/></a>
     <a href="./guides/spatial-analysis/" target="_blank" rel="noopener">공간분석<ChevronRight aria-hidden="true"/></a>
   </nav>
   <button class="key" title="브이월드 키 설정" aria-label="브이월드 키 설정" @click="config?closeKey():config=true"><KeyRound/></button>
-  <button class="brief" @click="panel"><PanelRight/>AI 브리핑<span class="route-title"> / 최단거리</span></button>
+  <button class="brief" aria-label="AI 브리핑 / 공간분석 챗봇" @click="panel"><PanelRight/>AI 브리핑<span class="route-title"> / 공간분석 챗봇</span></button>
 </header>
 <main :aria-busy="busy" :class="{expanded:sidebar}">
   <section v-show="sidebar" class="side">
@@ -470,14 +481,17 @@ onMounted(async()=>{
     <div v-if="mode==='예제'" class="legend">{{three?'합성 3D':'가상 지도'}} <span>실제 지적 정보와 다릅니다</span></div>
   </article>
   <aside v-show="drawer">
-    <div class="heading"><h1>{{routeMode?'도로망 최단거리':'AI 위치 브리핑'}}</h1><button aria-label="닫기" @click="panel"><X/></button></div>
+    <div class="heading"><h1>{{analysisMode?'AI 공간분석':routeMode?'내 도로망 분석':'AI 위치 브리핑'}}</h1><button aria-label="닫기" @click="panel"><X/></button></div>
     <div class="segment" style="margin-top:16px">
-      <button :class="{active:!routeMode}" :aria-pressed="!routeMode" @click="routeMode=false">위치 브리핑</button>
-      <button :class="{active:routeMode}" :aria-pressed="routeMode" @click="routeMode=true;routeOpened=true;picking=false">최단거리 챗봇</button>
+      <button :class="{active:analysisMode}" :aria-pressed="analysisMode" @click="analysisMode=true;routeMode=false;picking=false">공간분석</button>
+      <button :class="{active:!analysisMode&&!routeMode}" :aria-pressed="!analysisMode&&!routeMode" @click="analysisMode=false;routeMode=false">위치 브리핑</button>
+      <button :class="{active:routeMode}" :aria-pressed="routeMode" @click="analysisMode=false;routeMode=true;routeOpened=true;picking=false">최단거리 챗봇</button>
     </div>
+    <SpatialChat v-show="analysisMode" :focus="()=>view?.focus()" :features="features" :token="key" @draw="drawAnalysis" @reveal="drawer=false"/>
+    <p v-if="routeMode" class="hint">파일과 로컬 모델용입니다. 설치 없이 장소로 경로를 찾으려면 <button @click="analysisMode=true;routeMode=false">공간분석 열기</button></p>
     <RoadContext v-if="routeOpened" v-show="routeMode" :focus="()=>view?.focus()" @locate="locateRoad"/>
     <RouteChat v-if="routeOpened" v-show="routeMode"/>
-    <template v-if="!routeMode&&drawer">
+    <template v-if="!analysisMode&&!routeMode&&drawer">
     <p>지도에서 분석할 위치를 선택하세요.</p><button @click="drawer=false;picking=true"><Locate/>위치 선택</button>
     <template v-if="brief">
       <h2>위치 요약</h2><p class="response">{{brief.text}}</p>
@@ -498,5 +512,5 @@ onMounted(async()=>{
   </div>
   <div v-if="message||busy||warning||mapWarning" role="status" class="notice" :data-map-warning="!!mapWarning">{{busy?'처리 중…':message||warning||mapWarning}}<button v-if="!busy" @click="message='';warning='';mapWarning=''" aria-label="알림 닫기"><X/></button></div>
 </main>
-<footer><span>EPSG:5186</span><span>X {{mouse[0].toFixed(2)}}　 Y {{mouse[1].toFixed(2)}}</span><span>줌 {{zoom.toFixed(1)}}</span><small :data-vworld="mode!=='예제'">{{mode==='예제'?'합성 공간 데이터':'국토교통부 브이월드(V-World)'}}</small></footer>
+<footer><a v-if="features.some(f=>f.properties?.osm)" class="osm-credit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a><span>EPSG:5186</span><span>X {{mouse[0].toFixed(2)}}　 Y {{mouse[1].toFixed(2)}}</span><span>줌 {{zoom.toFixed(1)}}</span><small :data-vworld="mode!=='예제'">{{mode==='예제'?'합성 공간 데이터':'국토교통부 브이월드(V-World)'}}</small></footer>
 </template>

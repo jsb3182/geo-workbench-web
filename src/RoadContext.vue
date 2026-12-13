@@ -47,7 +47,7 @@ async function show(key:Topic){
 
 <template>
   <details class="traffic">
-    <summary>교통소통과 결빙·안개 구간</summary>
+    <summary>교통소통과 결빙·안개 구간 <small>(로컬)</small></summary>
     <p>이 PC의 챗봇에서 조회합니다. 교통소통을 누르면 지도 중심을 0.01°로 반올림한 주변 범위만 국가교통정보센터로 보냅니다. 같은 범위는 5분간 재사용합니다.</p>
     <div class="choices">
       <button v-for="(label,key) in labels" :key="key" :disabled="busy" :aria-pressed="topic===key" @click="show(key)">{{label}}</button>

@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>제작자와 출처, 참고한 GIS 사이트 및 GitHub 소스 | 지오 워크벤치</title>
+  <meta name="description" content="지오 워크벤치 제작자 jsb3182의 GitHub, 공개 도로망과 교통정보의 출처, 지오코딩 참고 서비스 및 모듈별 소스 코드를 확인하세요.">
+  <link rel="canonical" href="https://geo-workbench-33r.pages.dev/guides/about/">
+  <meta property="og:type" content="article">
+  <meta property="og:locale" content="ko_KR">
+  <meta property="og:site_name" content="지오 워크벤치">
+  <meta property="og:url" content="https://geo-workbench-33r.pages.dev/guides/about/">
+  <meta property="og:title" content="제작자와 출처, 참고한 GIS 사이트 및 GitHub 소스 | 지오 워크벤치">
+  <meta property="og:description" content="지오 워크벤치 제작자 jsb3182의 GitHub, 공개 도로망과 교통정보의 출처, 지오코딩 참고 서비스 및 모듈별 소스 코드를 확인하세요.">
+  <link rel="stylesheet" href="../guide.css">
+</head>
+<body>
+  <a class="skip" href="#content">본문으로 이동</a>
+  <header><div><a href="../../">지오 워크벤치</a><span>GIS 사용법</span></div></header>
+  <div class="layout">
+    <nav aria-label="GIS 사용법">
+      <a href="../chat/">AI 챗봇</a>
+      <a href="../geocoding/">주소 지오코딩</a>
+      <a href="../coordinates/">좌표 변환</a>
+      <a href="../gis-data/">GIS 데이터 추출</a>
+      <a href="../spatial-analysis/">공간분석</a>
+      <a href="../about/" aria-current="page">제작자와 출처</a>
+    </nav>
+    <main id="content">
+      <h1>제작자와 출처</h1>
+      <p><strong><a href="https://github.com/jsb3182">jsb3182</a></strong>가 기획하고 개발한 한국어 공간정보 작업실입니다. 주소를 지도에서 찾고, 도면의 경계를 검수하고, 장소 사이의 거리를 계산하는 과정을 한 화면에 모았습니다.</p>
+      <a class="open" href="https://github.com/jsb3182/gis_search_retry_2">GitHub 프로젝트 열기</a>
+      <h2>공개 지도와 분석 자료</h2>
+      <ol>
+        <li><a href="https://www.vworld.kr/">국토교통부 브이월드</a>에서 배경지도와 지적도 등 공간정보를 조회하고 장소와 주소를 검색합니다.</li>
+        <li>도로망은 <a href="https://download.geofabrik.de/asia/south-korea.html">Geofabrik 한국 추출본</a>을 가공한 자료입니다. <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>. 공개 도로 그래프에는 <a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL 1.0</a>이 적용됩니다. <a href="../../roads/index.json">그래프 파일 정보</a>에서 생성일과 분할 수를 확인할 수 있습니다.</li>
+        <li><a href="https://www.data.go.kr/data/15040463/openapi.do">국토교통부 국가교통정보센터 교통소통정보</a>를 사용합니다. 수집 시간과 실제 도로 상황은 다를 수 있습니다.</li>
+      </ol>
+      <h2>설계에 참고한 서비스와 코드</h2>
+      <p><a href="https://geocoder.gimi9.com/">기미나인 지오코더</a>의 <a href="https://geocoder.gimi9.com/doc/">사용법</a>과 <a href="https://geocode-api.gimi9.com/docs">API 문서</a>를 참고해 단건 및 대량 주소 변환을 구성했습니다. 데스크톱의 로컬 주소 검색에는 <a href="https://github.com/gisman/geocoder-kr">geocoder-kr</a> 연결을 지원합니다.</p>
+      <p>지도는 <a href="https://maplibre.org/">MapLibre GL JS</a>, 좌표 변환은 <a href="https://github.com/proj4js/proj4js">Proj4js</a>, 도형 연산은 <a href="https://github.com/bjornharrtell/jsts">JSTS</a>와 <a href="https://turfjs.org/">Turf</a>를 사용합니다. 화면 구성에는 <a href="https://www.krds.go.kr/">대한민국 디자인 시스템</a>을 참고했습니다.</p>
+      <h2>로컬 학습과 검증 자료</h2>
+      <p><a href="https://www.ktdb.go.kr/www/contents.do?key=202">국가교통DB</a>의 2024년 지역간 기준망과 <a href="https://www.its.go.kr/nodelink/nodelinkRef">전국 표준노드링크</a>는 서로 다른 자료입니다. <a href="https://www.aihub.or.kr/aihubdata/data/view.do?aihubDataSe=realm&amp;currMenu=115&amp;dataSetSn=71556&amp;topMenu=100">한국지능정보사회진흥원 AI Hub 주소 음성 데이터</a>는 국내 주소 표현 연구에 활용했습니다. 신청 원본과 개인 학습 가중치는 공개판에 포함하지 않습니다.</p>
+      <h2>모듈별 소스 코드</h2>
+      <ol>
+        <li><a href="https://github.com/jsb3182/geo-workbench-web">웹 작업실</a>에서 챗봇과 브라우저의 지도 계산을 구현합니다.</li>
+        <li><a href="https://github.com/jsb3182/geo-workbench-backend">공간정보 서버</a>에서 지오코딩과 도형 검사를 담당합니다.</li>
+        <li><a href="https://github.com/jsb3182/geo-workbench-ai">AI 연구와 학습</a>에 Python 코드와 평가 기록을 보관합니다.</li>
+        <li><a href="https://github.com/jsb3182/geo-workbench-desktop">데스크톱</a>에서 Windows 실행 파일을 만듭니다.</li>
+        <li><a href="https://github.com/jsb3182/geo-workbench-infra">배포와 운영</a>에서 도로망 변환과 교통정보 연결을 관리합니다.</li>
+      </ol>
+      <a href="../../#chat">공간분석 챗봇 열기</a>
+    </main>
+  </div>
+</body>
+</html>

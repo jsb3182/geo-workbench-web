@@ -5,6 +5,8 @@ const guides=[
   ['geocoding','주소 지오코딩','역지오코딩','geocoding','주소와 좌표 찾기'],
   ['coordinates','좌표 변환','EPSG:5186','coordinates','주소와 좌표 찾기'],
   ['gis-data','GIS 데이터 추출','연속지적도','extract','브이월드 데이터 추출'],
+  ['chat','AI 챗봇','최단거리','chat','AI 공간분석'],
+  ['about','제작자와 출처','GitHub','chat','AI 공간분석'],
   ['spatial-analysis','공간분석','스냅 검수','snap','국소 스냅 검수']
 ]
 
