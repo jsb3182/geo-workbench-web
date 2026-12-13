@@ -2,6 +2,7 @@
 import {computed,onMounted,ref,nextTick,watch,defineAsyncComponent,shallowRef} from 'vue'
 import {Layers3,MapPin,Scan,PanelsTopLeft,FileDown,ScanLine,Waypoints,KeyRound,Search,Download,ChevronRight,PanelLeft,PanelRight,Flag,Locate,Combine,X,MapPinned,FolderOpen,BookOpen} from 'lucide-vue-next'
 import type {Feature} from 'geojson'
+import BatchPanel from './BatchPanel.vue'
 import SnapPanel from './SnapPanel.vue'
 import SpatialChat from './SpatialChat.vue'
 import RoadContext from './RoadContext.vue'
@@ -42,7 +43,6 @@ const tab=ref(0),sub=ref('단건 조회'),mode=ref(shared?'하이브리드':'예
 const sidebar=ref(window.innerWidth>=720),drawer=ref(false),busy=ref(false),message=ref(''),warning=ref('')
 const features=ref<Feature[]>(shared?[]:sample),location=ref<XY>(),mouse=ref<XY>([200000,600000]),zoom=ref(16.65)
 const input=ref(!shared&&import.meta.env.VITE_DEMO==='true'?'수림동 4-1':''),type=ref('ROAD'),geo=ref<any>(),converted=ref(''),coords=ref('127, 38'),from=ref(4326),to=ref(5186)
-import BatchPanel from './BatchPanel.vue'
 const inBatch=computed(()=>tab.value===0&&sub.value==='파일 일괄')
 const batchOpened=ref(false)
 watch(inBatch,on=>{if(on)batchOpened.value=true})
@@ -88,6 +88,8 @@ function drawBatch(rows:Feature[]){
   if(rows.length)nextTick(()=>view.value?.fit(rows,18))
 }
 function focusBatch(f:Feature){
+  const rows=batchMap().filter(row=>row.geometry!==f.geometry)
+  features.value=[...rows,feature(f.geometry,{status:'after'})]
   view.value?.fit([f],20)
   if(innerWidth<720)sidebar.value=false
 }

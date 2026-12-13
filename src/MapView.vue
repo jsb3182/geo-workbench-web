@@ -104,7 +104,7 @@ function draw(){
     map.addLayer({id:'fill',type:'fill',source:'result',filter:['==','$type','Polygon'],paint:{'fill-color':color,'fill-opacity':0.26}})
     map.addLayer({id:'route-border',type:'line',source:'result',filter:['==','analysisLine',true],paint:{'line-color':'#fff','line-width':7}})
     map.addLayer({id:'lines',type:'line',source:'result',paint:{'line-color':color,'line-width':['case',['==',['get','analysisLine'],true],4,2.5]}})
-    map.addLayer({id:'points',type:'circle',source:'result',filter:['==','$type','Point'],paint:{'circle-color':['match',['get','terminal'],'start','#007548','end','#c82828','#1257c7'],'circle-radius':['case',['has','terminal'],8,6],'circle-stroke-width':2,'circle-stroke-color':'white'}})
+    map.addLayer({id:'points',type:'circle',source:'result',filter:['==','$type','Point'],paint:{'circle-color':['case',['==',['get','status'],'after'],'#008a1e',['match',['get','terminal'],'start','#007548','end','#c82828','#1257c7']],'circle-radius':['case',['has','terminal'],8,6],'circle-stroke-width':2,'circle-stroke-color':'white'}})
   }
   showOverlays(props.statistics||[])
   paint(props.sheets||[])

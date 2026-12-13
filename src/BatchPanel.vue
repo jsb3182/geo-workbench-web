@@ -13,8 +13,10 @@ const emit=defineEmits<{draw:[rows:Feature[]],focus:[f:Feature],snap:[],parcels:
 const sheet=shallowRef<SheetData>(),column=ref(''),target=ref(0),field=ref(''),region=ref(''),hint=ref('')
 const fileName=ref(''),error=ref(''),busy=ref(''),progress=ref(0)
 const results=shallowRef<Result[]>([]),changes=ref<Record<number,string>>({})
+const dirty=ref(false)
 const labels=['전체','성공','중복','미일치','실패'] as const
 const filter=ref<typeof labels[number]>('전체'),page=ref(0),size=20
+const total=ref(0)
 const operation=ref<Action>('join')
 const agreed=ref(false)
 const known=new Map<string,Feature>()
@@ -47,8 +49,8 @@ function clear(){
   error.value=''
   progress.value=0
   results.value=[]
-  known.clear()
   changes.value={}
+  dirty.value=false
   filter.value='전체'
   page.value=0
   emit('draw',[])
@@ -60,7 +62,8 @@ watch(()=>source.value?.features,()=>{
   region.value=target.value===0?props.district:''
   clear()
 },{immediate:true})
-watch([field,column,region,hint,()=>props.kind,()=>props.real,()=>props.token],clear,{flush:'sync'})
+watch([field,region],clear,{flush:'sync'})
+watch([column,hint,()=>props.kind,()=>props.real,()=>props.token],()=>{known.clear();clear()},{flush:'sync'})
 watch(()=>props.active,on=>{if(!on)stop()})
 onBeforeUnmount(stop)
 function task(data:{file:File}|{records:Record<string,string|number>[],format:'csv'|'xlsx'}){
@@ -71,7 +74,9 @@ function task(data:{file:File}|{records:Record<string,string|number>[],format:'c
   try{
     worker=new Worker(new URL('./table.worker.ts',import.meta.url),{type:'module'})
     worker.onerror=failed
+    const run=generation
     worker.onmessage=({data:response})=>{
+      if(run!==generation)return
       stop()
       if(response.error){error.value=response.error;return}
       if('file' in data){
@@ -94,6 +99,7 @@ function upload(e:Event){
   const picker=e.target as HTMLInputElement,file=picker.files?.[0]
   if(!file)return
   picker.value=''
+  known.clear()
   clear()
   sheet.value=undefined
   column.value=''
@@ -105,6 +111,7 @@ function report(format:'csv'|'xlsx'){
   task({format,records:filtered.value.map(properties)})
 }
 function publish(next:Result[]){
+  dirty.value=false
   results.value=review(next)
   page.value=0
   if(!filtered.value.length)filter.value='전체'
@@ -117,6 +124,12 @@ function drawResults(){
     features.push(feature(r.feature.geometry,properties(r)))
   }
   emit('draw',features)
+}
+function edit(line:number,event:Event){
+  changes.value[line]=(event.target as HTMLInputElement).value
+  agreed.value=false
+  if(!dirty.value)emit('draw',[])
+  dirty.value=true
 }
 function choose(label:typeof labels[number]){
   filter.value=label
@@ -147,6 +160,7 @@ async function processRows(action:Action,retry=false){
   const resolve=lookup({token:props.token,kind:props.kind,real:props.real,shared:props.shared,current:()=>run===generation,
     local:address=>request('/geocode',{address,type:props.kind},props.token)})
   progress.value=0
+  total.value=rows.length
   busy.value='처리 중'
   try{
     for(const row of rows){
@@ -183,8 +197,10 @@ async function processRows(action:Action,retry=false){
   <section class="batch" aria-label="엑셀과 공간자료 연계">
     <label class="pick"><FileSpreadsheet/>주소 파일 (.csv 또는 .xlsx)<input v-if="active" type="file" :disabled="!!busy" accept=".csv,.xlsx" @change="upload"></label>
     <p v-if="!sheet">첫 행에 열 이름을 넣으세요. CSV와 Excel 첫 시트를 이 기기에서 읽습니다. PNU는 19자리 텍스트로 저장하세요.</p>
+    <p v-if="!sheet">파일은 20MB까지, 표는 1만 행과 256열 이내에서 총 50만 셀까지 지원합니다.<br><a href="./guides/geocoding/#batch" target="_blank" rel="noopener">엑셀과 공간자료 연결 방법</a></p>
     <p role="alert" v-if="error">{{error}}</p>
-    <div class="heading" v-if="busy"><span role="status">{{busy}} {{busy==='처리 중'?progress+'행':''}}</span><button @click="stop">중단</button></div>
+    <div class="heading" v-if="busy"><span role="status">{{busy}} {{busy==='처리 중'?progress+' / '+total+'행':''}}</span><button @click="stop">중단</button></div>
+    <progress v-if="busy==='처리 중'" :max="total" :value="progress" aria-label="행 처리 진행률"/>
     <template v-if="sheet">
       <p class="file">{{fileName}} · {{sheet.rows.length}}행</p>
       <fieldset :disabled="!!busy">
@@ -202,25 +218,29 @@ async function processRows(action:Action,retry=false){
         <template v-if="real">
           <h2>브이월드 조회</h2>
           <p>선택한 열과 지역 단서로 {{kind==='PARCEL'?'지번주소':'도로명주소'}}를 조회합니다. 이름이나 연락처가 섞인 열은 선택하지 마세요. 필지 조회에는 PNU만 보냅니다.</p>
-          <p>{{shared?'공용 키 · 이 탭에서 '+Math.max(0,20-publicQueries)+'회 남음':'개인 키 · 실행당 최대 1,000개'}} · 중복 값은 한 번만 조회합니다.</p>
+          <p>{{shared?'이 탭에서 공용 키로 '+Math.max(0,20-publicQueries)+'회 더 조회할 수 있습니다.':'개인 키로 한 번에 1,000개까지 조회합니다.'}} 중복 값은 한 번만 보냅니다.</p>
           <label class="agree"><input type="checkbox" aria-label="브이월드 전송 동의" v-model="agreed">이번 조회에 필요한 값 전송에 동의합니다.</label>
         </template>
         <button class="wide" :disabled="real&&!agreed" @click="processRows('points')"><MapPin/>일괄 지오코딩</button>
         <button v-if="real" class="wide" :disabled="!agreed" @click="processRows('online')"><Link2/>PNU 필지 조회</button>
+        <p v-if="real">필지 고유번호(PNU)로 경계를 조회합니다. 법정동 코드와 지번을 조합하거나 주소 조회에서 받은 번호도 쓸 수 있습니다.</p>
       </fieldset>
       <template v-if="results.length">
         <p v-if="operation==='points'">{{results.length}} / {{sheet.rows.length}}건 처리, 성공 {{Math.round(found/results.length*100)}}%, 실패 {{results.length-found}}건</p>
         <div ref="heading" class="heading"><h2>행별 결과</h2><span>{{filtered.length}} / {{results.length}}행</span></div>
         <div class="filters" role="group" aria-label="처리 상태">
-          <button v-for="l in labels" :key="l" :aria-pressed="filter===l" @click="choose(l)" :disabled="!!busy">{{l}} {{count(l)}}</button>
+          <button v-for="l in labels" :key="l" :aria-pressed="filter===l" @click="choose(l)" :disabled="!!busy||dirty">{{l}} {{count(l)}}</button>
         </div>
-        <p>입력값을 고친 뒤 다시 처리하세요. 원본 열은 유지합니다.</p>
+        <p v-if="!filtered.length">이 상태에 해당하는 행이 없습니다.</p>
+        <p v-else-if="dirty" role="status">수정한 값을 다시 처리한 뒤 저장하세요. 원본 열은 유지합니다.</p>
+        <p v-else>입력값을 고친 뒤 다시 처리하세요. 원본 열은 유지합니다.</p>
         <div class="records">
           <div v-for="r in shown" :key="r.row.line" class="record">
             <span>{{r.row.line}}행 · {{r.status}}</span>
-            <button v-if="r.feature" :aria-label="r.row.line+'행 지도 보기'" @click="emit('focus',r.feature)"><LocateFixed/></button>
-            <input :aria-label="r.row.line+'행 수정'" maxlength="300" :disabled="!!busy" :value="changes[r.row.line]??r.row.values[column]" @input="changes[r.row.line]=($event.target as HTMLInputElement).value">
+            <button v-if="r.feature&&!dirty" :aria-label="r.row.line+'행 지도 보기'" @click="emit('focus',r.feature)"><LocateFixed/></button>
+            <input :aria-label="r.row.line+'행 수정'" maxlength="300" :disabled="!!busy" :value="changes[r.row.line]??r.row.values[column]" @input="edit(r.row.line,$event)">
             <small>{{r.reason||r.method}}</small>
+            <small class="number" v-if="r.feature?.properties?.pnu">{{r.feature.properties.pnu}}</small>
           </div>
         </div>
         <div v-if="filtered.length>size" class="heading">
@@ -229,8 +249,8 @@ async function processRows(action:Action,retry=false){
         </div>
         <p v-if="needsConsent&&!agreed">다시 조회하려면 위에서 전송에 동의하세요.</p>
         <button class="wide" :disabled="!filtered.length||!!busy||(needsConsent&&!agreed)" @click="processRows(operation,true)"><RefreshCw/>표시한 행 다시 처리</button>
-        <div class="row"><button :disabled="!filtered.length||!!busy" @click="report('xlsx')">Excel 결과</button><button :disabled="!filtered.length||!!busy" @click="report('csv')">CSV 결과</button></div>
-        <p>표는 현재 필터 전체를 저장합니다. 필지 파일에는 성공한 면만 한 번씩 담습니다.</p>
+        <div class="row"><button :disabled="dirty||!filtered.length||!!busy" @click="report('xlsx')">Excel 결과</button><button :disabled="dirty||!filtered.length||!!busy" @click="report('csv')">CSV 결과</button></div>
+        <p>표는 현재 필터 전체를 저장합니다. {{operation==='points'?'점 파일에는 좌표를 찾은 모든 행을 담습니다.':'필지 파일에는 성공한 면만 한 번씩 담습니다.'}}</p>
       </template>
     </template>
   </section>
@@ -255,6 +275,7 @@ p[role=alert]{color:var(--error)}
 .record{display:grid;align-items:center;grid-template-columns:minmax(0,1fr) auto;gap:4px;padding:8px 4px;border-top:1px solid var(--edge)}
 .record span{font-weight:650}
 .record input,.record small{grid-column:1/-1;margin:0}
+.record small.number{font:12px var(--number);overflow-wrap:anywhere}
 .record small{color:var(--secondary);font-size:13px}
 .record button{padding:4px;border:0;color:var(--action)}
 </style>

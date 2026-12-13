@@ -31,7 +31,7 @@ async function exportData(features:Feature[],format:string,epsg:number){
   if(format==='csv'){
     const rows=features.map(f=>merge(f.properties||{},{geometry:JSON.stringify(shape(f.geometry,4326,epsg))}))
     const columns=Array.from(new Set(rows.flatMap(row=>Object.keys(row))))
-    return new Blob(['\ufeff',Papa.unparse(rows,{columns,escapeFormulae:true})])
+    return new Blob(['\ufeff',Papa.unparse(rows,{columns,escapeFormulae:/^[\s\uFEFF]*[=+@-]/})])
   }
   const SQL=await init({locateFile:()=>wasm})
   return new Blob([new Uint8Array(geoPackage(SQL,features,epsg))],{type:'application/geopackage+sqlite3'})

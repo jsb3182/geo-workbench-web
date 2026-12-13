@@ -71,7 +71,7 @@ export function joinRow(row:Row,query:string,index:ReturnType<typeof indexParcel
   if(!q||q.length>300)return fail('연결할 값을 1~300자로 입력하세요.')
   if(/^\d{15,}$/.test(q)&&!pnuPattern.test(q)||/^\d+(?:\.\d+)?e[+-]?\d+$/.test(q))return fail('PNU는 19자리 텍스트로 입력하세요.')
   const id=pnuPattern.test(q)?q:lotId(q,district)
-  const hits=id?index.byId.get(id):index.byText.get(q)
+  const hits=id&&index.byId.size?index.byId.get(id):index.byText.get(q)
   if(!hits?.length)return {row,query,status:'미일치',reason:'선택한 레이어에 같은 값이 없습니다.'}
   if(hits.length>1)return {row,query,status:'중복',reason:'후보 필지 '+hits.length+'개 · 고유한 열로 다시 연결하세요.'}
   return {row,query,status:'성공',reason:'',feature:hits[0],method:id?'PNU':'속성 일치'}
