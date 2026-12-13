@@ -3,6 +3,7 @@ import {computed,onMounted,ref,nextTick,watch} from 'vue'
 import {Layers3,MapPin,Scan,PanelsTopLeft,FileDown,ScanLine,Waypoints,KeyRound,Search,Download,ChevronRight,PanelLeft,PanelRight,Flag,Locate,Combine,X,MapPinned,FolderOpen,BookOpen} from 'lucide-vue-next'
 import type {Feature} from 'geojson'
 import SnapPanel from './SnapPanel.vue'
+import RoadContext from './RoadContext.vue'
 import RouteChat from './RouteChat.vue'
 import MapView from './MapView.vue'
 import {xy,sample,center,feature,type XY} from './geo'
@@ -76,6 +77,11 @@ function tool(n:number){
   if(n===3)three.value=false
   restoreRows()
   message.value=''
+  if(innerWidth<900)drawer.value=false
+}
+function locateRoad(p:XY){
+  location.value=p
+  view.value?.fit([feature({type:'Point',coordinates:p})],15)
   if(innerWidth<900)drawer.value=false
 }
 function panel(){drawer.value=!drawer.value;if(drawer.value&&innerWidth<900)sidebar.value=false}
@@ -469,6 +475,7 @@ onMounted(async()=>{
       <button :class="{active:!routeMode}" :aria-pressed="!routeMode" @click="routeMode=false">위치 브리핑</button>
       <button :class="{active:routeMode}" :aria-pressed="routeMode" @click="routeMode=true;routeOpened=true;picking=false">최단거리 챗봇</button>
     </div>
+    <RoadContext v-if="routeOpened" v-show="routeMode" :focus="()=>view?.focus()" @locate="locateRoad"/>
     <RouteChat v-if="routeOpened" v-show="routeMode"/>
     <template v-if="!routeMode&&drawer">
     <p>지도에서 분석할 위치를 선택하세요.</p><button @click="drawer=false;picking=true"><Locate/>위치 선택</button>

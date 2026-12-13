@@ -1,14 +1,14 @@
 import {test,expect} from '@playwright/test'
 
 test('로컬 Qwen으로 표준노드링크 전국망의 방향별 거리를 검산한다',async({page})=>{
-  test.skip(process.env.TEST_ROAD_LLM!=='1','로컬 GPU와 공개 자료 248 MB를 사용하는 통합 검사')
+  test.skip(process.env.TEST_ROAD_LLM!=='1','로컬 GPU와 전국 표준망 원본을 사용하는 통합 검사')
   test.setTimeout(360000)
   await page.goto('./')
   await page.getByRole('button',{name:/AI 브리핑/}).click()
   await page.getByRole('button',{name:'최단거리 챗봇'}).click()
   const drawer=page.locator('aside')
   await drawer.getByLabel('질문 해석 방식').selectOption({label:'한국어 LLM (이 PC의 Qwen)'})
-  await drawer.getByRole('button',{name:/전국 표준노드링크 받기/}).click()
+  await drawer.getByRole('button',{name:/전국 표준노드링크 열기/}).click()
   await expect(drawer).toContainText('노드 1,196,087개',{timeout:290000})
   await expect(drawer).toContainText('링크 1,583,274개')
   const question=drawer.getByLabel('경로 질문')

@@ -221,8 +221,8 @@ async function run(){
       </select>
     </label>
     <p v-if="local" class="guide">이 PC에서 <a href="https://github.com/jsb3182/geo-workbench-ai/blob/main/TRAINING.md#route-chat" target="_blank" rel="noopener noreferrer">로컬 모델</a>을 실행하세요. 질문만 127.0.0.1로 보냅니다. 좌표와 개인정보는 입력하지 마세요.</p>
-    <button v-if="local&&!ktdb" class="browse national" :disabled="!!busy" @click="openNational">전국 표준노드링크 받기 (248 MB)</button>
-    <p v-if="local&&!ktdb" class="guide">국가교통정보센터 2026.12.01 자료입니다. 이 PC에서 메모리로만 읽습니다.</p>
+    <button v-if="local&&!ktdb" class="browse national" :disabled="!!busy" @click="openNational">전국 표준노드링크 열기</button>
+    <p v-if="local&&!ktdb" class="guide">국가교통정보센터 2026.12.01 자료입니다. 이 PC의 원본을 먼저 찾고, 없으면 공식 압축 파일(약 248메가바이트)을 받습니다.</p>
     <p v-if="ktdb&&national" class="guide">지역명은 보고서에 수록된 방향만 조회합니다. <span v-if="national.nodes">번호 두 개를 입력하면 도로망에서 계산합니다.</span></p>
     <form @submit.prevent="run">
       <label>경로 질문
