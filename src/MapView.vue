@@ -3,11 +3,12 @@ import {onMounted,onBeforeUnmount,ref,watch,computed} from 'vue'
 import maplibre from 'maplibre-gl'
 import {LocateFixed,Plus,Minus,Compass,RotateCcw,RotateCw,Building2} from 'lucide-vue-next'
 import type {Feature,Geometry} from 'geojson'
+import {drawStatistics} from './mapStatistics'
 import {openGlobe,type Camera} from './globe'
 import {seoul,center,style,collection,labels,xy,type XY} from './geo'
 
-const props=defineProps<{features:Feature[],mode:string,token:string,location?:XY,three:boolean}>()
-const emit=defineEmits<{click:[p:XY],status:[p:XY,z:number],error:[text:string],flat:[]}>()
+const props=defineProps<{features:Feature[],statistics?:Feature[],mode:string,token:string,location?:XY,three:boolean}>()
+const emit=defineEmits<{click:[p:XY],status:[p:XY,z:number],error:[text:string],flat:[],extent:[box:number[]],identify:[id:string]}>()
 const root=ref<HTMLElement>()
 const ready=ref(false)
 const host=ref<HTMLElement>()
@@ -68,6 +69,26 @@ watch(tilt,v=>{globe?.tilt(v);sync()})
 let map:maplibre.Map
 let pin:maplibre.Marker|undefined
 let tags:maplibre.Marker[]=[]
+let numbers:maplibre.Marker[]=[]
+function showOverlays(rows:Feature[]){
+  drawStatistics(map,rows)
+  let i=0
+  for(const {geometry,properties:p} of rows){
+    if(p?.role!=='cell'||geometry.type!=='Polygon')continue
+    const [[w,s],,[e,n]]=geometry.coordinates[0]
+    const at:XY=[(w+e)/2,(s+n)/2]
+    if(!numbers[i]){
+      const element=document.createElement('span')
+      element.className='grid-count'
+      numbers.push(new maplibre.Marker({element}).setLngLat(at).addTo(map))
+      element.removeAttribute('tabindex')
+      element.setAttribute('aria-hidden','true')
+    }
+    numbers[i].setLngLat(at).getElement().textContent=String(p.count)
+    i++
+  }
+  for(const marker of numbers.splice(i))marker.remove()
+}
 let observer:ResizeObserver
 function draw(){
   if(active.value&&globe)return
@@ -82,6 +103,7 @@ function draw(){
     map.addLayer({id:'lines',type:'line',source:'result',paint:{'line-color':color,'line-width':['case',['==',['get','analysisLine'],true],4,2.5]}})
     map.addLayer({id:'points',type:'circle',source:'result',filter:['==','$type','Point'],paint:{'circle-color':['match',['get','terminal'],'start','#007548','end','#c82828','#1257c7'],'circle-radius':['case',['has','terminal'],8,6],'circle-stroke-width':2,'circle-stroke-color':'white'}})
   }
+  showOverlays(props.statistics||[])
   tags.forEach(t=>t.remove())
   tags=[]
   if(props.mode==='예제')for(const [title,p,c] of labels){
@@ -116,16 +138,27 @@ function home(){
   sync()
 }
 function focus(){return globe?.view().center??camera().center}
-defineExpose({fit,bbox,home,focus})
+function wider(){map.easeTo({zoom:Math.max(6,Math.min(12,map.getZoom()-1)),duration:260})}
+defineExpose({fit,bbox,home,focus,wider})
 onMounted(()=>{
   map=new maplibre.Map({container:root.value!,style:style(props.mode,props.token),attributionControl:false,center:real()?seoul:center,zoom:real()?16:16.65,maxPitch:70,maxZoom:22})
   map.addControl(new maplibre.ScaleControl({unit:'metric'}),'bottom-left')
   report(camera().center,map.getZoom())
   map.on('style.load',draw)
   map.on('rotate',()=>{if(!globe)angle.value=map.getBearing()})
-  map.on('load',draw)
+  const publish=()=>{if(!props.three)emit('extent',bbox())}
+  map.on('load',()=>{draw();publish()})
+  map.on('moveend',publish)
+  map.on('resize',publish)
+  watch(()=>props.three,v=>{if(!v)publish()})
   map.on('error',()=>{if(props.mode!=='예제')emit('error','지도 타일을 읽지 못했습니다. 브이월드 인증키와 허용 도메인을 확인하세요.')})
-  map.on('click',e=>emit('click',e.lngLat.toArray() as XY))
+  map.on('click',e=>{
+    if(!props.three&&map.getLayer('stat-points')){
+      const hit=map.queryRenderedFeatures(e.point,{layers:['stat-points','stat-polygon','stat-edge']})[0]
+      if(hit?.properties?.id){emit('identify',hit.properties.id);return}
+    }
+    emit('click',e.lngLat.toArray() as XY)
+  })
   map.on('mousemove',e=>emit('status',xy(e.lngLat.toArray(),4326,5186),map.getZoom()))
   map.on('zoomend',()=>{
     if(globe)return
@@ -135,6 +168,7 @@ onMounted(()=>{
   observer=new ResizeObserver(()=>map.resize())
   observer.observe(root.value!)
 })
+watch(()=>props.statistics,rows=>{if(map)showOverlays(rows||[])})
 watch(()=>props.features,()=>{draw();globe?.draw(props.features,props.location)})
 watch(()=>[props.mode,props.token,props.three] as const,([m,k],[old,prior,was3D])=>{
   const crossing=(old==='예제')!==(m==='예제')

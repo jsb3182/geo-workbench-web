@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import {computed,onMounted,ref,nextTick,watch} from 'vue'
+import {computed,onMounted,ref,nextTick,watch,defineAsyncComponent,shallowRef} from 'vue'
 import {Layers3,MapPin,Scan,PanelsTopLeft,FileDown,ScanLine,Waypoints,KeyRound,Search,Download,ChevronRight,PanelLeft,PanelRight,Flag,Locate,Combine,X,MapPinned,FolderOpen,BookOpen} from 'lucide-vue-next'
 import type {Feature} from 'geojson'
 import SnapPanel from './SnapPanel.vue'
@@ -14,6 +14,23 @@ import {publicQueries,validKey,addressLookup,placeLookup,dataLookup,polygonFilte
 const props=defineProps<{sharedKey?:string}>()
 const shared=props.sharedKey||''
 const three=ref(false)
+const StatsPanel=defineAsyncComponent(()=>import('./StatsPanel.vue'))
+const statsMode=ref(false),statsStarted=ref(false),showResults=ref(true),picked=ref('')
+const bounds=ref<number[]>([]),overlays=shallowRef<Feature[]>([])
+const emptyRows:Feature[]=[]
+function showStats(id=''){
+  if(id&&drawer.value)return
+  picked.value=id
+  statsStarted.value=true
+  statsMode.value=true
+  sidebar.value=true
+  drawer.value=false
+  picking.value=false
+  three.value=false
+}
+function receiveBounds(box:number[]){
+  if(box.some((v,i)=>Math.abs(v-(bounds.value[i]??Infinity))>1e-9))bounds.value=box
+}
 const keyError=ref(''),mapWarning=ref('')
 let pendingMode=''
 const tools=['지오코딩','필지 검색','데이터 추출','스냅 검수']
@@ -43,6 +60,7 @@ const places=ref<Awaited<ReturnType<typeof placeLookup>>>([])
 const picking=ref(false),parcels=ref<Feature[]>(shared?[]:sample),batchResult=ref<Feature[]>([]),layerResult=ref<Feature[]>([])
 const exportSet=computed(()=>tab.value===1?parcels.value:tab.value===2?layerResult.value:
   tab.value===0&&sub.value==='파일 일괄'?batchResult.value:[])
+const parcelRows=(id:string)=>parcels.value.filter(f=>f.properties?.pnu===id)
 const selected=computed(()=>tab.value===1?parcels.value[0]?.properties?.pnu:undefined)
 const real=computed(()=>mode.value!=='예제')
 watch(publicQueries,n=>{
@@ -80,6 +98,7 @@ function restoreRows(){
 }
 watch(sub,()=>{if(tab.value===0)restoreRows()},{flush:'sync'})
 function tool(n:number){
+  statsMode.value=false
   tab.value=n;sidebar.value=true
   if(n===3)three.value=false
   restoreRows()
@@ -183,6 +202,7 @@ async function locate(p?:XY){
   selectLocation(item,!p)
 }
 async function clicked(p:XY){
+  if(statsMode.value&&!drawer.value&&!picking.value){picked.value='';return}
   if(drawer.value&&(routeMode.value||analysisMode.value))return
   if(tab.value===3&&!drawer.value&&!picking.value)return
   location.value=p
@@ -351,6 +371,7 @@ async function save(kind:string,record?:unknown){
 }
 onMounted(async()=>{
   // 사용법에서 넘어온 경우에만 작업 패널을 연다. 주소나 파일은 URL로 받지 않는다.
+  if(window.location.hash==='#stats')showStats()
   if(window.location.hash==='#chat')panel()
   const requested=['#geocoding','#parcels','#extract','#snap'].indexOf(window.location.hash)
   if(requested>=0)tool(requested)
@@ -388,12 +409,16 @@ onMounted(async()=>{
   <button class="key" title="브이월드 키 설정" aria-label="브이월드 키 설정" @click="config?closeKey():config=true"><KeyRound/></button>
   <button class="brief" aria-label="AI 브리핑 / 공간분석 챗봇" @click="panel"><PanelRight/>AI 브리핑<span class="route-title"> / 공간분석 챗봇</span></button>
 </header>
-<main :aria-busy="busy" :class="{expanded:sidebar}">
+<main :aria-busy="busy" :class="{expanded:sidebar,statistics:statsMode}">
   <section v-show="sidebar" class="side">
-    <div class="tabs">
+    <StatsPanel v-if="statsStarted" v-show="statsMode" :box="bounds" :rows="features" :three="three"
+      :token="real?key:''" :picked="picked" @close="statsMode=false" @hide="sidebar=false" @flat="three=false"
+      @wider="view?.wider()" @fit="rows=>view?.fit(rows,16)" @draw="rows=>overlays=rows"
+      @results="visible=>showResults=visible" @clear="picked=''"/>
+    <div v-show="!statsMode" class="tabs">
       <button v-for="(t,i) in tools" :key="t" :class="{active:tab===i}" @click="tool(i)"><component :is="icons[i]"/>{{t}}</button>
     </div>
-    <div class="scroll">
+    <div v-show="!statsMode" class="scroll">
       <p class="demo-note" v-if="tab!==3&&offline&&mode==='예제'">공개 예제는 수림동 4-1부터 4-3까지 지원합니다. <a href="https://github.com/jsb3182/geo-workbench-desktop/releases/latest" target="_blank" rel="noopener">데스크톱 다운로드</a></p>
       <p class="demo-note" v-else-if="tab!==3&&offline">{{tab===1?'필지 검색은 입력한 지번을 브이월드에서 조회합니다.':tab===2?'조회 범위를 브이월드로 보내 최대 1,000건을 가져옵니다.':sub==='파일 일괄'?'파일은 예제 주소만 이 탭에서 처리합니다.':sub==='좌표 변환'?'입력한 좌표는 브라우저에서 변환합니다.':'검색어와 클릭한 위치는 브이월드로 직접 전송합니다.'}}</p>
       <template v-if="tab===0">
@@ -447,7 +472,7 @@ onMounted(async()=>{
         <label>지번 목록<textarea v-model="lots" placeholder="4-1~30, -35~76, 산1-6"/></label>
         <div class="row"><button @click="run(()=>search(false))">PNU 변환</button><button class="primary" @click="run(()=>search(true))"><Search/>필지 검색</button></div>
         <h2>{{parcels.length}}개 필지 선택</h2>
-        <div class="list"><button v-for="id in pnu" :disabled="!parcels.some(f=>f.properties?.pnu===id)" @click="view?.fit(parcels.filter(f=>f.properties?.pnu===id))">{{id}}<ChevronRight/></button></div>
+        <div class="list"><button v-for="id in pnu" :disabled="!parcelRows(id).length" @click="view?.fit(parcelRows(id))">{{id}}<ChevronRight/></button></div>
         <button v-if="parcels[1]" @click="run(dissolve)"><Combine/>경계 합치기</button>
       </template>
       <template v-if="tab===2">
@@ -466,11 +491,12 @@ onMounted(async()=>{
         <button class="primary" @click="run(download)"><Download/>다운로드</button>
       </div>
     </div>
-    <div class="connection"><Layers3/>{{offline&&mode!=='예제'?'브이월드 · '+(three?'3D':'2D'):status}}<span>{{features.length}}개 객체</span></div>
+    <div v-show="!statsMode" class="connection"><Layers3/>{{offline&&mode!=='예제'?'브이월드 · '+(three?'3D':'2D'):status}}<span>{{features.length}}개 객체</span></div>
   </section>
   <article>
-    <MapView ref="view" :features="features" :mode="mode" :three="three" @flat="three=false" :token="key" :location="location" @click="p=>run(()=>clicked(p))" @status="updateStatus" @error="s=>mapWarning=s"/>
+    <MapView ref="view" :features="showResults||three?features:emptyRows" :statistics="overlays" @extent="receiveBounds" @identify="showStats" :mode="mode" :three="three" @flat="three=false" :token="key" :location="location" @click="p=>run(()=>clicked(p))" @status="updateStatus" @error="s=>mapWarning=s"/>
     <button class="toggle" aria-label="작업 패널 열기 또는 닫기" @click="sidebar=!sidebar"><PanelLeft/></button>
+    <button class="stats-toggle" :aria-pressed="statsMode&&sidebar" aria-label="통계지도" title="통계지도와 레이어" @click="statsMode&&sidebar?statsMode=false:showStats()"><Layers3/><span>통계지도</span></button>
     <div class="map-toolbar">
       <div class="switch dimension" role="group" aria-label="지도 차원">
         <button :class="{active:!three}" :aria-pressed="!three" @click="three=false">2D</button>

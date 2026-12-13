@@ -2,6 +2,7 @@ User-agent: *
 Allow: /
 Disallow: /map-config
 Disallow: /traffic
+Disallow: /map-layers
 Disallow: /roads/
 Disallow: /api/
 Disallow: /vworld.html
