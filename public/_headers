@@ -1,12 +1,16 @@
 /*
   X-Content-Type-Options: nosniff
   X-Frame-Options: SAMEORIGIN
+  Strict-Transport-Security: max-age=86400
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()
   Content-Security-Policy: frame-ancestors 'self'; base-uri 'none'; object-src 'none'; form-action 'none'
 
 /
-  Content-Security-Policy: frame-src 'self'; worker-src 'self' blob:; img-src 'self' blob: data: https://*.vworld.kr; font-src 'self' data:
+  Content-Security-Policy: frame-src 'self'; worker-src 'self' blob:; img-src 'self' blob: data: https://*.vworld.kr; font-src 'self' data:; script-src 'self' 'wasm-unsafe-eval' 'sha256-sm14/HtB21C5h8G3OxQ036jWByMKnp3LJxnTc/ZKs8k=' https://api.vworld.kr/req/; script-src-attr 'none'; connect-src 'self' blob: data: https://*.vworld.kr http://127.0.0.1:18762
+
+/guides/*
+  Content-Security-Policy: script-src 'none'; frame-src 'none'; connect-src 'none'
 
 /vworld
   X-Robots-Tag: noindex

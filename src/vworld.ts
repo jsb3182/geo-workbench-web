@@ -49,8 +49,9 @@ function query(path:'address'|'search'|'data',key:string,args:Record<string,stri
       resolve(r)
     }
     window.addEventListener('message',receive)
-    frame.srcdoc='<meta name="referrer" content="origin"><script>function onResult(data){parent.postMessage(data,"'+window.location.origin+'")}<\/script>'+
-      '<script src="https://api.vworld.kr/req/'+path+'?'+params.toString().replaceAll('&','&amp;')+'" onerror="onResult(null)"><\/script>'
+    // 운영 도메인의 콜백만 CSP 해시로 허용한다. 변경 시 public/_headers와 함께 검사한다.
+    frame.srcdoc='<meta name="referrer" content="origin"><script>function onResult(data){parent.postMessage(data,"'+window.location.origin+'")}window.addEventListener("error",()=>onResult(null),true)<\/script>'+
+      '<script src="https://api.vworld.kr/req/'+path+'?'+params.toString().replaceAll('&','&amp;')+'"><\/script>'
     document.body.append(frame)
   })
 }
