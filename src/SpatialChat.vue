@@ -64,8 +64,9 @@ async function send(input=question.value,chosen?:Zone){
       zone.value=region
       progress.value='국가교통정보센터 자료를 조회합니다.'
       speeds=await traffic(region)
-      text=zones[region][0]+' 도심 '+fmt(speeds.count)+'개 링크 중 최근 수집한 '+speeds.items.length+'건입니다. 같은 분에는 저속 구간부터 표시합니다.'
-      if(!speeds.count)text=zones[region][0]+' 도심에서 조회된 교통 자료가 없습니다.'
+      const label=zones[region][0].replace(/ 도심$/,'')+' 도심'
+      text=label+' '+fmt(speeds.count)+'개 링크 중 최근 수집한 '+speeds.items.length+'건입니다. 같은 분에는 저속 구간부터 표시합니다.'
+      if(!speeds.count)text=label+'에서 조회된 교통 자료가 없습니다.'
     }else{
       const a=await find(plan.a)
       if(plan.tool==='route'||plan.tool==='line'){
@@ -79,7 +80,7 @@ async function send(input=question.value,chosen?:Zone){
           text=pair+'\n도로 최단거리 '+distance(result.meters)+'입니다. 출발지와 도로 사이 '+result.startGap+' m, 도착지와 도로 사이 '+result.endGap+' m는 제외했습니다.'
           isRoute=true
         }else text=pair+'\n직선거리 약 '+distance(straight(a.point,b.point))+'입니다.'
-        rows=[feature({type:'LineString',coordinates:line},{osm:isRoute}),...[a.point,b.point].map(p=>feature({type:'Point',coordinates:p}))]
+        rows=[feature({type:'LineString',coordinates:line},{osm:isRoute,analysisLine:true}),...[a.point,b.point].map((p,i)=>feature({type:'Point',coordinates:p},{terminal:i?'end':'start'}))]
         previous=b.point
       }else{
         rows=[feature({type:'Point',coordinates:a.point})]

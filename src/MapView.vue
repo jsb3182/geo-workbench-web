@@ -78,8 +78,9 @@ function draw(){
     map.addSource('result',{type:'geojson',data})
     const color:any=['match',['get','status'],'before','#d63d4a','after','#008a1e','reference','#6b7b90','#135ad7']
     map.addLayer({id:'fill',type:'fill',source:'result',filter:['==','$type','Polygon'],paint:{'fill-color':color,'fill-opacity':0.26}})
-    map.addLayer({id:'lines',type:'line',source:'result',paint:{'line-color':color,'line-width':2.5}})
-    map.addLayer({id:'points',type:'circle',source:'result',filter:['==','$type','Point'],paint:{'circle-color':'#1257c7','circle-radius':6,'circle-stroke-width':2,'circle-stroke-color':'white'}})
+    map.addLayer({id:'route-border',type:'line',source:'result',filter:['==','analysisLine',true],paint:{'line-color':'#fff','line-width':7}})
+    map.addLayer({id:'lines',type:'line',source:'result',paint:{'line-color':color,'line-width':['case',['==',['get','analysisLine'],true],4,2.5]}})
+    map.addLayer({id:'points',type:'circle',source:'result',filter:['==','$type','Point'],paint:{'circle-color':['match',['get','terminal'],'start','#007548','end','#c82828','#1257c7'],'circle-radius':['case',['has','terminal'],8,6],'circle-stroke-width':2,'circle-stroke-color':'white'}})
   }
   tags.forEach(t=>t.remove())
   tags=[]
@@ -101,7 +102,9 @@ function fit(rows:Feature[],zoom=19){
   function extend(g:Geometry){ if(g.type==='GeometryCollection')g.geometries.forEach(extend);else add(g.coordinates) }
   rows.forEach(f=>extend(f.geometry))
   if(!bounds.isEmpty()){
-    map.fitBounds(bounds,{padding:54,maxZoom:zoom,duration:0})
+    const route=rows.some(f=>f.properties?.analysisLine)
+    const padding=route&&map.getContainer().clientHeight>360?{top:128,right:64,bottom:56,left:48}:54
+    map.fitBounds(bounds,{padding,maxZoom:zoom,duration:0})
     globe?.fly(camera())
     sync()
   }

@@ -7,10 +7,10 @@ const examples={
   route:['도로 최단거리','차로 제일 짧은 길','자동차 길찾기','최단 경로 알려줘','도로 거리','도로로 얼마나 멀어','가는 길','몇 km야'],
   line:['직선거리','직선으로 얼마나 멀어','두 점 사이 거리','일직선으로 거리 재줘','두 곳의 직선 길이'],
   buffer:['주변 반경','원을 그려 줘','버퍼 만들어줘','주변 범위 표시','반지름','이내 지역','여기서 반경'],
-  traffic:['교통 소통','주변 교통상황','지금 차 많이 막혀','정체 구간','도로 속도','교통정보','통행 속도','혼잡도','주변 교통'],
-  area:['보이는 면적 합계','넓이 계산','몇 제곱미터','폴리곤 면적','현재 필지 면적','전체 면적','몇 평이야'],
-  position:['위치 좌표','위도 경도','경위도 알려줘','지도 중심 좌표','좌표 변환','현재 위치 알려줘'],
-  place:['지도에서 찾아줘','위치 찾아줘','보여 줘','지도에 표시','어디야','검색해 줘','이동해줘']
+  traffic:['교통','교통 소통','주변 교통상황','지금 차 많이 막혀','정체 구간','도로 속도','교통정보','통행 속도','혼잡도','주변 교통'],
+  area:['넓이','면적','보이는 면적 합계','넓이 계산','몇 제곱미터','폴리곤 면적','현재 필지 면적','전체 면적','몇 평이야'],
+  position:['좌표','경위도','위도','경도','위치 좌표','위도 경도','경위도 알려줘','지도 중심 좌표','좌표 변환','현재 위치 알려줘'],
+  place:['찾아줘','지도에서 찾아줘','위치 찾아줘','보여 줘','지도에 표시','어디야','검색해 줘','이동해줘']
 }
 type Tool=keyof typeof examples
 function grams(text:string){
@@ -38,6 +38,8 @@ export function understand(input:string):Plan{
   const q=input.trim()
   if(!q||q.length>160||/[<\r\n]|제외|경유|왕복|거쳐|가장 빠른|최단시간|소요\s*시간|몇\s*분|도보|자전거|대중교통|예측|내일/.test(q))
     throw Error('자동차 최단거리, 직선거리, 반경, 면적, 위치 또는 교통소통 중 하나를 물어보세요.')
+  const arrow=q.match(/^(.+?)\s*(?:→|->)\s*(.+?)(?:\s+(최단거리|최단경로|직선거리))?$/)
+  if(arrow&&!q.includes('까지')&&!/→|->/.test(arrow[2]))return {tool:arrow[3]==='직선거리'?'line':'route',a:arrow[1].trim(),b:arrow[2].trim()}
   const pair=q.match(/^(.+?)\s*(?:에서|부터|→|->)\s*(.+?)\s*까지(.*)$/)
   if(pair&&!/주변|반경/.test(pair[2])){
     const a=pair[1].trim(),b=pair[2].trim()
@@ -52,7 +54,9 @@ export function understand(input:string):Plan{
     if(radius<10||radius>50000)throw Error('반경은 10 m부터 50 km까지 지원합니다.')
     return {tool:'buffer',a:clean(range[1]),radius}
   }
-  const tool=predict(q)
+  // 긴 도로명주소가 짧은 요청 단어의 유사도를 희석하지 않게 한다.
+  const intent=q.match(/(?:교통|정체|혼잡|통행\s*속도|도로\s*속도|위도|경도|경위도|좌표|면적|넓이|어디야|보여\s*줘|찾아\s*줘|검색해).*/)?.[0]
+  const tool=predict(intent||q)
   if(tool==='area')return {tool}
   if(tool==='traffic'||tool==='position'||tool==='place'){
     const prefix=q.split(/주변|근처|교통|차\s*많이|정체|혼잡|도로\s*속도|통행|위도|경도|위치|좌표|경위도|보여|어디|찾아|검색|지도에|이동/)[0]

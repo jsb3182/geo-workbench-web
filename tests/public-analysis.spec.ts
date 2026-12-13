@@ -28,6 +28,13 @@ test('한국어 분석 요청의 의도와 범위를 검증한다',()=>{
   expect(understand('지금 보이는 폴리곤 면적 합계').tool).toBe('area')
   expect(()=>understand('여기 반경 -30m')).toThrow()
   expect(()=>understand('내일 날씨')).toThrow()
+  expect(understand('서울특별시 중구 세종대로 110 좌표')).toMatchObject({tool:'position',a:'서울특별시 중구 세종대로 110'})
+  expect(understand('서울역 → 용산역')).toMatchObject({tool:'route',a:'서울역',b:'용산역'})
+  expect(understand('광화문역에서 종로3가역까지')).toMatchObject({tool:'route',b:'종로3가역'})
+  expect(understand('서울역에서 반경 300m')).toMatchObject({tool:'buffer',a:'서울역',radius:300})
+  expect(understand('서울특별시 중구 세종대로 110 주변 교통상황')).toMatchObject({tool:'traffic',a:'서울특별시 중구 세종대로 110'})
+  expect(understand('서울역 주변 반경 500m 그려줘')).toMatchObject({tool:'buffer',a:'서울역'})
+  expect(()=>understand('반경 500m 내 병원 찾아줘')).toThrow()
 })
 
 test('공개 챗봇은 로컬 서비스 없이 이전 장소를 이용하고 교통 조회에는 지역 코드만 전달한다',async({page})=>{
@@ -53,6 +60,7 @@ test('공개 챗봇은 로컬 서비스 없이 이전 장소를 이용하고 교
   await q.fill('서울역 주변 교통상황')
   await q.press('Enter')
   await expect(page.locator('.conversation')).toContainText('41 km/h')
+  await expect(page.locator('.conversation')).not.toContainText('도심 도심')
   expect(local).toEqual([])
 })
 
