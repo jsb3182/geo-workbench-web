@@ -69,8 +69,8 @@ export function streetScene(host:HTMLElement,buildings:Building[]|null,select:(b
     if(!controls.enabled){distance=buildings?0:18;walk()}
     else{
       if(far){
-        camera.position.set(193,182,240)
-        controls.target.set(0,buildings?8:-23,buildings?0:-21)
+        camera.position.set(199,181,250)
+        controls.target.set(0,buildings?8:-26,buildings?0:-21)
       }else if(buildings){
         camera.position.set(54,66,73);controls.target.set(0,4,0)
       }else{
@@ -91,7 +91,7 @@ export function streetScene(host:HTMLElement,buildings:Building[]|null,select:(b
     const w=Math.max(1,host.clientWidth),h=Math.max(1,host.clientHeight)
     renderer.setSize(w,h)
     camera.aspect=w/h
-    camera.fov=view==='도시 전경'?Math.min(100,52/Math.min(1,camera.aspect)):52
+    camera.fov=view==='도시 전경'?Math.max(52,2*Math.atan(.6/camera.aspect)*180/Math.PI):52
     camera.updateProjectionMatrix();invalidate()
   }
   function draw(now:number){

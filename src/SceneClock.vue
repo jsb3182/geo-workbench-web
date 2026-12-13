@@ -4,7 +4,7 @@ import {ChevronDown,ChevronUp,FileUp,Pause,Play,RotateCcw,Sun,Timer,Waves} from 
 import {clockText,depthColors,exampleFlood,floodBytes,koreaTime,kstDay,readFlood,summary,type Flood} from './sceneTime'
 import type {FrameState} from './sceneRender'
 
-const props=defineProps<{real:boolean}>()
+const props=defineProps<{real:boolean,suspended?:boolean}>()
 const emit=defineEmits<{frame:[value?:FrameState],locate:[water:Flood]}>()
 const folded=ref(false),sun=ref(true),date=ref(kstDay()),minute=ref(900),shadows=ref(false)
 const index=ref(0),peak=ref(2),water=shallowRef<Flood>(),sample=ref(false)
@@ -14,6 +14,7 @@ const label=computed(()=>sun.value?clockText(minute.value):water.value?.times[in
 const stats=computed(()=>water.value?summary(water.value,index.value):undefined)
 let ticket=0
 function stop(){playing.value=false}
+watch(()=>props.suspended,paused=>{if(paused)stop()})
 function mode(day:boolean){
   stop()
   ticket++

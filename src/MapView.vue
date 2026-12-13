@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import {onMounted,onBeforeUnmount,ref,watch,computed} from 'vue'
+import {defineAsyncComponent,onMounted,onBeforeUnmount,ref,watch,computed} from 'vue'
 import maplibre from 'maplibre-gl'
 import {LocateFixed,Plus,Minus,Compass,RotateCcw,RotateCw,Building2} from 'lucide-vue-next'
 import type {Feature,Geometry} from 'geojson'
@@ -11,8 +11,10 @@ import {regionView,places,type Flood} from './sceneTime'
 import SceneClock from './SceneClock.vue'
 import {seoul,center,style,collection,labels,xy,type XY} from './geo'
 
-const props=defineProps<{features:Feature[],sheets?:Sheet[],statistics?:Feature[],mode:string,token:string,location?:XY,three:boolean}>()
+const props=defineProps<{features:Feature[],sheets?:Sheet[],statistics?:Feature[],mode:string,token:string,location?:XY,three:boolean,startStreet?:boolean}>()
 const emit=defineEmits<{click:[p:XY],status:[p:XY,z:number],error:[text:string],flat:[],extent:[box:number[]],identify:[id:string],pickFace:[id:number]}>()
+const StreetView=defineAsyncComponent(()=>import('./StreetView.vue'))
+const street=ref<XY>()
 const root=ref<HTMLElement>()
 const ready=ref(false)
 const host=ref<HTMLElement>()
@@ -72,6 +74,7 @@ function startGlobe(){
     effectError,ready:()=>{loading.value=false;ready.value=true},
     fail:()=>{
       if(globe!==instance)return
+      street.value=undefined
       stopGlobe()
       emit('flat')
       emit('error','3D 지도를 열지 못해 2D로 전환했습니다. WebGL과 브이월드 인증 상태를 확인하세요.')
@@ -177,6 +180,7 @@ onMounted(()=>{
   paint=layerPainter(map)
   map.addControl(new maplibre.ScaleControl({unit:'metric'}),'bottom-left')
   report(camera().center,map.getZoom())
+  if(props.startStreet||window.location.hash==='#street')street.value=camera().center
   map.on('style.load',draw)
   map.on('rotate',()=>{if(!globe)angle.value=map.getBearing()})
   const publish=()=>{if(!props.three)emit('extent',bbox())}
@@ -246,13 +250,15 @@ onBeforeUnmount(()=>{animate=undefined;tagVisibility.disconnect();observer.disco
       <button aria-label="오른쪽 회전" title="오른쪽 30도 회전" @click="navigate(0,30)"><RotateCw/></button>
     </template>
   </div>
-  <SceneClock v-if="three&&ready&&!loading" :key="String(active)" :real="active" @frame="frame" @locate="locate"/>
+  <StreetView v-if="three&&street" :center="street" :token="token" :real="active" @close="street=undefined"/>
+  <SceneClock v-if="three&&ready&&!loading" :key="String(active)" :real="active" :suspended="!!street" @frame="frame" @locate="locate"/>
   <div v-if="three" class="scene-tools" aria-label="3D 보기 설정">
     <select v-if="active" aria-label="전국 주요 시점" class="region" :disabled="loading" @change="region">
       <option value="" disabled selected>지역 이동</option>
       <option v-for="(_,name) in places" :key="name" :value="name">{{name}}</option>
     </select>
     <button :aria-pressed="buildings" @click="buildings=!buildings"><Building2/>건물</button>
+    <button aria-label="거리 상세 열기" :disabled="loading||!ready" @click="street=focus()">거리 상세</button>
     <label>기울기<input aria-label="기울기" v-model.number="tilt" type="range" min="0" max="68" step="1"><span>{{tilt}}°</span></label>
   </div>
 </template>
