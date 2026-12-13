@@ -1,7 +1,13 @@
 import type {Polygon, MultiPolygon, Geometry} from 'geojson'
 
 export type Surface=Polygon|MultiPolygon
+export type Attributes=Record<string,string|number|boolean|Uint8Array|null>
+export type SourceRow={fid?:string,values:Attributes,face?:number}
+export type Format='gpkg'|'shp'|'csv'|'xlsx'
 export type Layer={
+  rows?:SourceRow[]
+  warning?:string
+  xyOnly?:boolean
   name:string
   crs:string
   wkt?:string
@@ -24,10 +30,14 @@ export type Finding={
 }
 export type Review={count:number,pairs:number,findings:Finding[],overview:Surface[]}
 export type Preview={
+  changed:boolean
   before:Surface,after:Surface,reference:Surface,focus:Geometry
   beforeArea:number,afterArea:number,vertexDiff:number,matchPercent:number
 }
+export type Edit=Index&{geometry:Surface}
 export type Task=
   |{action:'read',files:File[],remaining:number,available:number,used:Usage}
-  |{action:'inspect',layers:Layer[],scope:Scope,sync:boolean,local:boolean}
+  |{action:'inspect',layers:Layer[],scope:Scope,sync:boolean,local:boolean,tolerance:number,anchor:number}
   |{action:'preview',index:number}
+  |{action:'apply',index:number}
+  |{action:'export',format:Format,layers:Layer[],log:string[][]}

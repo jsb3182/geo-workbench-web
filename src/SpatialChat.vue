@@ -119,7 +119,7 @@ async function send(input=question.value,chosen?:Zone){
             <b>{{r.road}}</b><b>{{r.speed}} km/h</b>
             <small>{{r.time}} 수집 / 링크 {{r.link}}</small>
           </div>
-          <small>국가교통정보센터 · {{batchTime(m.speeds.at)}} 수집 (한국 시간) · {{m.speeds.previous?'이전 수집본':'저장된 자료'}}</small>
+          <small>국가교통정보센터<br>{{batchTime(m.speeds.at)}} 수집 (한국 시간) · {{m.speeds.previous?'이전 수집본':'저장된 자료'}}</small>
         </template>
         <button v-if="m.map&&i===messages.length-1" class="reveal" @click="emit('reveal')"><MapPin/>지도 보기</button>
       </article>

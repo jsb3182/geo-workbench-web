@@ -3,18 +3,93 @@ import {computed,ref,shallowRef,onBeforeUnmount,nextTick} from 'vue'
 import {FileUp,X,ScanLine,TriangleAlert,ChevronRight,Check,LocateFixed} from 'lucide-vue-next'
 import {feature,shape} from './geo'
 import type {Feature} from 'geojson'
-import {codes,maxLayers,webLimit,webBudget,type Layer,type Preview,type Review,type Scope,type Task,type Index} from './snap'
+import {codes,maxLayers,webLimit,webBudget,type Layer,type Preview,type Review,type Scope,type Task,type Index,type Edit,type Format} from './snap'
 
 const props=defineProps<{local:boolean,offline:boolean}>()
 const emit=defineEmits<{draw:[rows:Feature[],zoom?:Feature],save:[record:{issues:number,sync:boolean,afterArea:number}]}>()
 const layers=shallowRef<Layer[]>([])
+const detail=ref<HTMLElement>()
 const picker=ref<HTMLInputElement>(),results=ref<HTMLElement>(),alert=ref<HTMLElement>()
 const scope=ref<Scope>('all'),sync=ref(false),example=ref(false)
 const report=shallowRef<Review>(),preview=shallowRef<Preview>()
 const error=ref(''),busy=ref(''),selected=ref(-1),filter=ref(-1),page=ref(0),drag=ref(false)
+const anchor=ref(-1),cm=ref(5),note=ref('')
+const initial=ref<number>()
+const actions=shallowRef<string[][]>([])
+const history=shallowRef<Edit[][]>([])
+const canApply=computed(()=>!busy.value&&preview.value?.changed&&!example.value&&history.value.length<50)
+type Pending={layers:Layer[],undo:boolean,restore:Edit[],entry:string[]}
+let pending:Pending|undefined
+function resetSession(){
+  pending=undefined
+  initial.value=undefined
+  actions.value=[]
+  history.value=[]
+  note.value=''
+  anchor.value=-1
+}
+function decision(state:string){
+  const f=report.value!.findings[selected.value]
+  return [state,f.type,label(f.a),label(f.b),String(cm.value),String(f.distance),String(f.area),
+    String(preview.value!.beforeArea),String(preview.value!.afterArea),note.value.trim()]
+}
+function mark(state:string){
+  if(state==='예외'&&!note.value.trim()){error.value='예외 처리 사유를 입력하세요.';return}
+  error.value=''
+  actions.value=[...actions.value,decision(state)]
+  note.value=''
+}
+function apply(edits:Edit[],undo=false){
+  const restore=edits.map(e=>({...e,geometry:layers.value[e.layer].faces[e.row]}))
+  const next=layers.value.map((l,i)=>{
+    const changes=edits.filter(e=>e.layer===i)
+    if(!changes.length)return l
+    const faces=l.faces.slice()
+    const vertices=(g:Layer['faces'][number])=>(g.type==='Polygon'?[g.coordinates]:g.coordinates).reduce((sum,p)=>sum+p.reduce((n,r)=>n+r.length,0),0)
+    let count=l.vertices||0
+    for(const e of changes){
+      count+=vertices(e.geometry)-vertices(faces[e.row])
+      faces[e.row]=e.geometry
+    }
+    return {...l,faces,vertices:count}
+  })
+  if(!props.local&&next.reduce((n,l)=>n+(l.vertices||0),0)>webBudget.vertices){
+    error.value='보정 후 정점 수가 웹 한도인 40만 개를 초과합니다.'
+    return
+  }
+  const entry=undo?['취소','',edits.map(label).join(' / '),'','','','','','','']:decision('보정')
+  pending={layers:next,restore,undo,entry}
+  runInspection(next)
+}
+function finishChange(){
+  if(!pending)return
+  const {layers:next,restore,undo,entry}=pending
+  history.value=undo?history.value.slice(0,-1):[...history.value,restore]
+  actions.value=[...actions.value,entry]
+  layers.value=next
+  selected.value=-1;preview.value=undefined;filter.value=-1;page.value=0;note.value=''
+  pending=undefined
+}
+function download(format:Format){
+  const header=['검토','유형','대상','기준','허용오차(cm)','거리(m)','중첩(m²)','대상 원면적(m²)','예상 면적(m²)','사유']
+  const log=[header,...actions.value]
+  if(format==='csv'||format==='xlsx'){
+    for(const f of report.value!.findings){
+      log.push(['남은 오류',f.type,label(f.a),label(f.b),String(cm.value),String(f.distance),String(f.area),'','',''])
+    }
+  }
+  send({action:'export',format,layers:format==='csv'||format==='xlsx'?[]:layers.value,log})
+}
+function saveFile(bytes:Uint8Array,format:Format){
+  const link=document.createElement('a')
+  link.href=URL.createObjectURL(new Blob([new Uint8Array(bytes)]))
+  link.download='경계검수-'+(history.value.length?'보정본':'검토본')+'.'+(format==='shp'?'zip':format)
+  link.click()
+  window.setTimeout(()=>URL.revokeObjectURL(link.href),30000)
+}
 const pageSize=25
 const available=computed(()=>props.local?Infinity:webLimit-[...new Set(layers.value.map(l=>l.source))].reduce((n,f)=>n+f.size,0))
-const ready=computed(()=>layers.value.length>0&&layers.value.every(l=>!!l.crs)&&(scope.value!=='between'||layers.value.length>1))
+const ready=computed(()=>layers.value.length>0&&cm.value>0&&cm.value<=50&&layers.value.every(l=>!!l.crs)&&(scope.value!=='between'||layers.value.length>1))
 const findings=computed(()=>(report.value?.findings||[]).map((f,i)=>({...f,i})).filter(f=>filter.value<0||[f.a.layer,f.b.layer].includes(filter.value)))
 const visible=computed(()=>findings.value.slice(page.value*pageSize,(page.value+1)*pageSize))
 function label(i:Index){
@@ -31,6 +106,8 @@ function draw(rows:Feature[],zoom?:Feature){
 }
 function restore(){emit('draw',current)}
 function clearResult(){
+  pending=undefined
+  initial.value=undefined
   report.value=undefined;preview.value=undefined;selected.value=-1;filter.value=-1;page.value=0;error.value=''
   stop()
   draw([])
@@ -50,6 +127,7 @@ function overview(){
   draw(report.value.overview.map(g=>feature(shape(g))))
 }
 function focusIssue(index:number,zoom=true){
+  if(index!==selected.value)note.value=''
   zoomToError=zoom
   send({action:'preview',index})
 }
@@ -58,11 +136,13 @@ function changeFilter(){
   if(visible.value.length)focusIssue(visible.value[0].i)
   else overview()
 }
-function receive({data}:MessageEvent<{layers?:Layer[],report?:Review,preview?:Preview,index?:number,error?:string,done?:number,total?:number}>){
+function receive({data}:MessageEvent<{bytes?:Uint8Array,format?:Format,edits?:Edit[],layers?:Layer[],report?:Review,preview?:Preview,index?:number,error?:string,done?:number,total?:number}>){
   if(data.done!==undefined){busy.value=data.done+' / '+data.total+'개 면 검사 중';return}
   window.clearTimeout(deadline)
   busy.value=''
-  if(data.error){error.value=data.error;nextTick(()=>alert.value?.scrollIntoView({block:'nearest'}));return}
+  if(data.bytes&&data.format){saveFile(data.bytes,data.format);return}
+  if(data.edits){apply(data.edits);return}
+  if(data.error){pending=undefined;error.value=data.error;nextTick(()=>alert.value?.scrollIntoView({block:'nearest'}));return}
   if(data.layers){
     const names=new Set(layers.value.map(l=>l.name))
     for(const l of data.layers){
@@ -70,9 +150,12 @@ function receive({data}:MessageEvent<{layers?:Layer[],report?:Review,preview?:Pr
       for(let i=2;names.has(l.name);i++)l.name=base+' ('+i+')'
       names.add(l.name)
     }
+    resetSession()
     layers.value=[...layers.value,...data.layers]
     cancel()
   }else if(data.report){
+    finishChange()
+    if(initial.value===undefined)initial.value=data.report.findings.length
     report.value=data.report
     nextTick(()=>results.value?.scrollIntoView({block:'start'}))
     if(data.report.findings.length)focusIssue(0,false)
@@ -82,13 +165,14 @@ function receive({data}:MessageEvent<{layers?:Layer[],report?:Review,preview?:Pr
     selected.value=data.index;preview.value=d
     const rows=[feature(shape(d.reference),{status:'reference'}),feature(shape(d.before),{status:'before'}),feature(shape(d.after),{status:'after'})]
     draw(rows,zoomToError?feature(shape(d.focus)):undefined)
+    if(zoomToError)nextTick(()=>detail.value?.scrollIntoView({block:'nearest'}))
     if(!zoomToError)nextTick(()=>results.value?.scrollIntoView({block:'start'}))
   }
 }
 function send(task:Task){
   if(busy.value)return
   error.value=''
-  busy.value=task.action==='read'?'파일 읽는 중':task.action==='preview'?'보정 계산 중':'경계 검사 중'
+  busy.value=task.action==='export'?'결과 저장 중':task.action==='read'?'파일 읽는 중':task.action==='preview'?'보정 계산 중':'경계 검사 중'
   function failed(){cancel();error.value='검수 모듈을 열 수 없습니다. 새로고침 후 다시 시도하세요.'}
   try{
     if(!worker){
@@ -112,20 +196,28 @@ function add(list:FileList|null){
   send({action:'read',files,used,remaining:maxLayers-layers.value.length,available:available.value})
 }
 function remove(i?:number){
+  resetSession()
   layers.value=layers.value.filter((_,j)=>i!==undefined&&j!==i)
   if(layers.value.length<2&&scope.value==='between')scope.value='all'
   cancel()
 }
 function changeCrs(index:number,e:Event){
+  resetSession()
   const crs=(e.target as HTMLSelectElement).value
   layers.value=layers.value.map((l,i)=>i===index?{...l,crs}:l)
   cancel()
 }
+function runInspection(input:Layer[]){
+  send({action:'inspect',local:props.local,layers:input,scope:example.value?'all':scope.value,sync:sync.value,
+    tolerance:example.value?0.05:cm.value/100,anchor:example.value?-1:anchor.value})
+}
 function inspect(){
+  const first=initial.value
   clearResult()
+  if(history.value.length&&!example.value)initial.value=first
   const square=(a:number,b:number)=>({type:'Polygon' as const,coordinates:[[[a,599970],[b,599970],[b,600030],[a,600030],[a,599970]]]})
   const sample={name:'예제',crs:'5186',source:{size:0},faces:[square(199951,200000),square(200000.03,200049)]}
-  send({action:'inspect',local:props.local,layers:example.value?[sample]:layers.value,scope:example.value?'all':scope.value,sync:sync.value})
+  runInspection(example.value?[sample]:layers.value)
 }
 function demo(){example.value=true;inspect()}
 defineExpose({demo,restore})
@@ -169,15 +261,46 @@ defineExpose({demo,restore})
         <option value="between" :disabled="layers.length<2">서로 다른 레이어끼리</option>
       </select></label>
     </template>
-    <label>보정 방식<select v-model="sync" @change="clearResult" :disabled="!!busy">
+    <template v-if="!example&&layers.length">
+      <label v-if="layers.length>1">기준 레이어
+        <select v-model="anchor" :disabled="!!busy||sync" @change="clearResult">
+          <option :value="-1">비교 쌍의 뒤쪽 면</option>
+          <option v-for="(l,i) in layers" :key="l.name" :value="i">{{i+1}} · {{l.name}}</option>
+        </select>
+      </label>
+      <label>보정 허용오차 (cm)
+        <input type="number" min="0.001" step="any" max="50" v-model.number="cm" :disabled="!!busy" @input="clearResult">
+      </label>
+      <div class="snap-options" role="group" aria-label="허용오차 선택">
+        <button v-for="n in [1,3,5,10]" :key="n" :disabled="!!busy" :aria-pressed="cm===n" @click="cm=n;clearResult()">{{n}} cm</button>
+      </div>
+      <p class="help" v-if="!(cm>0&&cm<=50)">0cm 초과 50cm 이하로 입력하세요.</p>
+      <p v-for="l in layers.filter(x=>x.warning||x.xyOnly===false)" :key="l.name" class="help">{{l.name}} · {{l.warning}} {{l.xyOnly===false?'Z·M 좌표는 미리보기만 지원합니다.':''}}</p>
+    </template>
+    <label>보정 방식<select v-model="sync" @change="anchor=-1;clearResult()" :disabled="!!busy">
       <option :value="false">기준선 고정 스냅</option><option :value="true">공유 경계 동기화</option>
     </select></label>
     <div class="heading" v-if="busy"><span role="status">{{busy}}</span><button @click="cancel">취소</button></div>
     <button v-else class="primary" :disabled="!example&&!ready" @click="inspect"><ScanLine/>{{report?'다시 검사':'검사 시작'}}</button>
-    <p class="help" v-if="!report">0.5m 이내의 이웃 면을 찾고 5cm 이내의 정점 보정을 미리 봅니다. 원본 파일은 유지됩니다.</p>
+    <p v-if="sync&&!example" class="help">동기화는 두 면을 모두 바꿀 수 있습니다. 기준 레이어를 고정하려면 기준선 고정 스냅을 선택하세요.</p>
+    <p class="help" v-if="!report">0.5m 이내의 이웃 면을 찾고 {{example?5:cm}}cm 이내의 정점 보정을 미리 봅니다. 원본 파일은 유지됩니다.</p>
     <section ref="results" v-if="report" class="review" aria-label="검수 결과">
       <div class="heading"><h2 aria-live="polite">{{report.count}}개 면 검사 완료</h2><button class="link" :disabled="!!busy" @click="overview"><LocateFixed/>전체 보기</button></div>
       <p class="help">{{report.pairs}}쌍 비교 · 오류 {{report.findings.length}}건</p>
+      <div v-if="!example" class="snap-output">
+        <div class="heading">
+          <span aria-live="polite">처음 {{initial}}건 · 현재 {{report.findings.length}}건</span>
+          <button v-if="history.length" class="link" :disabled="!!busy" @click="apply(history[history.length-1],true)">실행 취소</button>
+        </div>
+        <p class="help">적용 {{history.length}}회 · 원본을 유지하고 새 파일로 저장합니다.</p>
+        <div class="snap-options">
+          <button :disabled="!!busy" @click="download('gpkg')">GeoPackage 저장</button>
+          <button :disabled="!!busy" @click="download('shp')">SHP 압축 저장</button>
+          <button :disabled="!!busy" @click="download('csv')">CSV 보고서</button>
+          <button :disabled="!!busy" @click="download('xlsx')">Excel 보고서</button>
+        </div>
+        <small v-if="actions.length" role="status">최근 기록 · {{actions[actions.length-1][0]}} {{actions[actions.length-1][9]}}</small>
+      </div>
       <p v-if="!report.pairs">비교할 이웃 면이 없습니다.</p>
       <p v-else-if="!report.findings.length">발견된 오류가 없습니다.</p>
       <template v-if="report.findings.length">
@@ -197,11 +320,22 @@ defineExpose({demo,restore})
           <button :disabled="(page+1)*pageSize>=findings.length" @click="page++">다음</button>
         </div>
         <template v-if="preview">
-          <h2>선택한 경계 미리보기</h2>
+          <h2 ref="detail">선택한 경계 미리보기</h2>
           <p class="help">대상 {{label(report.findings[selected].a)}}<br>기준 {{label(report.findings[selected].b)}}</p>
           <dl><dt>보정 전</dt><dd>{{preview.beforeArea.toFixed(2)}} m²</dd><dt>보정 후</dt><dd>{{preview.afterArea.toFixed(2)}} m²</dd>
           <dt>정점 증감</dt><dd>{{preview.vertexDiff}}</dd><dt>경계 일치율</dt><dd>{{preview.matchPercent.toFixed(2)}}%</dd></dl>
           <p class="help">빨강은 보정 전, 초록은 보정 후 경계입니다.</p>
+          <template v-if="!example">
+            <label>검토 사유<input v-model="note" maxlength="180" :disabled="!!busy" placeholder="예외 처리 시 필수"></label>
+            <div class="snap-options">
+              <button :disabled="!!busy" @click="mark('보류')">보류</button>
+              <button :disabled="!!busy" @click="mark('예외')">예외</button>
+            </div>
+            <button class="primary" :disabled="!canApply" @click="send({action:'apply',index:selected})">이 경계 보정</button>
+            <p class="help" v-if="history.length>=50">50회까지 적용할 수 있습니다. 저장 후 다시 열어 주세요.</p>
+            <p class="help" v-else-if="!preview.changed">이 쌍에는 허용오차 안에서 적용할 수 있는 변경이 없습니다.</p>
+            <p class="help" v-else>{{sync?'양쪽 면을 조정합니다.':'대상 면만 조정합니다.'}} 적용 후 전체를 재검사합니다.</p>
+          </template>
           <button v-if="!offline" @click="emit('save',{sync,issues:report.findings.length,afterArea:preview.afterArea})"><Check/>검수 기록 저장</button>
         </template>
       </template>

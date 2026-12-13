@@ -225,3 +225,17 @@ test('웹에서 작업 시간이 넘으면 워커만 중단하고 다시 파일�
   await picker(page).setInputFiles(json('정상.geojson',200010))
   await expect(page.getByText('1 / 8')).toBeVisible()
 })
+
+test('여러 면 테이블의 64비트 기본키는 저장 후에도 같은 정수로 남는다',async({page})=>{
+  await picker(page).setInputFiles(await gpkg())
+  await expect(page.getByText('2 / 8')).toBeVisible()
+  await page.getByRole('button',{name:'검사 시작'}).click()
+  const [download]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'GeoPackage 저장'}).click()])
+  const SQL=await init()
+  const db=new SQL.Database(await readFile(await download.path()))
+  try{
+    for(const table of ['layer_1','layer_2']){
+      expect(db.exec('select cast(fid as text) from '+table)[0].values).toEqual([['9007199254740993']])
+    }
+  }finally{db.close()}
+})
