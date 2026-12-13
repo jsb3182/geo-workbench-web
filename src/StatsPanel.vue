@@ -4,6 +4,7 @@ import {ChevronLeft,Layers3,Expand,LocateFixed,X,ExternalLink,Scan} from 'lucide
 import type {Feature} from 'geojson'
 import {feature} from './geo'
 import {colors,palette,summarize,shade,ring,type Entry,type Filter,type Hit,type Kind} from './statistics'
+import {batchTime} from './snapshot'
 import {useTraffic,useBuildings} from './statSources'
 import ForecastLayer from './ForecastLayer.vue'
 
@@ -19,7 +20,7 @@ const groups:{label:string,keys:Kind[]}[]=[
 const opacity=ref(65),grid=ref(true),radius=ref(500),mode=ref<Filter>('all')
 const forecasts=shallowRef<Entry[]>([])
 const range=computed(()=>Math.max(10,Math.min(Number(radius.value)||10,50000)))
-const {points,loading,time,errors,wide,retry}=useTraffic(()=>props.box,on,()=>props.three)
+const {points,loading,time,errors,wide,retry,previous,missingSource}=useTraffic(()=>props.box,on,()=>props.three)
 const {buildings,buildingNote,waiting}=useBuildings(()=>props.box,()=>props.token,()=>on.building&&!props.three)
 const stats=computed(()=>summarize(props.three?[]:props.box,on.result?props.rows:[],
   on.forecast&&props.token?[...points.value,...forecasts.value]:points.value,mode.value,range.value,buildings.value))
@@ -54,7 +55,7 @@ function countFor(k:Kind){
   if(k==='building'&&waiting.value||k!=='building'&&k!=='result'&&k!=='forecast'&&loading.value)return '…'
   if(k==='building'&&buildingNote.value&&!buildings.value.length||(k==='camera'||k==='safe')&&wide.value)return '–'
   const source=k==='safe'?'주의운전':k==='camera'?'CCTV':['accident','work','block','other'].includes(k)?'사고·공사·통제':''
-  if(errors.value.includes(source))return '–'
+  if(errors.value.includes(source)&&missingSource(source))return '–'
   return (counts.value[k]||0).toLocaleString('ko-KR')
 }
 function km(distance:number){return distance<1000?Math.round(distance)+' m':(distance/1000).toFixed(2)+' km'}
@@ -98,7 +99,7 @@ watch(()=>on.result&&mode.value==='all',visible=>emit('results',visible),{immedi
           <button @click="emit('wider')"><Expand/>넓게 보기</button>
         </div>
         <div v-if="busy||missing" role="status">{{busy?'레이어 조회 중 · 현재 집계':'일부 자료만 집계'}}</div>
-        <details v-if="box.length===4" class="extent"><summary>화면 이동 시 자동 갱신 · BBOX</summary>
+        <details v-if="box.length===4" class="extent"><summary>화면 이동 시 다시 집계 · BBOX</summary>
           서 {{box[0].toFixed(5)}} · 남 {{box[1].toFixed(5)}}<br>동 {{box[2].toFixed(5)}} · 북 {{box[3].toFixed(5)}}<br>경위도 기준 · EPSG:4326
         </details>
       </div>
@@ -124,8 +125,8 @@ watch(()=>on.result&&mode.value==='all',visible=>emit('results',visible),{immedi
           </template>
           <template v-else>
             <p v-if="wide">주의운전과 CCTV는 4개 권역까지 조회합니다. 더 확대하세요.</p>
-            <p v-if="errors.length" role="alert">{{[...new Set(errors)].join(', ')}} 조회 실패 <button @click="retry++">다시 조회</button></p>
-            <small v-if="time">ITS 조회 {{new Date(time).toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Seoul'})}} · 최대 30분 캐시 <button class="renew" @click="retry++">갱신</button></small>
+            <p v-if="errors.length" role="alert">{{errors.join(', ')}} 조회 실패{{previous?' · 이전 자료 유지':''}} <button @click="retry++">다시 조회</button></p>
+            <small v-if="time">ITS 정기 수집 · 가장 이른 시각 (한국)<br>{{batchTime(time)}} {{previous?'· 이전 자료 포함':''}} <button class="renew" @click="retry++">수집본 다시 읽기</button></small>
             <small v-if="on.block">통제 문구가 있는 항목은 전체에서 한 번만 셉니다.</small>
             <ForecastLayer v-if="on.forecast" :token="token" @anchors="v=>forecasts=v" @fit="v=>emit('fit',v)"/>
           </template>

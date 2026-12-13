@@ -94,7 +94,7 @@ test('실패한 레이어에 0건을 표시하지 않고 다른 레이어 유지
 test('예측 구간 목록은 공식 번호로 조회하고 지점 미확인 시 속도만 제공',async({page})=>{
   await page.route('**/map-config',route=>route.fulfill({status:404}))
   await page.route('**/its-sections.json',route=>route.fulfill({json:[{id:1,name:'경부고속도로',start:'양재IC',end:'안성IC'}]}))
-  await page.route('**/map-layers?layer=forecast&section=1',route=>route.fulfill({json:{date:'20261213',hour:'15',main:80,detour:40}}))
+  await page.route('**/map-layers?layer=forecast&section=1',route=>route.fulfill({json:{at:Date.now(),date:'20261213',hour:'15',main:80,detour:40}}))
   await page.goto('/#stats')
   const panel=page.locator('.stats-panel')
   await panel.getByLabel('교통예측',{exact:true}).check()

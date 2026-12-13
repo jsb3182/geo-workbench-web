@@ -2,61 +2,61 @@ import {computed,ref,shallowRef,watch} from 'vue'
 import type {Feature} from 'geojson'
 import {tiles,type Entry,type Kind} from './statistics'
 import {dataLookup} from './vworld'
+import {readSnapshot,type Stamp} from './snapshot'
 
-export async function service(code:string){
-  const response=await fetch('/map-layers?layer='+code,{headers:{'X-Map-Client':'geo-workbench'},
-    credentials:'omit',referrerPolicy:'origin',signal:AbortSignal.timeout(32000)})
-  if(!response.ok)throw Error()
-  return response
-}
-type Batch={at:number,items:Entry[]}
+type Batch=Stamp&{items:Entry[]}
 const names:Record<string,string>={event:'사고·공사·통제',safe:'주의운전',camera:'CCTV'}
 export function useTraffic(box:()=>number[],enabled:Record<Kind,boolean>,paused:()=>boolean){
-  const batches=shallowRef<Record<string,Batch>>({}),errors=ref<string[]>([]),retry=ref(0)
+  const batches=shallowRef(new Map<string,Batch>()),errors=ref<string[]>([]),retry=ref(0)
   const zones=computed(()=>tiles(box()))
   const wide=computed(()=>(enabled.camera||enabled.safe)&&zones.value.length>4)
   const query=computed(()=>{
     if(paused()||!zones.value.length)return ''
-    const list=[]
+    const list:string[]=[]
     if(enabled.accident||enabled.work||enabled.block||enabled.other)list.push('event')
-    if(enabled.safe&&!wide.value)list.push(...zones.value.map(i=>'safe&tile='+i))
-    if(enabled.camera&&!wide.value)list.push(...zones.value.map(i=>'camera&tile='+i))
+    for(const k of ['safe','camera'] as const)
+      if(enabled[k]&&!wide.value)list.push(...zones.value.map(i=>k+'&tile='+i))
     return list.join(',')
   })
   const pending=new Map<string,Promise<Batch>>()
   function request(code:string){
     let call=pending.get(code)
     if(!call){
-      call=service(code).then(r=>r.json()).then((data:Batch)=>{
-        if(!Array.isArray(data.items)||!Number.isFinite(data.at))throw Error()
-        return data
-      }).finally(()=>pending.delete(code))
+      call=readSnapshot<Batch>('/map-layers?layer='+code).finally(()=>pending.delete(code))
       pending.set(code,call)
     }
     return call
   }
   const loading=ref(false)
-  watch([query,retry],([key],_,cleanup)=>{
-    const active=key?key.split(','):[]
+  const active=computed(()=>query.value?query.value.split(','):[])
+  const failed=ref<string[]>([])
+  watch([query,retry],([,attempt],old,cleanup)=>{
+    const force=attempt!==old?.[1]&&attempt>0
+    const need=active.value.filter(k=>force||!batches.value.has(k)||failed.value.includes(k))
     errors.value=[]
-    const need=active.filter(k=>!batches.value[k]||Date.now()-batches.value[k].at>1800000)
-    if(need.length)batches.value=Object.fromEntries(Object.entries(batches.value).filter(([k])=>!need.includes(k)))
     loading.value=!!need.length
     if(!need.length)return
     let stale=false
     const timer=setTimeout(async()=>{
-      await Promise.all(need.map(async k=>{
-        try{
-          const batch=await request(k)
-          batches.value={...batches.value,[k]:batch}
-        }catch{if(!stale)errors.value.push(names[k.split('&')[0]])}
-      }))
-      if(!stale)loading.value=false
-    },250)
+      const results=await Promise.allSettled(need.map(request))
+      if(stale)return
+      const next=new Map(batches.value)
+      failed.value=[]
+      results.forEach((r,i)=>{
+        const code=need[i]
+        if(r.status==='rejected')failed.value.push(code)
+        else if(r.value.at>=(next.get(code)?.at??0))next.set(code,r.value)
+      })
+      batches.value=next
+      errors.value=[...new Set(failed.value.map(k=>names[k.split('&')[0]]))]
+      loading.value=false
+    },200)
     cleanup(()=>{stale=true;clearTimeout(timer)})
   },{immediate:true})
-  const current=computed(()=>query.value.split(',').map(k=>batches.value[k]).filter(Boolean))
+  const current=computed(()=>active.value.map(k=>batches.value.get(k)).filter((b):b is Batch=>!!b))
   const time=computed(()=>current.value.length?Math.min(...current.value.map(d=>d.at)):0)
+  const previous=computed(()=>current.value.some(b=>b.previous)||failed.value.some(k=>active.value.includes(k)&&batches.value.has(k)))
+  const missingSource=(name:string)=>active.value.some(k=>names[k.split('&')[0]]===name&&!batches.value.has(k))
   const points=computed(()=>{
     const seen=new Set<string>(),items:Entry[]=[]
     for(const batch of current.value)for(const item of batch.items){
@@ -70,7 +70,7 @@ export function useTraffic(box:()=>number[],enabled:Record<Kind,boolean>,paused:
     }
     return items
   })
-  return {points,loading,errors,wide,time,retry}
+  return {points,loading,errors,wide,time,retry,previous,missingSource}
 }
 export function useBuildings(box:()=>number[],token:()=>string,active:()=>boolean){
   const buildings=shallowRef<Feature[]>([]),buildingNote=ref(''),waiting=ref(false)

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {ref,shallowRef,watch} from 'vue'
-import {service} from './statSources'
+import {readSnapshot,batchTime,type Prediction} from './snapshot'
 import type {Entry} from './statistics'
 import {placeLookup} from './vworld'
 import {feature} from './geo'
@@ -9,7 +9,7 @@ import type {Feature} from 'geojson'
 const props=defineProps<{token:string}>()
 const emit=defineEmits<{anchors:[rows:Entry[]],fit:[rows:Feature[]]}>()
 type Section={id:number,name:string,start:string,end:string}
-type Speeds={main:number|null,detour:number|null,date:string,hour:string}
+type Speeds=Prediction
 const sections=shallowRef<Section[]>([]),selected=ref(0),busy=ref(false),note=ref('')
 const speeds=ref<Speeds>(),anchors=ref<Entry[]>([])
 async function catalog(){
@@ -48,7 +48,7 @@ watch([selected,()=>props.token],async([id,key],_,cleanup)=>{
   cleanup(()=>{stale=true})
   busy.value=true
   try{
-    const data:Speeds=await (await service('forecast&section='+section.id)).json()
+    const data=await readSnapshot<Speeds>('/map-layers?layer=forecast&section='+section.id)
     if(stale)return
     if(data.main===null&&data.detour===null){note.value='해당 시간의 예측이 없습니다.';return}
     speeds.value=data
@@ -70,10 +70,10 @@ function fit(){emit('fit',anchors.value.map(p=>feature({type:'Point',coordinates
       <option :value="0">예측 구간 선택</option>
       <option v-for="s in sections" :key="s.id" :value="s.id">{{s.name}} · {{s.start}} → {{s.end}}</option>
     </select>
-    <p v-if="speeds">{{speeds.date.slice(4,6)}}월 {{speeds.date.slice(6)}}일 {{speeds.hour}}시 링크 평균<br>본선 {{speed(speeds.main)}} · 우회 {{speed(speeds.detour)}}</p>
+    <p v-if="speeds">{{batchTime(speeds.at)}} 수집 (한국)<br>{{speeds.date.slice(4,6)}}월 {{speeds.date.slice(6)}}일 {{speeds.hour}}시 예측 기록<br>본선 {{speed(speeds.main)}} · 우회 {{speed(speeds.detour)}}</p>
     <p v-if="busy||note" role="status">{{busy?'예측 자료 조회 중…':note}}</p>
     <button v-if="!sections.length&&!busy" @click="catalog">다시 조회</button>
     <button v-if="anchors.length" @click="fit">예측 지점으로 이동</button>
-    <small>다음 정시 기준 · 선택 시 구간 양 끝의 이름을 브이월드로 조회합니다. 지도에는 시작·종료 지점만 표시합니다.</small>
+    <small>최근 수집 때의 예측 기록입니다. 선택 시 구간 양 끝의 이름을 브이월드로 조회합니다. 지도에는 시작·종료 지점만 표시합니다.</small>
   </div>
 </template>

@@ -1,3 +1,4 @@
+import {readSnapshot,type Stamp} from './snapshot'
 export const zones={"seoul":["서울 도심",126.98,37.565],
   "gangnam":["서울 강남",127.03,37.5],
   "yeouido":["서울 여의도",126.925,37.525],
@@ -23,16 +24,13 @@ export const zones={"seoul":["서울 도심",126.98,37.565],
   "jeju":["제주",126.52,33.5],
   "jejuSouth":["서귀포",126.56,33.25]} as const
 export type Zone=keyof typeof zones
-export type Speeds={area:string,count:number,items:{road:string,speed:number,time:string,link:string}[]}
+export type Speeds=Stamp&{area:string,count:number,items:{road:string,speed:number,time:string,link:string}[]}
 export function nearestZone([x,y]:number[]){
   const d=([,a,b]:readonly[string,number,number])=>Math.hypot(.8*(x-a),y-b)
   const zone=(Object.keys(zones) as Zone[]).sort((a,b)=>d(zones[a])-d(zones[b]))[0]
   if(d(zones[zone])>.04)throw Error('이 주변은 교통 조회 범위 밖입니다. 목록에서 가까운 도심을 선택하세요.')
   return zone
 }
-export async function traffic(zone:Zone):Promise<Speeds>{
-  const r=await fetch('/traffic?zone='+zone,{headers:{'X-Map-Client':'geo-workbench'},referrerPolicy:'origin',
-    redirect:'error',credentials:'omit',signal:AbortSignal.timeout(16000)})
-  if(!r.ok||!r.headers.get('content-type')?.includes('json'))throw Error('교통 자료를 받지 못했습니다. 잠시 후 다시 시도하거나 국가교통정보센터를 확인하세요.')
-  return r.json()
+export function traffic(zone:Zone){
+  return readSnapshot<Speeds>('/traffic?zone='+zone)
 }

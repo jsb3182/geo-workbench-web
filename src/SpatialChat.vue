@@ -5,6 +5,7 @@ import type {Feature} from 'geojson'
 import {feature,xy,type XY} from './geo'
 import {circle,straight,surface,understand} from './spatial'
 import {addressLookup,placeLookup} from './vworld'
+import {batchTime} from './snapshot'
 import {nearestZone,traffic,zones,type Zone,type Speeds} from './traffic'
 
 const props=defineProps<{token:string,focus:()=>XY|undefined,features:Feature[]}>()
@@ -62,7 +63,7 @@ async function send(input=question.value,chosen?:Zone){
     }else if(plan.tool==='traffic'){
       const region=chosen??nearestZone((await find(plan.a)).point)
       zone.value=region
-      progress.value='국가교통정보센터 자료를 조회합니다.'
+      progress.value='저장된 교통 자료를 읽습니다.'
       speeds=await traffic(region)
       const label=zones[region][0].replace(/ 도심$/,'')+' 도심'
       text=label+' '+fmt(speeds.count)+'개 링크 중 최근 수집한 '+speeds.items.length+'건입니다. 같은 분에는 저속 구간부터 표시합니다.'
@@ -118,7 +119,7 @@ async function send(input=question.value,chosen?:Zone){
             <b>{{r.road}}</b><b>{{r.speed}} km/h</b>
             <small>{{r.time}} 수집 / 링크 {{r.link}}</small>
           </div>
-          <small>국가교통정보센터 제공. 도심별 고정 범위, 최대 30분 캐시.</small>
+          <small>국가교통정보센터 · {{batchTime(m.speeds.at)}} 수집 (한국 시간) · {{m.speeds.previous?'이전 수집본':'일별 수집본'}}</small>
         </template>
         <button v-if="m.map&&i===messages.length-1" class="reveal" @click="emit('reveal')"><MapPin/>지도 보기</button>
       </article>

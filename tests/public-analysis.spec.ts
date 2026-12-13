@@ -43,7 +43,7 @@ test('공개 챗봇은 로컬 서비스 없이 이전 장소를 이용하고 교
   await page.route('**/traffic?zone=*',async route=>{
     const url=new URL(route.request().url())
     expect([...url.searchParams.keys()]).toEqual(['zone'])
-    await route.fulfill({json:{items:[{road:'가온대로',speed:41,time:'2026-12-01 09:20',link:'42'}],count:1}})
+    await route.fulfill({json:{at:Date.now(),items:[{road:'가온대로',speed:41,time:'2026-12-01 09:20',link:'42'}],count:1}})
   })
   await page.goto('./#chat')
   const q=page.getByLabel('공간분석 질문')
