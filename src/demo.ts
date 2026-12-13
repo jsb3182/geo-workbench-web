@@ -48,28 +48,6 @@ export async function demoApi(path:string,d:any):Promise<any>{
       return {ids:list.map(f=>f.properties.pnu),features:d.search?list:[]}
     case '/dissolve':return union(featureCollection(d.features))?.geometry
     case '/export':return exportData(d.features,d.format,d.epsg)
-    case '/batch/read':{
-      const file=d.get('file') as File
-      if(file.size>20971520)throw Error('20MB 이하 파일을 선택하세요.')
-      if(file.name.toLowerCase().endsWith('.xlsx')){
-        const {readSheet}=await import('read-excel-file/browser')
-        const [head,...items]=await readSheet(file)
-        const keys=head?.map(v=>String(v??'').trim())
-        if(!keys?.length||keys.some(key=>!key)||new Set(keys).size!==keys.length)throw Error('첫 행에 중복되지 않는 열 이름을 입력하세요.')
-        if(!items.length)throw Error('변환할 주소 행이 없습니다.')
-        return items.map(row=>Object.fromEntries(keys.map((key,i)=>[key,row[i]])))
-      }
-      const csv=Papa.parse(await file.text(),{header:true,skipEmptyLines:'greedy'})
-      if(csv.errors.some(e=>e.code!=='UndetectableDelimiter')||csv.meta.fields?.some(key=>!key.trim()))throw Error('주소 파일의 열 이름과 행별 열 개수를 확인하세요.')
-      if(!csv.data.length)throw Error('변환할 주소 행이 없습니다.')
-      return csv.data
-    }
-    case '/batch':return d.rows.map((r:any)=>{
-      try{
-        const loc=locate(String(r[d.column]))
-        return feature({type:'Point',coordinates:[loc.lon,loc.lat]},merge(r,loc))
-      }catch{return {properties:{...r,error:'예제에 없는 주소'}}}
-    })
     case '/brief':return {evidence:d,tool:'브라우저 좌표 계산',text:'선택 지점은 경도 '+d.lon.toFixed(6)+', 위도 '+d.lat.toFixed(6)+'입니다. 공개 예제에는 실제 토지 이용 정보가 없습니다.'}
     case '/reviews':case '/feedback':throw Error('공개 예제에서는 기록을 전송하지 않습니다.')
     default:throw Error('실제 데이터 조회는 국내 API 또는 데스크톱을 이용하세요.')

@@ -42,7 +42,10 @@ const tab=ref(0),sub=ref('단건 조회'),mode=ref(shared?'하이브리드':'예
 const sidebar=ref(window.innerWidth>=720),drawer=ref(false),busy=ref(false),message=ref(''),warning=ref('')
 const features=ref<Feature[]>(shared?[]:sample),location=ref<XY>(),mouse=ref<XY>([200000,600000]),zoom=ref(16.65)
 const input=ref(!shared&&import.meta.env.VITE_DEMO==='true'?'수림동 4-1':''),type=ref('ROAD'),geo=ref<any>(),converted=ref(''),coords=ref('127, 38'),from=ref(4326),to=ref(5186)
-const progress=ref(0),batch=ref<any[]>([]),column=ref(''),failed=ref<any[]>([])
+import BatchPanel from './BatchPanel.vue'
+const inBatch=computed(()=>tab.value===0&&sub.value==='파일 일괄')
+const batchOpened=ref(false)
+watch(inBatch,on=>{if(on)batchOpened.value=true})
 const district=ref(shared?'':'9900010100'),lots=ref(shared?'':'4-1~3'),pnu=ref<string[]>([])
 const areaCode=ref('')
 const fmt=ref('gpkg'),epsg=ref(5186),layer=ref('LP_PA_CBND_BUBUN'),scope=ref('지도 영역'),files=ref<string[]>([]),localFile=ref('')
@@ -57,7 +60,7 @@ function drawAnalysis(rows:Feature[]){
 const brief=ref<any>(),note=ref(''),status=ref('연결 확인 중')
 const offline=import.meta.env.VITE_DEMO==='true'
 const places=ref<Awaited<ReturnType<typeof placeLookup>>>([])
-const picking=ref(false),parcels=ref<Feature[]>(shared?[]:sample),batchResult=ref<Feature[]>([]),layerResult=ref<Feature[]>([])
+const picking=ref(false),parcels=ref<Feature[]>(shared?[]:sample),batchResult=shallowRef<Feature[]>([]),layerResult=ref<Feature[]>([])
 const exportSet=computed(()=>tab.value===1?parcels.value:tab.value===2?layerResult.value:
   tab.value===0&&sub.value==='파일 일괄'?batchResult.value:[])
 const parcelRows=(id:string)=>parcels.value.filter(f=>f.properties?.pnu===id)
@@ -69,11 +72,25 @@ watch(publicQueries,n=>{
 const api=(path:string,body?:unknown)=>request(path,body,key.value===shared?'':key.value)
 let revision=0
 watch([tab,sub,mode,key,district,lots,layer,scope,areaCode],()=>{revision++;message.value=''}, {flush:'sync'})
-function resetBatch(){
-  batchResult.value=[];progress.value=0;failed.value=[]
-  if(tab.value===0&&sub.value==='파일 일괄')features.value=[]
+const batchSources=computed(()=>[
+  {name:real.value?'검색한 필지':'예제 필지',features:parcels.value},
+  ...(snapPanel.value?.joinSources||[]),
+  ...(layerResult.value.length?[{name:'추출한 공간자료',features:layerResult.value}]:[])
+])
+function batchMap(){
+  return batchResult.value.map(f=>feature(f.geometry))
 }
-watch([type,column],resetBatch,{flush:'sync'})
+function drawBatch(rows:Feature[]){
+  batchResult.value=rows
+  if(!inBatch.value)return
+  features.value=batchMap()
+  location.value=undefined
+  if(rows.length)nextTick(()=>view.value?.fit(rows,18))
+}
+function focusBatch(f:Feature){
+  view.value?.fit([f],20)
+  if(innerWidth<720)sidebar.value=false
+}
 watch([district,lots],()=>{
   parcels.value=[];pnu.value=[]
   if(tab.value===1)features.value=[]
@@ -86,7 +103,7 @@ watch([from,to,coords],()=>{converted.value=''})
 function restoreRows(){
   location.value=undefined
   if(tab.value===3){snapPanel.value?.restore();return}
-  features.value=exportSet.value
+  features.value=inBatch.value?batchMap():exportSet.value
   if(tab.value!==0)return
   if(sub.value==='단건 조회'){
     if(geo.value){
@@ -238,31 +255,6 @@ async function convert(){
   const p=xy(points[0],source,4326)
   location.value=p;view.value?.fit([feature({type:'Point',coordinates:p})])
 }
-function upload(e:Event){
-  const file=(e.target as HTMLInputElement).files?.[0];if(!file)return
-  run(async()=>{
-    resetBatch();batch.value=[];column.value=''
-    const data=new FormData();data.append('file',file)
-    batch.value=await api('/batch/read',data);column.value=Object.keys(batch.value[0]||{})[0]||''
-  })
-}
-function runBatch(){
-  if(busy.value)return
-  if(offline&&real.value)startExample()
-  run(geocodeAll)
-}
-async function geocodeAll(){
-  const started=revision,result:Feature[]=[],field=column.value,kind=type.value
-  resetBatch()
-  for(let i=0;i<batch.value.length;i+=100){
-    const set=await api('/batch',{rows:batch.value.slice(i,i+100),column:field,type:kind})
-    if(started!==revision||column.value!==field||kind!==type.value){resetBatch();return}
-    for(const f of set)if(f.geometry)result.push(f);else failed.value.push(f.properties)
-    progress.value+=set.length
-  }
-  batchResult.value=result
-  show(result)
-}
 function openParcel(){
   const id=String(geo.value?.pnu||'')
   if(!/^\d{10}[12]\d{8}$/.test(id))return
@@ -386,6 +378,7 @@ onMounted(async()=>{
   if(window.location.hash==='#chat')panel()
   const requested=['#geocoding','#parcels','#extract','#snap'].indexOf(window.location.hash)
   if(requested>=0)tool(requested)
+  if(window.location.hash==='#batch'){tool(0);sub.value='파일 일괄'}
   if(window.location.hash==='#coordinates'){tool(0);sub.value='좌표 변환'}
   try{
     const health=await api('/health')
@@ -432,7 +425,7 @@ onMounted(async()=>{
     </div>
     <div v-show="!statsMode" class="scroll">
       <p class="demo-note" v-if="tab!==3&&offline&&mode==='예제'">공개 예제는 수림동 4-1부터 4-3까지 지원합니다. <a href="https://github.com/jsb3182/geo-workbench-desktop/releases/latest" target="_blank" rel="noopener">데스크톱 다운로드</a></p>
-      <p class="demo-note" v-else-if="tab!==3&&offline">{{tab===1?'필지 검색은 입력한 지번을 브이월드에서 조회합니다.':tab===2?'조회 범위를 브이월드로 보내 최대 1,000건을 가져옵니다.':sub==='파일 일괄'?'파일은 예제 주소만 이 탭에서 처리합니다.':sub==='좌표 변환'?'입력한 좌표는 브라우저에서 변환합니다.':'검색어와 클릭한 위치는 브이월드로 직접 전송합니다.'}}</p>
+      <p class="demo-note" v-else-if="tab!==3&&offline">{{tab===1?'필지 검색은 입력한 지번을 브이월드에서 조회합니다.':tab===2?'조회 범위를 브이월드로 보내 최대 1,000건을 가져옵니다.':sub==='파일 일괄'?'필지 연결은 브라우저에서 처리합니다. 원본 파일은 전송하지 않습니다.':sub==='좌표 변환'?'입력한 좌표는 브라우저에서 변환합니다.':'검색어와 클릭한 위치는 브이월드로 직접 전송합니다.'}}</p>
       <template v-if="tab===0">
         <h1>주소와 좌표 찾기</h1>
         <div class="segment"><button v-for="s in ['단건 조회','파일 일괄','좌표 변환']" :class="{active:sub===s}" @click="sub=s;if(type==='PLACE')type='ROAD'">{{s}}</button></div>
@@ -467,16 +460,12 @@ onMounted(async()=>{
             <template v-if="files.length"><label>로컬 공간 파일<select v-model="localFile"><option v-for="f in files">{{f}}</option></select></label>
             <button @click="run(async()=>show(await api('/files',{file:localFile})))"><FolderOpen/>불러오기</button></template>
           </template>
-          <template v-else>
-            <label>주소 파일 (.csv 또는 .xlsx)<input type="file" :disabled="busy" accept=".csv,.xlsx" @change="upload($event)"></label>
-            <template v-if="batch.length"><label>주소 열<select v-model="column" :disabled="busy"><option v-for="k in Object.keys(batch[0])">{{k}}</option></select></label>
-              <button class="primary" @click="runBatch">일괄 지오코딩</button>
-              <progress :max="batch.length" :value="progress"/><p>{{progress}} / {{batch.length}}건 처리, 성공 {{progress?Math.round((progress-failed.length)/progress*100):0}}%, 실패 {{failed.length}}건</p>
-              <p v-for="r in failed.slice(0,100)">{{r[column]}} ({{r.error}})</p>
-            </template>
-          </template>
+
         </template>
       </template>
+      <BatchPanel v-if="batchOpened" v-show="inBatch" :active="inBatch&&!statsMode" :real="real" :kind="type" :token="key"
+        :shared="!!shared&&key===shared" :district="district" :sources="batchSources" @draw="drawBatch" @focus="focusBatch"
+        @snap="tool(3)" @parcels="tool(1)"/>
       <template v-if="tab===1">
         <h1>다중 필지 검색</h1>
         <p v-if="real" class="hint">서울시청 예시로 법정동 코드 1114010300, 지번 31을 입력하세요.</p>

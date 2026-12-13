@@ -1,7 +1,7 @@
 import {unzipSync,zipSync} from 'fflate'
 import {readSheet} from 'read-excel-file/universal-single-thread'
 import Papa from 'papaparse'
-import {prepareSheet,properties,sizeError,type Result} from './tableJoin'
+import {prepareSheet,sizeError} from './tableJoin'
 
 export const fileLimit=20*1024*1024
 const tooLarge='파일과 압축 해제 후 용량을 각각 20MB 이내로 줄여 주세요.'
@@ -51,9 +51,8 @@ export async function readTable(name:string,bytes:Uint8Array){
   if(parsed.errors.length)throw Error('CSV 구분자와 따옴표를 확인하세요.')
   return prepareSheet(parsed.data)
 }
-export function reportRows(rows:Result[]){
+export function reportRows(values:Record<string,string|number>[]){
   const keys=['행 번호','처리 상태','검토 사유','연결 방법','조회 값','pnu']
-  const values=rows.map(properties)
   const headers=[...new Set([...keys,...values.flatMap(v=>Object.keys(v))])]
   return [headers,...values.map(v=>headers.map(k=>Object.hasOwn(v,k)?String(v[k]):''))]
 }

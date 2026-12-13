@@ -301,7 +301,19 @@ function inspect(){
   runInspection(example.value?[sample]:layers.value)
 }
 function demo(){example.value=true;inspect()}
-defineExpose({demo,restore,display,pickFace})
+// 면 번호가 있는 원본 행만 지도 좌표와 연결한다. 빈 도형 뒤에서도 속성 행이 밀리지 않는다.
+const joinSources=computed(()=>layers.value.map((l,i)=>{
+  const mapRows=stack.value.find(s=>s.index===i)?.rows
+  const features:Feature[]=[]
+  if(mapRows?.length)for(const row of l.rows||[]){
+    if(row.face===undefined)continue
+    const values={...row.values}
+    if(row.fid!==undefined&&!Object.hasOwn(values,'fid'))values.fid=row.fid
+    features.push(feature(mapRows[row.face].geometry,values))
+  }
+  return {name:l.name,features}
+}))
+defineExpose({demo,restore,display,pickFace,joinSources})
 </script>
 <template>
   <section class="snap" aria-label="국소 스냅 검수">

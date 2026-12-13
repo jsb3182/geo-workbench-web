@@ -2,7 +2,7 @@ import {test,expect} from '@playwright/test'
 import {strToU8,unzipSync,zipSync} from 'fflate'
 import {readTable,reportRows} from '../src/tableIO'
 import {excel,csv} from '../src/tableReport'
-import {joinRow,indexParcels,review} from '../src/tableJoin'
+import {joinRow,indexParcels,review,properties} from '../src/tableJoin'
 import {sample} from '../src/geo'
 
 test('첫 시트의 빈 행·앞자리 0·19자리 문자 PNU와 시도된 수식을 안전하게 왕복한다',async()=>{
@@ -12,7 +12,7 @@ test('첫 시트의 빈 행·앞자리 0·19자리 문자 PNU와 시도된 수�
   const data=await readTable('입력.xlsx',bytes)
   expect(data.rows.map(r=>r.cells)).toEqual(input.slice(1))
   const rows=review(data.rows.map(row=>joinRow(row,row.values.PNU,indexParcels(sample,'name'))))
-  const output=reportRows(rows)
+  const output=reportRows(rows.map(properties))
   expect(output.map(r=>r[0])).toEqual(['행 번호','2','3','4'])
   expect(new TextDecoder().decode(csv(output))).toContain("' =1+1")
   const result=excel(output)
