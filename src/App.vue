@@ -77,6 +77,10 @@ const batchSources=computed(()=>[
   ...(snapPanel.value?.joinSources||[]),
   ...(layerResult.value.length?[{name:'추출한 공간자료',features:layerResult.value}]:[])
 ])
+const analysisSources=computed(()=>[
+  ...(batchResult.value.length?[{name:'엑셀 연결 결과',features:batchResult.value}]:[]),
+  ...batchSources.value
+])
 function batchMap(){
   return batchResult.value.map(f=>feature(f.geometry))
 }
@@ -516,7 +520,7 @@ onMounted(async()=>{
       <button :class="{active:!analysisMode&&!routeMode}" :aria-pressed="!analysisMode&&!routeMode" @click="analysisMode=false;routeMode=false">위치 브리핑</button>
       <button :class="{active:routeMode}" :aria-pressed="routeMode" @click="analysisMode=false;routeMode=true;routeOpened=true;picking=false">최단거리 챗봇</button>
     </div>
-    <SpatialChat v-show="analysisMode" :focus="()=>view?.focus()" :features="features" :token="key" @draw="drawAnalysis" @reveal="drawer=false"/>
+    <SpatialChat v-show="analysisMode" :active="drawer&&analysisMode" :box="three?[]:bounds" :sources="analysisSources" :focus="()=>view?.focus()" :features="features" :token="key" @draw="drawAnalysis" @reveal="drawer=false"/>
     <p v-if="routeMode" class="hint">파일과 로컬 모델용입니다. 설치 없이 장소로 경로를 찾으려면 <button @click="analysisMode=true;routeMode=false">공간분석 열기</button></p>
     <RoadContext v-if="routeOpened" v-show="routeMode" :focus="()=>view?.focus()" @locate="locateRoad"/>
     <RouteChat v-if="routeOpened" v-show="routeMode"/>

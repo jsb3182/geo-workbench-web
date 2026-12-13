@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import {nextTick,onBeforeUnmount,ref} from 'vue'
+import {nextTick,onBeforeUnmount,ref,watch} from 'vue'
+import ParcelReview from './ParcelReview.vue'
+import {parseParcelsQuestion,type Intent} from './parcelAnalysis'
 import {ArrowUp,MapPin} from 'lucide-vue-next'
 import type {Feature} from 'geojson'
 import {feature,xy,type XY} from './geo'
@@ -8,7 +10,7 @@ import {addressLookup,placeLookup} from './vworld'
 import {batchTime} from './snapshot'
 import {nearestZone,traffic,zones,type Zone,type Speeds} from './traffic'
 
-const props=defineProps<{token:string,focus:()=>XY|undefined,features:Feature[]}>()
+const props=defineProps<{token:string,focus:()=>XY|undefined,features:Feature[],box:number[],active:boolean,sources:{name:string,features:Feature[]}[]}>()
 const emit=defineEmits<{draw:[data:Feature[]],reveal:[]}>()
 const landmarks:Record<string,XY>={'서울역':[126.9707,37.5547],'용산역':[126.9648,37.5298],'서울시청':[126.9784,37.5664],'강남역':[127.0276,37.4981],'부산역':[129.0414,35.115]}
 const question=ref(''),progress=ref(''),zone=ref<Zone>('seoul')
@@ -16,6 +18,15 @@ const messages=ref<{query:string,text:string,speeds?:Speeds,route?:boolean,map?:
 const latest=ref<HTMLElement>()
 const fmt=(n:number)=>n.toLocaleString('ko-KR',{maximumFractionDigits:2})
 const distance=(m:number)=>m>=1000?fmt(m/1000)+' km':fmt(m)+' m'
+const pending=ref<{query:string,plan:Intent}>()
+watch(()=>props.active,on=>{if(!on)pending.value=undefined})
+function finish(text:string,point?:XY){
+  if(!pending.value)return
+  if(point)previous=point
+  messages.value=[...messages.value.slice(-5),{query:pending.value.query,text}]
+  pending.value=undefined
+  nextTick(()=>latest.value?.scrollIntoView({block:'nearest'}))
+}
 let previous:XY|undefined
 let worker:Worker|undefined
 onBeforeUnmount(()=>worker?.terminate())
@@ -51,11 +62,18 @@ async function find(name=''):Promise<{point:XY,title:string}>{
 }
 async function send(input=question.value,chosen?:Zone){
   const query=input.trim()
-  if(!query||progress.value)return
+  if(!query||progress.value||pending.value)return
   progress.value='질문을 분석하고 있습니다.'
   question.value=''
   let text='',speeds:Speeds|undefined,isRoute=false,rows:Feature[]|undefined
   try{
+    const parcel=chosen?undefined:parseParcelsQuestion(query)
+    if(parcel){
+      pending.value={query,plan:parcel}
+      await nextTick()
+      latest.value?.scrollIntoView({block:'nearest'})
+      return
+    }
     const plan=chosen?{tool:'traffic' as const,a:undefined,b:undefined,radius:undefined}:understand(query)
     if(plan.tool==='area'){
       const {count,total}=surface(props.features)
@@ -107,8 +125,8 @@ async function send(input=question.value,chosen?:Zone){
 <template>
   <section class="analyst" aria-label="공간분석 챗봇">
     <p>장소와 원하는 분석을 한 문장으로 입력하세요. <a href="./guides/chat/" target="_blank" rel="noopener">질문 예시</a></p>
-    <div v-if="!messages.length" class="examples">
-      <button v-for="s in ['서울역에서 용산역까지 최단거리','여기 반경 500m','지도 중심 좌표','주변 교통상황']" :key="s" :disabled="!!progress" @click="send(s)">{{s}}</button>
+    <div v-if="!messages.length&&!pending" class="examples">
+      <button v-for="s in ['서울역에서 용산역까지 최단거리','여기 반경 500m','지도 중심 좌표','주변 교통상황','전체 1,000㎡ 이상 필지 수']" :key="s" :disabled="!!progress" @click="send(s)">{{s}}</button>
     </div>
     <div class="conversation" aria-live="polite">
       <article v-for="(m,i) in messages" :key="i">
@@ -125,7 +143,9 @@ async function send(input=question.value,chosen?:Zone){
       </article>
       <p v-if="progress">{{progress}}</p>
     </div>
-    <form ref="latest" @submit.prevent="send()">
+    <ParcelReview v-if="pending" v-bind="pending" :box="box" :find="find" :sources="sources"
+      @cancel="pending=undefined" @done="finish"/>
+    <form ref="latest" v-show="!pending" @submit.prevent="send()">
       <label for="analysis-query">공간분석 질문</label>
       <div class="compose">
         <textarea id="analysis-query" v-model="question" :disabled="!!progress" maxlength="160" placeholder="서울시청에서 강남역까지 최단거리" rows="2" @keydown.enter.exact="e=>{if(!e.isComposing){e.preventDefault();send()}}"/>
@@ -133,12 +153,14 @@ async function send(input=question.value,chosen?:Zone){
       </div>
     </form>
     <small>질문은 이 탭에서 해석합니다. 장소 검색은 브이월드, 교통은 지역 코드만 사용합니다. 첫 도로 분석 때 한국 도로망을 받습니다.</small>
+    <template v-if="!pending">
     <label class="select" for="traffic-zone">도심 교통소통</label>
     <div class="picker">
       <select id="traffic-zone" v-model="zone" aria-label="교통 조회 지역"><option v-for="(v,k) in zones" :key="k" :value="k">{{v[0]}}</option></select>
       <button :disabled="!!progress" @click="send(zones[zone][0]+' 교통소통',zone)">교통 조회</button>
     </div>
     <small><a href="https://www.its.go.kr/" target="_blank" rel="noopener">국가교통정보센터</a> / <a href="./guides/about/" target="_blank" rel="noopener">제작자와 출처</a></small>
+    </template>
   </section>
 </template>
 <style scoped>
