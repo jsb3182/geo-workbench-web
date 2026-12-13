@@ -38,7 +38,9 @@ function district(){
     for(let a=0;a<4;a++)for(let b=0;b<3;b++){
       const seed=Math.abs(i*43+j*17+a*7+b*11)
       f.push(box(x+a*33,y+b*28,33,28,'plot'))
-      if(seed%11){
+      // 예제 하천과 제방 위에는 건물을 배치하지 않는다.
+      const shore=Math.abs(y+b*28+14-riverY(x+a*33+16))
+      if(seed%11&&shore>70){
         const house=box(x+4+a*33,y+4+b*28,16+seed%10,11+seed%10,'building')
         house.properties!.height=6+(seed%8)*3+(seed%17===0?24:0)
         f.push(house)

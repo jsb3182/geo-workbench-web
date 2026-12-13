@@ -1,0 +1,57 @@
+import {expect,test} from '@playwright/test'
+
+test('3D 시간대를 재생·정지하고 합성 침수의 상승과 하강을 제어한다',async({page})=>{
+  const errors:string[]=[]
+  page.on('pageerror',e=>errors.push(e.name))
+  await page.goto('./#3d')
+  const button=(name:string)=>page.getByRole('button',{name,exact:true})
+  const panel=page.getByRole('region',{name:'3D 시간 제어'})
+  const bar=page.getByLabel('재생 시점')
+  await expect(panel).toBeVisible()
+  await expect(page.locator('.map')).toHaveAttribute('data-ready','true')
+  await expect(page.locator('.map')).toHaveAttribute('data-view','입체 예제')
+  await bar.fill('0')
+  await expect(panel).toContainText('00:00')
+  await button('타임랩스 재생').click()
+  await expect.poll(async()=>Number(await bar.inputValue())).toBeGreaterThan(0)
+  await button('일시정지').click()
+  await button('침수').click()
+  await expect(panel).toContainText('가상')
+  await bar.fill('0')
+  await expect(panel).toContainText('0.00 m')
+  await bar.fill('12')
+  await expect(panel).toContainText('+02:00')
+  await expect(panel).not.toContainText('0.00 m')
+  await bar.fill('24')
+  await expect(panel).toContainText('0.00 m')
+  await button('타임랩스 재생').click()
+  await button('2D').click()
+  await expect(panel).toHaveCount(0)
+  await button('3D').click()
+  await expect(button('타임랩스 재생')).toBeVisible()
+  await expect(panel).toContainText('KST')
+  expect(errors).toEqual([])
+})
+
+test('시간별 침수심 파일은 현재 탭에서만 읽고 오류가 나면 이전 결과를 비운다',async({page})=>{
+  await page.goto('./#3d')
+  const sent:string[]=[]
+  page.on('request',r=>{if(r.method()!=='GET'||r.url().includes('private-marker'))sent.push(r.method())})
+  await page.getByRole('button',{name:'침수',exact:true}).click()
+  const files=page.getByLabel('침수심 GeoJSON')
+  const panel=page.getByRole('region',{name:'3D 시간 제어'})
+  const data={type:'FeatureCollection',start:'2026-08-03T13:40+09:00',stepMinutes:15,features:[
+    {type:'Feature',properties:{memo:'private-marker',depthsM:[0,.38,2.1]},
+      geometry:{type:'Polygon',coordinates:[[[127,38],[127.002,38],[127.002,38.002],[127,38]]]}}]}
+  const input=(buffer:Buffer)=>files.setInputFiles({name:'도심.geojson',mimeType:'application/json',buffer})
+  await input(Buffer.from(JSON.stringify(data)))
+  await expect(panel).toContainText('08-03 13:40')
+  await page.getByLabel('재생 시점').fill('2')
+  await expect(panel).toContainText('2.10 m')
+  await expect(panel).not.toContainText('private-marker')
+  await input(Buffer.from('{}'))
+  await expect(panel.getByRole('alert')).toBeVisible()
+  await expect(panel).not.toContainText('2.10 m')
+  await expect(page.getByRole('button',{name:'타임랩스 재생'})).toBeDisabled()
+  expect(sent).toEqual([])
+})
