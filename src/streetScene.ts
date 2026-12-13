@@ -1,0 +1,144 @@
+import * as T from 'three'
+import {OrbitControls} from 'three/examples/jsm/controls/OrbitControls.js'
+import {town} from './town'
+import {walkers} from './walkers'
+import {poseAt,type Building} from './streetData'
+
+export type View='거리 상세'|'도시 전경'|'보행 시점'
+export function streetScene(host:HTMLElement,buildings:Building[]|null,select:(b?:Building)=>void){
+  const renderer=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance'})
+  const canvas=renderer.domElement
+  renderer.setPixelRatio(Math.min(1.5,window.devicePixelRatio))
+  renderer.shadowMap.enabled=true
+  renderer.shadowMap.type=T.PCFShadowMap
+  const scene=new T.Scene()
+  const camera=new T.PerspectiveCamera(52,1,.14,1600)
+  const controls=new OrbitControls(camera,canvas)
+  controls.minDistance=2;controls.maxDistance=610;controls.maxPolarAngle=Math.PI*.493
+  const sun=new T.DirectionalLight('#ffedd3',2.4)
+  sun.position.set(50,82,30)
+  sun.castShadow=true
+  sun.shadow.mapSize.set(2048,2048)
+  sun.shadow.bias=-.00015;sun.shadow.normalBias=.035
+  const hemi=new T.HemisphereLight('#e2efff','#ffe1d0',1.82)
+  const fog=scene.fog=new T.Fog('#e5eff5',70,375)
+  scene.add(sun,sun.target,hemi)
+  const sky=new T.Mesh(new T.SphereGeometry(1100,32,20),new T.ShaderMaterial({
+    side:T.BackSide,depthWrite:false,
+    uniforms:{sky:{value:new T.Color()},horizon:{value:fog.color}},
+    vertexShader:'varying float altitude;void main(){altitude=position.y/1100.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+    fragmentShader:`varying float altitude;uniform vec3 sky;uniform vec3 horizon;
+    void main(){gl_FragColor=vec4(mix(horizon,sky,smoothstep(-.08,.7,altitude)),1.);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+    }`
+  }))
+  scene.add(sky)
+  let dirty=true,playing=false,seconds=0,last=0,raf=0
+  let view:View='거리 상세'
+  const invalidate=()=>{dirty=true}
+  const city=town(scene,buildings)
+  const step=walkers(scene,city.paths,!buildings)
+  const trail=buildings?city.paths[0]:{x:8.52,z:31,dx:0,dz:-75}
+  const ray=new T.Raycaster(),down=new T.Vector2()
+  function start(e:PointerEvent){down.set(e.clientX,e.clientY)}
+  function end(e:PointerEvent){
+    if(Math.hypot(e.clientX-down.x,e.clientY-down.y)>4)return
+    const r=canvas.getBoundingClientRect()
+    ray.setFromCamera(new T.Vector2((e.clientX-r.left)/r.width*2-1,1-(e.clientY-r.top)/r.height*2),camera)
+    const hit=ray.intersectObjects(city.footprints.map(f=>f.mesh),false)[0]
+    select(city.footprints.find(f=>f.mesh===hit?.object)?.data)
+  }
+  let distance=0
+  function walk(){
+    const {x,z,angle}=poseAt(trail,distance)
+    const curb=!buildings&&Math.abs(z)>5.5?.13:0
+    camera.position.set(x,1.65+curb+.023*Math.sin(distance*9),z)
+    camera.lookAt(x+Math.sin(angle)*16-(buildings?0:2),3.58,z+Math.cos(angle)*16)
+  }
+  function preset(next:View){
+    if(next==='보행 시점'&&!trail)return
+    view=next
+    const far=next==='도시 전경'
+    controls.enabled=next!=='보행 시점'
+    const radius=far?185:buildings?100:52
+    Object.assign(sun.shadow.camera,{left:-radius,right:radius,top:radius,bottom:-radius,near:.1,far:600})
+    sun.shadow.camera.updateProjectionMatrix()
+    sun.position.set(75,123,45).multiplyScalar(far||buildings?2:1)
+    fog.near=far?410:buildings?160:65;fog.far=far?730:buildings?520:290
+    if(!controls.enabled){distance=buildings?0:18;walk()}
+    else{
+      if(far){
+        camera.position.set(193,182,240)
+        controls.target.set(0,buildings?8:-23,buildings?0:-21)
+      }else if(buildings){
+        camera.position.set(54,66,73);controls.target.set(0,4,0)
+      }else{
+        camera.position.set(1.5,5.2,14.8);controls.target.set(-3.6,2.65,-7.7)
+      }
+      controls.update()
+    }
+    invalidate()
+  }
+  function night(on:boolean){
+    sky.material.uniforms.sky.value.set(on?'#233769':'#70b9ec')
+    fog.color.set(on?'#efab95':'#edf3fa')
+    hemi.color.set(on?'#acbaff':'#e2efff');hemi.intensity=on?.79:1.72
+    sun.color.set(on?'#ffa865':'#ffeed9');sun.intensity=on?.82:2.3
+    city.night(on);invalidate()
+  }
+  function resize(){
+    const w=Math.max(1,host.clientWidth),h=Math.max(1,host.clientHeight)
+    renderer.setSize(w,h)
+    camera.aspect=w/h
+    camera.fov=view==='도시 전경'?Math.min(100,52/Math.min(1,camera.aspect)):52
+    camera.updateProjectionMatrix();invalidate()
+  }
+  function draw(now:number){
+    raf=requestAnimationFrame(draw)
+    if(!playing&&!dirty)return
+    if(playing){
+      const elapsed=last?Math.min(.1,(now-last)/1000):0
+      seconds+=elapsed
+      if(view==='보행 시점'){distance+=elapsed*1.32;walk()}
+    }
+    last=now
+    step(seconds)
+    sky.position.copy(camera.position)
+    renderer.render(scene,camera)
+    dirty=false
+  }
+  function visibility(){
+    if(document.hidden){cancelAnimationFrame(raf);raf=0;last=0}
+    else if(!raf)raf=requestAnimationFrame(draw)
+  }
+  canvas.addEventListener('pointerdown',start)
+  canvas.addEventListener('pointerup',end)
+  controls.addEventListener('change',invalidate)
+  document.addEventListener('visibilitychange',visibility)
+  host.appendChild(canvas)
+  const observer=new ResizeObserver(resize)
+  observer.observe(host)
+  night(false);preset('거리 상세');resize();visibility()
+  return {
+    canWalk:!!trail,night,
+    view(next:View){preset(next);resize()},
+    play(on:boolean){playing=on;last=0;invalidate()},
+    dispose(){
+      cancelAnimationFrame(raf)
+      observer.disconnect();controls.dispose()
+      document.removeEventListener('visibilitychange',visibility)
+      canvas.removeEventListener('pointerdown',start)
+      canvas.removeEventListener('pointerup',end)
+      city.dispose()
+      scene.traverse(item=>{
+        if(item instanceof T.Mesh){
+          item.geometry.dispose();item.material.dispose()
+          if(item instanceof T.InstancedMesh)item.dispose()
+        }
+      })
+      sun.shadow.dispose()
+      renderer.dispose();renderer.forceContextLoss();canvas.remove()
+    }
+  }
+}
