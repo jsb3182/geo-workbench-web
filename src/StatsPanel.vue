@@ -126,7 +126,7 @@ watch(()=>on.result&&mode.value==='all',visible=>emit('results',visible),{immedi
           <template v-else>
             <p v-if="wide">주의운전과 CCTV는 4개 권역까지 조회합니다. 더 확대하세요.</p>
             <p v-if="errors.length" role="alert">{{errors.join(', ')}} 조회 실패{{previous?' · 이전 자료 유지':''}} <button @click="retry++">다시 조회</button></p>
-            <small v-if="time">ITS 정기 수집 · 가장 이른 시각 (한국)<br>{{batchTime(time)}} {{previous?'· 이전 자료 포함':''}} <button class="renew" @click="retry++">수집본 다시 읽기</button></small>
+            <small v-if="time">ITS 수집본 · 가장 이른 시각 (한국)<br>{{batchTime(time)}} {{previous?'· 이전 자료 포함':''}} <button class="renew" @click="retry++">수집본 다시 읽기</button></small>
             <small v-if="on.block">통제 문구가 있는 항목은 전체에서 한 번만 셉니다.</small>
             <ForecastLayer v-if="on.forecast" :token="token" @anchors="v=>forecasts=v" @fit="v=>emit('fit',v)"/>
           </template>
