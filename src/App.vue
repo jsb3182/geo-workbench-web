@@ -340,6 +340,11 @@ function snapDemo(){
   startExample();tool(3);snapPanel.value?.demo()
 }
 function updateStatus(p:XY,z:number){mouse.value=p;zoom.value=z}
+function openTable(){
+  three.value=false
+  drawer.value=false
+  if(innerWidth<720)sidebar.value=false
+}
 function fitSheet(rows:Feature[],reveal=false){
   if(tab.value!==3||statsMode.value||!rows.length)return
   three.value=false
@@ -489,7 +494,7 @@ onMounted(async()=>{
         <button class="primary" @click="run(fetchLayer)">레이어 조회</button>
         <p>조회 결과 {{layerResult.length}}건</p>
       </template>
-      <SnapPanel ref="snapPanel" v-show="tab===3" :local="status==='로컬'" :offline="offline" @draw="drawSnap" @fit="fitSheet" @save="record=>run(()=>save('reviews',record))"/>
+      <SnapPanel ref="snapPanel" :active="tab===3&&!three&&!statsMode" @open-table="openTable" v-show="tab===3" :local="status==='로컬'" :offline="offline" @draw="drawSnap" @fit="fitSheet" @save="record=>run(()=>save('reviews',record))"/>
       <div class="export" v-if="exportSet.length">
         <h2>파일 내보내기</h2>
         <div class="row"><select v-model="fmt" aria-label="파일 형식"><option value="gpkg">GeoPackage</option><option v-if="!offline" value="shp">SHP.zip</option><option value="csv">CSV</option></select>
@@ -497,10 +502,10 @@ onMounted(async()=>{
         <button class="primary" @click="run(download)"><Download/>다운로드</button>
       </div>
     </div>
-    <div v-show="!statsMode" class="connection"><Layers3/>{{offline&&mode!=='예제'?'브이월드 · '+(three?'3D':'2D'):status}}<span>{{features.length}}개 객체</span></div>
+    <div v-show="!statsMode" class="connection"><Layers3/>{{offline&&mode!=='예제'?'브이월드 · '+(three?'3D':'2D'):status}}<span>{{tab===3&&!three&&snapPanel?.display.length?snapPanel.display.reduce((n,s)=>n+(s.shown&&s.transparency<100?s.rows.length:0),0):features.length}}개 객체</span></div>
   </section>
   <article>
-    <MapView ref="view" :features="showResults||three?features:emptyRows" :sheets="tab===3&&!three&&!statsMode?snapPanel?.display:undefined" :statistics="overlays" @extent="receiveBounds" @identify="showStats" :mode="mode" :three="three" @flat="three=false" :token="key" :location="location" @click="p=>run(()=>clicked(p))" @status="updateStatus" @error="s=>mapWarning=s"/>
+    <MapView ref="view" @pick-face="id=>snapPanel?.pickFace(id)" :features="showResults||three?features:emptyRows" :sheets="tab===3&&!three&&!statsMode?snapPanel?.display:undefined" :statistics="overlays" @extent="receiveBounds" @identify="showStats" :mode="mode" :three="three" @flat="three=false" :token="key" :location="location" @click="p=>run(()=>clicked(p))" @status="updateStatus" @error="s=>mapWarning=s"/>
     <button class="toggle" aria-label="작업 패널 열기 또는 닫기" @click="sidebar=!sidebar"><PanelLeft/></button>
     <button class="stats-toggle" :aria-pressed="statsMode&&sidebar" aria-label="통계지도" title="통계지도와 레이어" @click="statsMode&&sidebar?statsMode=false:showStats()"><Layers3/><span>통계지도</span></button>
     <div class="map-toolbar">

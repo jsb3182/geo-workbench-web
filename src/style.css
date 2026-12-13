@@ -56,6 +56,10 @@ label{display:block;font-weight:550}
 .connection span,.issue svg:last-child{margin-left:auto}
 article{min-width:0;position:relative;flex:1}
 .map{position:absolute;inset:0;background:var(--surface)}
+article:has(.attributes){--dock:min(46%,365px)}
+article:has(.attributes) .map{bottom:var(--dock)}
+article:has(.attributes) .legend{display:none}
+@media(max-width:900px){article:has(.attributes){--dock:min(54%,395px)}}
 .controls,.toggle,.map-toolbar,.legend,.settings,.notice{position:absolute}
 .controls{display:grid;gap:4px;right:16px;top:74px}
 .controls button,.toggle,.key{width:38px;height:38px}

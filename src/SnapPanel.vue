@@ -1,17 +1,49 @@
 <script setup lang="ts">
 import {computed,ref,shallowRef,onBeforeUnmount,nextTick,markRaw} from 'vue'
-import {FileUp,X,ScanLine,TriangleAlert,ChevronRight,Check,LocateFixed,Eye,EyeOff,ArrowUp,ArrowDown,GripVertical,ScanSearch} from 'lucide-vue-next'
+import {FileUp,X,ScanLine,TriangleAlert,ChevronRight,Check,LocateFixed,Eye,EyeOff,ArrowUp,ArrowDown,GripVertical,ScanSearch,Table2} from 'lucide-vue-next'
+import SnapTable from './SnapTable.vue'
 import {makeSheet,type Sheet} from './snapLayers'
 import {feature,shape} from './geo'
 import type {Feature} from 'geojson'
 import {codes,maxLayers,webLimit,webBudget,type Layer,type Preview,type Review,type Scope,type Task,type Index,type Edit,type Format} from './snap'
 
-const props=defineProps<{local:boolean,offline:boolean}>()
-const emit=defineEmits<{fit:[rows:Feature[],reveal?:boolean],draw:[rows:Feature[],zoom?:Feature],save:[record:{issues:number,sync:boolean,afterArea:number}]}>()
+const props=defineProps<{local:boolean,offline:boolean,active:boolean}>()
+const emit=defineEmits<{openTable:[],fit:[rows:Feature[],reveal?:boolean],draw:[rows:Feature[],zoom?:Feature],save:[record:{issues:number,sync:boolean,afterArea:number}]}>()
 const layers=shallowRef<Layer[]>([])
 const stack=ref<Sheet[]>([])
 const moving=ref(-1)
-const display=computed(()=>example.value?[]:stack.value.map(v=>({...v})))
+const table=ref(-1),chosen=shallowRef<number[]>([])
+const sheet=computed(()=>stack.value.find(v=>v.index===table.value))
+const display=computed(()=>example.value?[]:stack.value.map(v=>({...v,selected:table.value===v.index?chosen.value:undefined})))
+function closeTable(){table.value=-1;chosen.value=[]}
+function openTable(s:Sheet){
+  if(table.value!==s.index)chosen.value=[]
+  table.value=s.index
+  emit('openTable')
+  locate(s)
+}
+function pickFace(id:number){
+  if(!sheet.value?.rows[id])return
+  chosen.value=chosen.value.includes(id)?chosen.value.filter(n=>n!==id):[...chosen.value,id]
+}
+function zoomChosen(){
+  if(!sheet.value)return
+  sheet.value.shown=true
+  if(sheet.value.transparency===100)sheet.value.transparency=20
+  emit('fit',chosen.value.map(id=>sheet.value!.rows[id]).filter(Boolean),true)
+}
+function saveChosen(format:'gpkg'|'shp'){
+  const l=layers.value[table.value],ids=new Set(chosen.value)
+  if(!l?.xyOnly||!l.rows||!ids.size)return
+  const faces:Layer['faces']=[]
+  const rows=l.rows.flatMap((row,i)=>{
+    if(row.face===undefined||!ids.has(row.face))return []
+    const face=faces.push(l.faces[row.face])-1
+    return [{...row,face,fid:row.fid??String(i+1)}]
+  })
+  if(!rows.length)return
+  send({action:'export',format,layers:[{...l,rows,faces,records:undefined}],log:[],selection:true})
+}
 function move(from:number,to:number){
   if(from<0||from===to||from>=stack.value.length)return
   stack.value.splice(to,0,...stack.value.splice(from,1))
@@ -36,6 +68,7 @@ const canApply=computed(()=>!busy.value&&preview.value?.changed&&!example.value&
 type Pending={layers:Layer[],undo:boolean,restore:Edit[],entry:string[]}
 let pending:Pending|undefined
 function resetSession(){
+  closeTable()
   pending=undefined
   initial.value=undefined
   actions.value=[]
@@ -103,10 +136,10 @@ function download(format:Format){
   }
   send({action:'export',format,layers:format==='csv'||format==='xlsx'?[]:layers.value,log})
 }
-function saveFile(bytes:Uint8Array,format:Format){
+function saveFile(bytes:Uint8Array,format:Format,selection=false){
   const link=document.createElement('a')
   link.href=URL.createObjectURL(new Blob([new Uint8Array(bytes)]))
-  link.download='경계검수-'+(history.value.length?'보정본':'검토본')+'.'+(format==='shp'?'zip':format)
+  link.download='경계검수-'+(selection?'선택객체':history.value.length?'보정본':'검토본')+'.'+(format==='shp'?'zip':format)
   link.click()
   window.setTimeout(()=>URL.revokeObjectURL(link.href),30000)
 }
@@ -161,11 +194,11 @@ function changeFilter(){
   if(visible.value.length)focusIssue(visible.value[0].i)
   else overview()
 }
-function receive({data}:MessageEvent<{maps?:Feature[][],slot?:number,bytes?:Uint8Array,format?:Format,edits?:Edit[],layers?:Layer[],report?:Review,preview?:Preview,index?:number,error?:string,done?:number,total?:number}>){
+function receive({data}:MessageEvent<{maps?:Feature[][],slot?:number,selection?:boolean,bytes?:Uint8Array,format?:Format,edits?:Edit[],layers?:Layer[],report?:Review,preview?:Preview,index?:number,error?:string,done?:number,total?:number}>){
   if(data.done!==undefined){busy.value=data.done+' / '+data.total+'개 면 검사 중';return}
   window.clearTimeout(deadline)
   busy.value=''
-  if(data.bytes&&data.format){saveFile(data.bytes,data.format);return}
+  if(data.bytes&&data.format){saveFile(data.bytes,data.format,data.selection);return}
   if(data.edits){apply(data.edits);return}
   if(data.error){pending=undefined;error.value=data.error;nextTick(()=>alert.value?.scrollIntoView({block:'nearest'}));return}
   if(data.slot!==undefined&&data.maps){
@@ -254,6 +287,7 @@ function runInspection(input:Layer[]){
     tolerance:example.value?0.05:cm.value/100,anchor:example.value?-1:anchor.value})
 }
 function inspect(){
+  closeTable()
   const first=initial.value
   clearResult()
   if(history.value.length&&!example.value)initial.value=first
@@ -262,7 +296,7 @@ function inspect(){
   runInspection(example.value?[sample]:layers.value)
 }
 function demo(){example.value=true;inspect()}
-defineExpose({demo,restore,display})
+defineExpose({demo,restore,display,pickFace})
 </script>
 <template>
   <section class="snap" aria-label="국소 스냅 검수">
@@ -283,6 +317,10 @@ defineExpose({demo,restore,display})
         <h2>검사 레이어</h2>
         <button class="link" :disabled="!!busy" @click="remove()">전체 삭제</button>
       </div>
+      <Teleport defer to="article">
+        <SnapTable v-if="active&&sheet" :key="table" :layer="layers[table]" :selected="chosen" :busy="busy" :error="error"
+          :available="sheet.shown&&sheet.transparency<100&&!!sheet.rows.length" @close="closeTable" @select="ids=>chosen=ids" @zoom="zoomChosen" @save="saveChosen"/>
+      </Teleport>
       <div class="layer-list">
         <div class="layer" v-for="(s,pos) in stack" :key="layers[s.index].name"
           @dragover.prevent @drop.prevent="move(moving,pos)" :class="{moving:moving===pos}">
@@ -298,6 +336,7 @@ defineExpose({demo,restore,display})
             <button :aria-label="layers[s.index].name+' 위로'" title="위로" :disabled="!pos" @click="move(pos,pos-1)"><ArrowUp/></button>
             <button :aria-label="layers[s.index].name+' 아래로'" title="아래로" :disabled="pos===stack.length-1" @click="move(pos,pos+1)"><ArrowDown/></button>
             <button :aria-label="layers[s.index].name+' 범위로 확대'" title="레이어 범위로 확대" :disabled="!s.rows.length" @click="locate(s)"><ScanSearch/></button>
+            <button :aria-label="layers[s.index].name+' 속성표'" :aria-pressed="table===s.index" title="속성표 열기" @click="openTable(s)"><Table2/></button>
             <select :aria-label="layers[s.index].name+' 좌표계'" :value="layers[s.index].crs" @change="changeCrs(s.index,$event)" :disabled="!!busy">
               <option value="" disabled>좌표계 선택</option>
               <option v-if="layers[s.index].wkt" value="wkt">파일 좌표계</option>

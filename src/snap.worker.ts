@@ -36,7 +36,7 @@ self.onmessage=async({data:t}:MessageEvent<Task>)=>{
     }else if(t.action==='export'){
       const bytes=t.format==='gpkg'?await reviewPackage(t.layers):
         exportFile(t.format,t.layers,t.log)
-      self.postMessage({bytes,format:t.format})
+      self.postMessage({bytes,format:t.format,selection:t.selection})
     }else if(t.action==='inspect'){
       result=inspect(t.layers,t.scope,t.sync,(done,total)=>self.postMessage({done,total}),t.local?Infinity:webBudget.pairs,t.tolerance,t.anchor)
       self.postMessage({report:result.report})

@@ -9,7 +9,7 @@ import {openGlobe,type Camera} from './globe'
 import {seoul,center,style,collection,labels,xy,type XY} from './geo'
 
 const props=defineProps<{features:Feature[],sheets?:Sheet[],statistics?:Feature[],mode:string,token:string,location?:XY,three:boolean}>()
-const emit=defineEmits<{click:[p:XY],status:[p:XY,z:number],error:[text:string],flat:[],extent:[box:number[]],identify:[id:string]}>()
+const emit=defineEmits<{click:[p:XY],status:[p:XY,z:number],error:[text:string],flat:[],extent:[box:number[]],identify:[id:string],pickFace:[id:number]}>()
 const root=ref<HTMLElement>()
 const ready=ref(false)
 const host=ref<HTMLElement>()
@@ -158,6 +158,11 @@ onMounted(()=>{
   watch(()=>props.three,v=>{if(!v)publish()})
   map.on('error',()=>{if(props.mode!=='예제')emit('error','지도 타일을 읽지 못했습니다. 브이월드 인증키와 허용 도메인을 확인하세요.')})
   map.on('click',e=>{
+    const target=props.sheets?.find(s=>s.selected&&s.shown&&s.transparency<100)
+    if(target&&map.getLayer('sheet-'+target.index)){
+      const hit=map.queryRenderedFeatures(e.point,{layers:['sheet-'+target.index]})[0]
+      if(typeof hit?.id==='number'){emit('pickFace',hit.id);return}
+    }
     if(!props.three&&map.getLayer('stat-points')){
       const hit=map.queryRenderedFeatures(e.point,{layers:['stat-points','stat-polygon','stat-edge']})[0]
       if(hit?.properties?.id){emit('identify',hit.properties.id);return}
@@ -196,7 +201,7 @@ watch(()=>props.location,p=>{
 onBeforeUnmount(()=>{observer.disconnect();stopGlobe();map.remove()})
 </script>
 <template>
-  <div class="map" ref="root" :data-ready="ready&&!loading" :data-view="label" aria-label="공간정보 지도" :aria-hidden="active" :inert="active"></div>
+  <div class="map" ref="root" :data-ready="ready&&!loading" :data-selection="sheets?.find(s=>s.shown&&s.transparency<100&&s.selected)?.selected?.length||0" :data-view="label" aria-label="공간정보 지도" :aria-hidden="active" :inert="active"></div>
   <div ref="host" v-show="active" class="globe-host"></div>
   <div v-if="loading" class="map-loading" role="status">브이월드 3D 지형 로딩 중…</div>
   <div class="controls">

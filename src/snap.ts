@@ -41,4 +41,4 @@ export type Task=
   |{action:'inspect',layers:Layer[],scope:Scope,sync:boolean,local:boolean,tolerance:number,anchor:number}
   |{action:'preview',index:number}
   |{action:'apply',index:number}
-  |{action:'export',format:Format,layers:Layer[],log:string[][]}
+  |{action:'export',selection?:boolean,format:Format,layers:Layer[],log:string[][]}

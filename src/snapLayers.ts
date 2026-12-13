@@ -3,7 +3,7 @@ import type {Map as GLMap,GeoJSONSource} from 'maplibre-gl'
 import {collection} from './geo'
 import {maxLayers} from './snap'
 
-export type Sheet={index:number,color:string,shown:boolean,transparency:number,rows:Feature[]}
+export type Sheet={index:number,color:string,shown:boolean,transparency:number,rows:Feature[],selected?:number[]}
 const palette=['#145bcc','#b2500d','#047567','#a32356','#287b26','#78532c','#24637a','#96352e']
 export function makeSheet(index:number,rows:Feature[],existing:Sheet[]):Sheet{
   const color=palette.find(c=>!existing.some(v=>v.color===c))!
@@ -15,6 +15,8 @@ export function layerPainter(map:GLMap){
   const prior=new Map<number,Feature[]>()
   return (stack:Sheet[])=>{
     if(!map.getLayer('fill'))return
+    if(!stack.length&&!prior.size)return
+    if(map.getLayer('sheet-selection'))map.removeLayer('sheet-selection')
     const hidden=stack.filter(s=>!s.shown||s.transparency===100).map(s=>s.index)
     const filter=['!in','sheet',...hidden] as const
     map.setFilter('lines',hidden.length?[...filter]:null)
@@ -48,5 +50,8 @@ export function layerPainter(map:GLMap){
       map.setPaintProperty(line,'line-color',color)
       map.setPaintProperty(line,'line-opacity',opacity)
     }
+    const active=stack.find(s=>s.shown&&s.transparency<100&&s.selected?.length)
+    if(active)map.addLayer({id:'sheet-selection',source:'sheet-'+active.index,type:'line',
+      filter:['in','$id',...active.selected!],paint:{'line-color':'#ffb114','line-width':5}})
   }
 }
