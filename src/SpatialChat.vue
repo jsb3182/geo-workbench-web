@@ -86,7 +86,7 @@ async function send(input=question.value,chosen?:Zone){
         if(plan.tool==='buffer'){
           const r=plan.radius!
           rows.push(feature({type:'Polygon',coordinates:[circle(a.point,r)]}))
-          text=a.title+' 기준 반경 '+distance(r)+'를 표시했습니다. 원의 면적은 약 '+fmt(Math.PI*r*r)+' m²입니다.'
+          text=a.title+' 기준 반경 '+distance(r)+'를 표시했습니다. 표시한 다각형 면적은 약 '+fmt(surface(rows).total)+' m²입니다.'
         }else{
           const [x,y]=xy(a.point,4326,5186)
           text=a.title+'\n경도 '+a.point[0].toFixed(6)+' / 위도 '+a.point[1].toFixed(6)+'\n중부원점 EPSG:5186\nX '+fmt(x)+' m / Y '+fmt(y)+' m'

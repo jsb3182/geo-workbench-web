@@ -11,6 +11,15 @@ test('공개 그래프에서 일방통행과 짧은 우회 경로, 범위 밖 �
   expect(()=>pathBetween(g,[128,37],[127,37])).toThrow()
 })
 
+test('가장 가까운 고립 노드 대신 진출입이 가능한 다음 노드를 고른다',()=>{
+  const g=new Uint32Array([4,1,12700000,12700010,12700990,12701000,3700000,3700000,3700000,3700000,0,0,1,1,1,2,9000])
+  const route=pathBetween(g,[127,37],[127.01,37])
+  expect(route.meters).toBe(900)
+  expect(route.startGap).toBe(9)
+  expect(route.endGap).toBe(9)
+  expect(()=>pathBetween(g,[127.01,37],[127,37])).toThrow()
+})
+
 test('한국어 분석 요청의 의도와 범위를 검증한다',()=>{
   expect(understand('서울역에서 용산역까지 도로 최단거리 알려줘')).toMatchObject({tool:'route',a:'서울역',b:'용산역'})
   expect(understand('서울역에서 용산역까지 직선 거리')).toMatchObject({tool:'line'})
@@ -37,6 +46,10 @@ test('공개 챗봇은 로컬 서비스 없이 이전 장소를 이용하고 교
   await q.fill('거기 반경 500m 그려줘')
   await q.press('Enter')
   await expect(page.locator('.conversation')).toContainText('500 m')
+  const area=(await page.locator('.conversation article').last().innerText()).match(/([\d,.]+) m²/)![1]
+  await q.fill('면적 합계')
+  await q.press('Enter')
+  await expect(page.locator('.conversation article').last()).toContainText(area+' m² (')
   await q.fill('서울역 주변 교통상황')
   await q.press('Enter')
   await expect(page.locator('.conversation')).toContainText('41 km/h')
