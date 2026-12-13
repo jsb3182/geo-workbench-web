@@ -1,0 +1,67 @@
+import type {Feature,Polygon} from 'geojson'
+import {xy,type XY} from './geo'
+
+export type Building={rings:XY[][],floors:number|null,height:number|null,name:string}
+export type Path={x:number,z:number,dx:number,dz:number}
+
+export function streetBox(center:XY){
+  const [lon,lat]=center
+  if(!(lon>=124&&lon<=132.5&&lat>=32&&lat<=40))throw Error('국내 지도에서 시점을 고르세요.')
+  const dx=160/(111320*Math.cos(lat*Math.PI/180)),dy=160/111000
+  return 'BOX('+[lon-dx,lat-dy,lon+dx,lat+dy].map(v=>v.toFixed(7)).join(',')+')'
+}
+
+export function toBuildings(features:Feature[],center:XY){
+  streetBox(center)
+  const [east,north]=xy(center,4326,5186),result:Building[]=[]
+  let n=0
+  const invalid=()=>Error('도형의 범위 또는 복잡도가 거리 보기 한도를 초과했습니다. 다른 지점을 선택하세요.')
+  for(const f of features){
+    const geom=f.geometry,p=f.properties
+    const raw=String(p?.gro_flo_co??'').trim()
+    const floors=/^\d{1,3}$/.test(raw)&&Number(raw)>0&&Number(raw)<=200?Number(raw):null
+    const name=typeof p?.buld_nm==='string'?p.buld_nm.trim().slice(0,50):''
+    const polygons:Polygon['coordinates'][]=geom.type==='MultiPolygon'?geom.coordinates:geom.type==='Polygon'?[geom.coordinates]:[]
+    for(const polygon of polygons){
+      if(!polygon.length||polygon.length>40||result.length>=650)throw invalid()
+      const rings=polygon.map(ring=>{
+        if(ring.length<4||ring.length>1200||(n+=ring.length)>30000)throw invalid()
+        const last=ring[ring.length-1]
+        if(last[0]!==ring[0][0]||last[1]!==ring[0][1])throw invalid()
+        return ring.slice(0,-1).map(point=>{
+          if(!Number.isFinite(point[0])||!Number.isFinite(point[1]))throw invalid()
+          const [x,y]=xy(point,4326,5186)
+          if(!(Math.abs(x-east)<1100&&Math.abs(y-north)<1100))throw invalid()
+          return [x-east,north-y] as XY
+        })
+      })
+      result.push({rings,name,floors,height:floors?floors*3.2:null})
+    }
+  }
+  if(!result.length)throw Error('주변에 표시할 건물이 없습니다. 시점을 옮겨 주세요.')
+  return result
+}
+
+// 실측 보행로가 없을 때는 외곽 사각형에서 1.2m 이상 떨어진 빈 구간만 시연용으로 쓴다.
+export function walkingPaths(rows:Building[]):Path[]{
+  const boxes=rows.map(({rings:[outer]})=>{
+    const xs=outer.map(p=>p[0]),zs=outer.map(p=>p[1])
+    return [Math.min(...xs)-1.2,Math.max(...xs)+1.2,Math.min(...zs)-1.2,Math.max(...zs)+1.2]
+  })
+  const paths:Path[]=[]
+  for(let z=-108;z<=108;z+=9){
+    let start=-112
+    for(const [l,r] of boxes.filter(b=>b[2]<=z&&b[3]>=z).sort((a,b)=>a[0]-b[0]).concat([[112,112]])){
+      const end=Math.min(112,l)
+      if(end-start>=14)paths.push({x:start,z,dx:end-start,dz:0})
+      start=Math.max(start,r)
+    }
+  }
+  return paths.sort((a,b)=>Math.hypot(a.x+a.dx/2,a.z)-Math.hypot(b.x+b.dx/2,b.z)).slice(0,26)
+}
+
+export function poseAt(p:Path,meters:number){
+  const progress=meters/Math.hypot(p.dx,p.dz)%2
+  const fraction=1-Math.abs(1-progress)
+  return {x:p.x+p.dx*fraction,z:p.z+p.dz*fraction,angle:Math.atan2(p.dx,p.dz)+(progress>=1?Math.PI:0)}
+}
