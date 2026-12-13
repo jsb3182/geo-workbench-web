@@ -2,7 +2,7 @@
 /* Hallmark · pre-emit critique: P5 H4 E4 S4 R5 V4 · weakest: E, 예제 조작을 상단으로 이동 */
 /* Hallmark · waive 7b · KRDS 지정 색상 · KRDS Panel 토큰의 흰색은 geo-workbench 주소 검색과 GeoPackage 출력 폼에 공통으로 적용한다 */
 :root {
- --field:#778394;--primary:#256ef4;--action:#0b50d0;--paper:#fff;--surface:#f4f5f6;--edge:#cdd1d5;--ink:#192534;--secondary:#4b5a6b;
+ --scrim:rgb(14 27 43 / 48%);--field:#778394;--primary:#256ef4;--action:#0b50d0;--paper:#fff;--surface:#f4f5f6;--edge:#cdd1d5;--ink:#192534;--secondary:#4b5a6b;
  --selected:#edf4ff;--error:#d63d4a;--caution:#ffb114;--success:#008a1e;--park:#22623b;--water:#185d81;
  --body:'Pretendard GOV Variable','Pretendard GOV',Pretendard,sans-serif;--number:'JetBrains Mono Variable',monospace;
  font:14px/1.5 var(--body);word-break:keep-all;overflow-wrap:anywhere;color:var(--ink);background:var(--paper);font-variant-numeric:tabular-nums;
@@ -164,7 +164,7 @@ a{color:var(--action)}
 .snap .demo-note button{margin-top:8px;width:100%}
 .snap .layer-list,.snap .issue-list{max-height:220px;overflow:auto;border-block:1px solid var(--edge);margin-bottom:16px}
 .snap .layer-list{max-height:clamp(260px,35vh,430px);margin-bottom:4px}
-.snap .layer{padding:6px 0}
+.snap .layer{padding:8px 0}
 .snap .layer.moving{background:var(--selected)}
 .snap .layer+.layer{border-top:1px solid var(--edge)}
 .snap .layer div,.snap .opacity{display:flex;align-items:center;gap:4px;min-width:0}
@@ -178,8 +178,8 @@ a{color:var(--action)}
 .snap .opacity span{font:12px var(--number);text-align:right;min-width:32px}
 .snap .opacity small{font-size:12px;color:var(--secondary)}
 .snap .layer span{color:var(--secondary);font-size:13px}
-.snap .layer select{flex:1;font:12px var(--number);padding:6px 2px;margin:0 2px}
-.snap .layer button{padding:5px;min-width:32px;min-height:32px;border:0;transition:background-color .14s}
+.snap .layer select{flex:1;font:12px var(--number);padding:4px;min-height:32px;margin:0}
+.snap .layer button{padding:4px;min-width:32px;min-height:32px;border:0;transition:background-color .14s}
 @media(pointer:coarse){.snap .layer button,.snap .layer select{min-height:44px;min-width:38px}.layer-title [draggable]{display:none}}
 .snap .review{margin-top:16px}
 .snap .issue{margin:0;padding:12px 8px;text-align:left;white-space:normal}

@@ -201,7 +201,7 @@ watch(()=>props.location,p=>{
 onBeforeUnmount(()=>{observer.disconnect();stopGlobe();map.remove()})
 </script>
 <template>
-  <div class="map" ref="root" :data-ready="ready&&!loading" :data-selection="sheets?.find(s=>s.shown&&s.transparency<100&&s.selected)?.selected?.length||0" :data-view="label" aria-label="공간정보 지도" :aria-hidden="active" :inert="active"></div>
+  <div class="map" ref="root" :data-ready="ready&&!loading" :data-selection="sheets?.find(s=>s.rows.length&&s.shown&&s.transparency<100&&s.selected)?.selected?.length||0" :data-view="label" aria-label="공간정보 지도" :aria-hidden="active" :inert="active"></div>
   <div ref="host" v-show="active" class="globe-host"></div>
   <div v-if="loading" class="map-loading" role="status">브이월드 3D 지형 로딩 중…</div>
   <div class="controls">

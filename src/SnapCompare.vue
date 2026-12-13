@@ -81,21 +81,22 @@ onMounted(()=>dialog.value?.showModal())
           </svg>
         </section>
       </div>
-      <div class="info">EPSG:5186 · 격자 한 칸 {{unit<1?Number((unit*100).toFixed(2))+' cm':unit+' m'}} · 회색은 기준 면</div>
+      <div class="info"><span>EPSG:5186</span><span>격자 한 칸 {{unit<1?Number((unit*100).toFixed(2))+' cm':unit+' m'}}</span><span>회색은 기준 면</span></div>
       <small>두 지도를 함께 이동하고 확대합니다. {{p.changed?'아직 적용하지 않은 미리보기입니다.':'적용할 변경이 없습니다.'}}</small>
     </div>
   </dialog>
 </template>
 <style scoped>
 dialog{border:1px solid var(--edge);border-radius:6px;padding:0;width:min(1160px,96vw);height:min(760px,94dvh);color:var(--ink);background:var(--paper)}
-dialog::backdrop{background:rgb(14 27 43 / 48%)}
-.compare{display:flex;flex-direction:column;gap:10px;padding:16px;height:100%}
-.actions,.pair section div{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-button{padding:6px 10px}
+dialog::backdrop{background:var(--scrim)}
+.compare{display:flex;flex-direction:column;gap:8px;padding:16px;height:100%}
+.actions,.pair section div{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+button{padding:8px 12px}
 .pair{display:grid;flex:1;min-height:0;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:minmax(0,1fr);gap:8px}
 section{display:flex;flex-direction:column;border:1px solid var(--edge);--tone:var(--error)}
 section+section{--tone:var(--success)}
-.pair section div{padding:6px 12px;background:var(--surface);justify-content:space-between;border-top:3px solid var(--tone)}
+.pair section div{padding:8px 12px;background:var(--surface);justify-content:space-between;border-top:3px solid var(--tone)}
+.info{display:flex;flex-wrap:wrap;gap:4px 16px}
 span,.info{font:13px var(--number),var(--body)}
 svg[role=img]{flex:1;min-height:0;width:100%;touch-action:none;cursor:grab}
 svg[role=img]:active{cursor:grabbing}
@@ -105,7 +106,7 @@ svg[role=img]:active{cursor:grabbing}
 small{font-size:13px;color:var(--secondary)}
 @media(max-width:680px){
  .pair{grid-template-columns:minmax(0,1fr);grid-template-rows:repeat(2,minmax(0,1fr))}
- .compare{padding:8px;gap:6px}
- .actions button{font-size:13px;padding:6px;gap:3px}
+ .compare{padding:8px;gap:8px}
+ .actions button{font-size:13px;padding:4px;gap:4px}
 }
 </style>

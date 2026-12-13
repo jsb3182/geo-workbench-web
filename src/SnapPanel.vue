@@ -36,7 +36,7 @@ function zoomChosen(){
 }
 function saveChosen(format:'gpkg'|'shp'){
   const l=layers.value[table.value],ids=new Set(chosen.value)
-  if(!l?.xyOnly||!l.rows||!ids.size)return
+  if(!l?.xyOnly||!l.rows||!ids.size||!sheet.value?.rows.length)return
   const faces:Layer['faces']=[]
   const rows=l.rows.flatMap((row,i)=>{
     if(row.face===undefined||!ids.has(row.face))return []
@@ -47,9 +47,9 @@ function saveChosen(format:'gpkg'|'shp'){
   send({action:'export',format,layers:[{...l,rows,faces,records:undefined}],log:[],selection:true})
 }
 function move(from:number,to:number){
+  moving.value=-1
   if(from<0||from===to||from>=stack.value.length)return
   stack.value.splice(to,0,...stack.value.splice(from,1))
-  moving.value=-1
 }
 function locate(s:Sheet){
   s.shown=true
@@ -260,7 +260,10 @@ function add(list:FileList|File[]|null){
   drag.value=false
   if(!list?.length)return
   if(busy.value){
-    if(busy.value==='좌표 변환 중')queued=Array.from(list)
+    if(busy.value==='좌표 변환 중'){
+      queued=Array.from(list)
+      if(picker.value)picker.value.value=''
+    }
     return
   }
   const files=Array.from(list)
@@ -321,7 +324,7 @@ defineExpose({demo,restore,display,pickFace})
       </div>
       <Teleport defer to="article">
         <SnapTable v-if="active&&sheet" :key="table" :layer="layers[table]" :selected="chosen" :busy="busy" :error="error"
-          :available="sheet.shown&&sheet.transparency<100&&!!sheet.rows.length" @close="closeTable" @select="ids=>chosen=ids" @zoom="zoomChosen" @save="saveChosen"/>
+          :projected="!!sheet.rows.length" :available="sheet.shown&&sheet.transparency<100&&!!sheet.rows.length" @close="closeTable" @select="ids=>chosen=ids" @zoom="zoomChosen" @save="saveChosen"/>
       </Teleport>
       <div class="layer-list">
         <div class="layer" v-for="(s,pos) in stack" :key="layers[s.index].name"

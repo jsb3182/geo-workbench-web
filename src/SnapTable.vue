@@ -3,7 +3,7 @@ import {computed,ref,watch} from 'vue'
 import {ChevronLeft,ChevronRight,X,ScanSearch,Table2} from 'lucide-vue-next'
 import type {Layer,SourceRow} from './snap'
 
-const props=defineProps<{layer:Layer,selected:number[],busy:string,error:string,available:boolean}>()
+const props=defineProps<{layer:Layer,selected:number[],busy:string,error:string,available:boolean,projected:boolean}>()
 const emit=defineEmits<{close:[],select:[ids:number[]],zoom:[],save:[format:'gpkg'|'shp']}>()
 const query=ref(''),field=ref(-1),page=ref(0),only=ref(false)
 const size=25
@@ -58,7 +58,7 @@ function toggle(id?:number){
     <div class="table-tools">
       <strong :title="layer.name"><Table2/>{{layer.name}}</strong>
       <span aria-live="polite">{{matches.length}}행 · 선택 {{selected.length}}</span>
-      <button aria-label="선택 영역 확대" title="선택 영역 확대" :disabled="!selected.length" @click="emit('zoom')"><ScanSearch/></button>
+      <button aria-label="선택 영역 확대" title="선택 영역 확대" :disabled="!selected.length||!projected" @click="emit('zoom')"><ScanSearch/></button>
       <button aria-label="속성표 닫기" title="속성표 닫기" @click="emit('close')"><X/></button>
     </div>
     <div class="table-tools find">
@@ -84,24 +84,24 @@ function toggle(id?:number){
     <div class="table-tools">
       <button aria-label="이전 행" :disabled="!page" @click="page--"><ChevronLeft/></button>{{page+1}} / {{pages}}
       <button aria-label="다음 행" :disabled="page+1>=pages" @click="page++"><ChevronRight/></button>
-      <button class="save" :disabled="!selected.length||!!busy||!layer.crs||!layer.xyOnly" @click="emit('save','gpkg')">선택 GeoPackage</button>
-      <button :disabled="!selected.length||!!busy||!layer.crs||!layer.xyOnly" @click="emit('save','shp')">선택 SHP</button>
+      <button class="save" :disabled="!selected.length||!!busy||!projected||!layer.xyOnly" @click="emit('save','gpkg')">선택 GeoPackage</button>
+      <button :disabled="!selected.length||!!busy||!projected||!layer.xyOnly" @click="emit('save','shp')">선택 SHP</button>
     </div>
   </section>
 </template>
 <style scoped>
-.attributes{position:absolute;inset:auto 0 0;z-index:2;display:flex;flex-direction:column;height:var(--dock);padding:6px 10px;gap:5px;font-size:13px;background:var(--paper);border-top:2px solid var(--action);overflow:auto}
-.table-tools{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.attributes{position:absolute;inset:auto 0 0;z-index:2;display:flex;flex-direction:column;height:var(--dock);padding:8px;gap:4px;font-size:13px;background:var(--paper);border-top:2px solid var(--action);overflow:auto}
+.table-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .table-tools strong{display:block;margin-right:auto;flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-strong svg{vertical-align:middle;margin-right:6px;color:var(--action)}
-button,input,select{padding:4px 7px;min-height:32px;margin:0}
+strong svg{vertical-align:middle;margin-right:8px;color:var(--action)}
+button,input,select{padding:4px 8px;min-height:32px;margin:0}
 button[aria-pressed=true],.save:enabled{background:var(--selected);color:var(--action);border-color:var(--primary)}
 .save{margin-left:auto}
 .find select{width:min(30%,145px)}
 .find input{flex:1;min-width:96px}
 .table-body{overflow:auto;flex:1;min-height:72px;border:1px solid var(--edge)}
 table{border-spacing:0;text-align:left;width:100%;white-space:nowrap}
-th,td{max-width:230px;padding:6px 10px;text-overflow:ellipsis;overflow:hidden;border-right:1px solid var(--edge);border-bottom:1px solid var(--edge)}
+th,td{max-width:230px;padding:8px;text-overflow:ellipsis;overflow:hidden;border-right:1px solid var(--edge);border-bottom:1px solid var(--edge)}
 th{position:sticky;top:0;background:var(--surface);z-index:1}
 td:first-child,th:first-child{position:sticky;left:0;max-width:154px;background:inherit}
 th:first-child{background:var(--surface);z-index:2}
@@ -111,7 +111,7 @@ tr[aria-selected=true] td:first-child{color:var(--action);font-weight:700}
 input[type=checkbox]{width:16px;height:16px;min-height:0;vertical-align:middle;margin-right:8px;accent-color:var(--action)}
 [role=status]{color:var(--secondary)}
 @container(max-width:650px){
-  .attributes{font-size:12px;padding:5px}
+  .attributes{font-size:12px;padding:4px}
   .table-tools{gap:4px}
   button{padding:4px}
   .find{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}

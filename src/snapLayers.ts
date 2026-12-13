@@ -24,11 +24,11 @@ export function layerPainter(map:GLMap){
     for(let i=0;i<maxLayers;i++){
       if(stack.some(s=>s.index===i&&s.rows.length))continue
       const id='sheet-'+i
+      prior.delete(i)
       if(!map.getSource(id))continue
       map.removeLayer(id+'-line')
       map.removeLayer(id)
       map.removeSource(id)
-      prior.delete(i)
     }
     for(const {index,rows,color,shown,transparency} of [...stack].reverse()){
       if(!rows.length)continue
@@ -50,7 +50,7 @@ export function layerPainter(map:GLMap){
       map.setPaintProperty(line,'line-color',color)
       map.setPaintProperty(line,'line-opacity',opacity)
     }
-    const active=stack.find(s=>s.shown&&s.transparency<100&&s.selected?.length)
+    const active=stack.find(s=>s.rows.length&&s.shown&&s.transparency<100&&s.selected?.length)
     if(active)map.addLayer({id:'sheet-selection',source:'sheet-'+active.index,type:'line',
       filter:['in','$id',...active.selected!],paint:{'line-color':'#ffb114','line-width':5}})
   }
