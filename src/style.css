@@ -159,13 +159,24 @@ a{color:var(--action)}
 .snap .link{border:none;font-size:13px;color:var(--action);padding:4px;gap:4px}
 .snap .demo-note button{margin-top:8px;width:100%}
 .snap .layer-list,.snap .issue-list{max-height:220px;overflow:auto;border-block:1px solid var(--edge);margin-bottom:16px}
-.snap .layer{display:flex;align-items:center;gap:4px;padding:8px 2px}
+.snap .layer-list{max-height:clamp(260px,35vh,430px);margin-bottom:4px}
+.snap .layer{padding:6px 0}
+.snap .layer.moving{background:var(--selected)}
 .snap .layer+.layer{border-top:1px solid var(--edge)}
-.snap .layer div{flex:1;min-width:0}
-.snap .layer strong{display:block;overflow-wrap:anywhere;font-weight:600}
+.snap .layer div,.snap .opacity{display:flex;align-items:center;gap:4px;min-width:0}
+.snap .layer strong{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.layer-title [draggable]{display:flex;cursor:grab}
+.layer-title i{width:12px;height:12px;flex:none;border-radius:2px}
+.snap .layer .anchor,.snap .layer [aria-pressed=true]{color:var(--action)}
+.snap .layer [aria-pressed=false]{color:var(--secondary)}
+.snap .opacity{font-size:13px;gap:8px;padding:2px 4px}
+.snap .opacity input{margin:0;flex:1;padding:0;accent-color:var(--action);height:28px}
+.snap .opacity span{font:12px var(--number);text-align:right;min-width:32px}
+.snap .opacity small{font-size:12px;color:var(--secondary)}
 .snap .layer span{color:var(--secondary);font-size:13px}
-.snap .layer select{width:auto;font:12px var(--number);padding:4px;margin:4px 0 0 8px}
-.snap .layer button{padding:8px;border:0}
+.snap .layer select{flex:1;font:12px var(--number);padding:6px 2px;margin:0 2px}
+.snap .layer button{padding:5px;min-width:32px;min-height:32px;border:0;transition:background-color .14s}
+@media(pointer:coarse){.snap .layer button,.snap .layer select{min-height:44px;min-width:38px}.layer-title [draggable]{display:none}}
 .snap .review{margin-top:16px}
 .snap .issue{margin:0;padding:12px 8px;text-align:left;white-space:normal}
 .snap .issue[aria-pressed=true]{background:var(--selected);color:var(--action);outline:1px solid var(--primary);outline-offset:-1px}

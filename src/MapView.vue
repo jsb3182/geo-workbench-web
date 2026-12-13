@@ -3,11 +3,12 @@ import {onMounted,onBeforeUnmount,ref,watch,computed} from 'vue'
 import maplibre from 'maplibre-gl'
 import {LocateFixed,Plus,Minus,Compass,RotateCcw,RotateCw,Building2} from 'lucide-vue-next'
 import type {Feature,Geometry} from 'geojson'
+import {layerPainter,type Sheet} from './snapLayers'
 import {drawStatistics} from './mapStatistics'
 import {openGlobe,type Camera} from './globe'
 import {seoul,center,style,collection,labels,xy,type XY} from './geo'
 
-const props=defineProps<{features:Feature[],statistics?:Feature[],mode:string,token:string,location?:XY,three:boolean}>()
+const props=defineProps<{features:Feature[],sheets?:Sheet[],statistics?:Feature[],mode:string,token:string,location?:XY,three:boolean}>()
 const emit=defineEmits<{click:[p:XY],status:[p:XY,z:number],error:[text:string],flat:[],extent:[box:number[]],identify:[id:string]}>()
 const root=ref<HTMLElement>()
 const ready=ref(false)
@@ -89,6 +90,8 @@ function showOverlays(rows:Feature[]){
   }
   for(const marker of numbers.splice(i))marker.remove()
 }
+let paint:ReturnType<typeof layerPainter>
+watch(()=>props.sheets,sheets=>paint?.(sheets||[]))
 let observer:ResizeObserver
 function draw(){
   if(active.value&&globe)return
@@ -104,6 +107,7 @@ function draw(){
     map.addLayer({id:'points',type:'circle',source:'result',filter:['==','$type','Point'],paint:{'circle-color':['match',['get','terminal'],'start','#007548','end','#c82828','#1257c7'],'circle-radius':['case',['has','terminal'],8,6],'circle-stroke-width':2,'circle-stroke-color':'white'}})
   }
   showOverlays(props.statistics||[])
+  paint(props.sheets||[])
   tags.forEach(t=>t.remove())
   tags=[]
   if(props.mode==='예제')for(const [title,p,c] of labels){
@@ -142,6 +146,7 @@ function wider(){map.easeTo({zoom:Math.max(6,Math.min(12,map.getZoom()-1)),durat
 defineExpose({fit,bbox,home,focus,wider})
 onMounted(()=>{
   map=new maplibre.Map({container:root.value!,style:style(props.mode,props.token),attributionControl:false,center:real()?seoul:center,zoom:real()?16:16.65,maxPitch:70,maxZoom:22})
+  paint=layerPainter(map)
   map.addControl(new maplibre.ScaleControl({unit:'metric'}),'bottom-left')
   report(camera().center,map.getZoom())
   map.on('style.load',draw)

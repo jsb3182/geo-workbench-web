@@ -37,6 +37,7 @@ export type Preview={
 export type Edit=Index&{geometry:Surface}
 export type Task=
   |{action:'read',files:File[],remaining:number,available:number,used:Usage}
+  |{action:'display',layer:Layer,index:number}
   |{action:'inspect',layers:Layer[],scope:Scope,sync:boolean,local:boolean,tolerance:number,anchor:number}
   |{action:'preview',index:number}
   |{action:'apply',index:number}

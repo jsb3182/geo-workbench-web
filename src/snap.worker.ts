@@ -2,14 +2,37 @@ import {reviewPackage} from './snapArchive'
 import {exportFile} from './snapReport'
 import {readLayers} from './snapFiles'
 import {inspect} from './snapEngine'
-import {webBudget,type Task} from './snap'
+import {webBudget,type Task,type Layer} from './snap'
+import proj4 from 'proj4'
+
+// 외부 파일의 좌표 변환은 시간 제한이 있는 작업자 안에서 수행한다.
+function display(layer:Layer){
+  try{
+    const crs=layer.crs==='wkt'?layer.wkt:'EPSG:'+layer.crs
+    if(!crs||!layer.crs)return []
+    const converter=proj4(crs,'EPSG:4326')
+    const point=(p:number[])=>{
+      const [x,y]=converter.forward(p.slice(0,2))
+      if(!Number.isFinite(x)||!Number.isFinite(y)||Math.abs(x)>180||Math.abs(y)>90)throw Error()
+      return [x,y]
+    }
+    return layer.faces.map((g,id)=>{
+      const geometry=g.type==='Polygon'?{type:g.type,coordinates:g.coordinates.map(r=>r.map(point))}:
+        {type:g.type,coordinates:g.coordinates.map(poly=>poly.map(r=>r.map(point)))}
+      return {type:'Feature',id,geometry,properties:{}}
+    })
+  }catch{return []}
+}
+
 
 let result:ReturnType<typeof inspect>|undefined
 self.onmessage=async({data:t}:MessageEvent<Task>)=>{
   try{
     if(t.action==='read'){
       const layers=await readLayers(t.files,t.remaining,t.available,t.used)
-      self.postMessage({layers})
+      self.postMessage({layers,maps:layers.map(display)})
+    }else if(t.action==='display'){
+      self.postMessage({maps:[display(t.layer)],slot:t.index})
     }else if(t.action==='export'){
       const bytes=t.format==='gpkg'?await reviewPackage(t.layers):
         exportFile(t.format,t.layers,t.log)

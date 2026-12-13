@@ -1,13 +1,28 @@
 <script setup lang="ts">
-import {computed,ref,shallowRef,onBeforeUnmount,nextTick} from 'vue'
-import {FileUp,X,ScanLine,TriangleAlert,ChevronRight,Check,LocateFixed} from 'lucide-vue-next'
+import {computed,ref,shallowRef,onBeforeUnmount,nextTick,markRaw} from 'vue'
+import {FileUp,X,ScanLine,TriangleAlert,ChevronRight,Check,LocateFixed,Eye,EyeOff,ArrowUp,ArrowDown,GripVertical,ScanSearch} from 'lucide-vue-next'
+import {makeSheet,type Sheet} from './snapLayers'
 import {feature,shape} from './geo'
 import type {Feature} from 'geojson'
 import {codes,maxLayers,webLimit,webBudget,type Layer,type Preview,type Review,type Scope,type Task,type Index,type Edit,type Format} from './snap'
 
 const props=defineProps<{local:boolean,offline:boolean}>()
-const emit=defineEmits<{draw:[rows:Feature[],zoom?:Feature],save:[record:{issues:number,sync:boolean,afterArea:number}]}>()
+const emit=defineEmits<{fit:[rows:Feature[],reveal?:boolean],draw:[rows:Feature[],zoom?:Feature],save:[record:{issues:number,sync:boolean,afterArea:number}]}>()
 const layers=shallowRef<Layer[]>([])
+const stack=ref<Sheet[]>([])
+const moving=ref(-1)
+const display=computed(()=>example.value?[]:stack.value.map(v=>({...v})))
+function move(from:number,to:number){
+  if(from<0||from===to||from>=stack.value.length)return
+  stack.value.splice(to,0,...stack.value.splice(from,1))
+  moving.value=-1
+}
+function locate(s:Sheet){
+  s.shown=true
+  if(s.transparency===100)s.transparency=20
+  emit('fit',s.rows,true)
+}
+function fitVisible(){emit('fit',stack.value.filter(s=>s.shown&&s.transparency<100).flatMap(s=>s.rows))}
 const detail=ref<HTMLElement>()
 const picker=ref<HTMLInputElement>(),results=ref<HTMLElement>(),alert=ref<HTMLElement>()
 const scope=ref<Scope>('all'),sync=ref(false),example=ref(false)
@@ -67,6 +82,14 @@ function finishChange(){
   history.value=undo?history.value.slice(0,-1):[...history.value,restore]
   actions.value=[...actions.value,entry]
   layers.value=next
+  let start=0
+  for(const [index,l] of next.entries()){
+    if(restore.some(e=>e.layer===index)){
+      const sheet=stack.value.find(s=>s.index===index)!
+      sheet.rows=markRaw(report.value!.overview.slice(start,start+l.faces.length).map((g,id)=>({...feature(shape(g)),id})))
+    }
+    start+=l.faces.length
+  }
   selected.value=-1;preview.value=undefined;filter.value=-1;page.value=0;note.value=''
   pending=undefined
 }
@@ -97,6 +120,7 @@ function label(i:Index){
   return (layer?.name||'예제')+' '+(layer?.records?.[i.row]??(i.row+1)+'번')
 }
 const layerCount=(i:number)=>report.value?.findings.filter(f=>f.a.layer===i||f.b.layer===i).length||0
+let queued:File[]|undefined
 let worker:Worker|undefined,deadline:number|undefined
 let current:Feature[]=[]
 let zoomToError=false
@@ -114,7 +138,7 @@ function clearResult(){
 }
 function stop(){
   window.clearTimeout(deadline)
-  worker?.terminate();worker=undefined;busy.value=''
+  worker?.terminate();worker=undefined;busy.value='';queued=undefined
 }
 function cancel(){
   clearResult()
@@ -124,7 +148,8 @@ onBeforeUnmount(stop)
 function overview(){
   if(!report.value)return
   selected.value=-1;preview.value=undefined
-  draw(report.value.overview.map(g=>feature(shape(g))))
+  if(example.value)draw(report.value.overview.map(g=>feature(shape(g))))
+  else{draw([]);fitVisible()}
 }
 function focusIssue(index:number,zoom=true){
   if(index!==selected.value)note.value=''
@@ -136,14 +161,20 @@ function changeFilter(){
   if(visible.value.length)focusIssue(visible.value[0].i)
   else overview()
 }
-function receive({data}:MessageEvent<{bytes?:Uint8Array,format?:Format,edits?:Edit[],layers?:Layer[],report?:Review,preview?:Preview,index?:number,error?:string,done?:number,total?:number}>){
+function receive({data}:MessageEvent<{maps?:Feature[][],slot?:number,bytes?:Uint8Array,format?:Format,edits?:Edit[],layers?:Layer[],report?:Review,preview?:Preview,index?:number,error?:string,done?:number,total?:number}>){
   if(data.done!==undefined){busy.value=data.done+' / '+data.total+'개 면 검사 중';return}
   window.clearTimeout(deadline)
   busy.value=''
   if(data.bytes&&data.format){saveFile(data.bytes,data.format);return}
   if(data.edits){apply(data.edits);return}
   if(data.error){pending=undefined;error.value=data.error;nextTick(()=>alert.value?.scrollIntoView({block:'nearest'}));return}
-  if(data.layers){
+  if(data.slot!==undefined&&data.maps){
+    stack.value.find(s=>s.index===data.slot)!.rows=markRaw(data.maps[0])
+    fitVisible()
+    if(queued){const files=queued;queued=undefined;add(files)}
+    return
+  }
+  if(data.layers&&data.maps){
     const names=new Set(layers.value.map(l=>l.name))
     for(const l of data.layers){
       const base=l.name
@@ -151,19 +182,22 @@ function receive({data}:MessageEvent<{bytes?:Uint8Array,format?:Format,edits?:Ed
       names.add(l.name)
     }
     resetSession()
+    for(const [i,rows] of data.maps.entries())stack.value.push(makeSheet(layers.value.length+i,markRaw(rows),stack.value))
     layers.value=[...layers.value,...data.layers]
     cancel()
+    fitVisible()
   }else if(data.report){
+    report.value=data.report
     finishChange()
     if(initial.value===undefined)initial.value=data.report.findings.length
-    report.value=data.report
     nextTick(()=>results.value?.scrollIntoView({block:'start'}))
     if(data.report.findings.length)focusIssue(0,false)
     else overview()
   }else if(data.preview&&data.index!==undefined){
     const d=data.preview
     selected.value=data.index;preview.value=d
-    const rows=[feature(shape(d.reference),{status:'reference'}),feature(shape(d.before),{status:'before'}),feature(shape(d.after),{status:'after'})]
+    const {a,b}=report.value!.findings[data.index]
+    const rows=[feature(shape(d.reference),{status:'reference',sheet:b.layer}),feature(shape(d.before),{status:'before',sheet:a.layer}),feature(shape(d.after),{status:'after',sheet:a.layer})]
     draw(rows,zoomToError?feature(shape(d.focus)):undefined)
     if(zoomToError)nextTick(()=>detail.value?.scrollIntoView({block:'nearest'}))
     if(!zoomToError)nextTick(()=>results.value?.scrollIntoView({block:'start'}))
@@ -172,7 +206,7 @@ function receive({data}:MessageEvent<{bytes?:Uint8Array,format?:Format,edits?:Ed
 function send(task:Task){
   if(busy.value)return
   error.value=''
-  busy.value=task.action==='export'?'결과 저장 중':task.action==='read'?'파일 읽는 중':task.action==='preview'?'보정 계산 중':'경계 검사 중'
+  busy.value=task.action==='display'?'좌표 변환 중':task.action==='export'?'결과 저장 중':task.action==='read'?'파일 읽는 중':task.action==='preview'?'보정 계산 중':'경계 검사 중'
   function failed(){cancel();error.value='검수 모듈을 열 수 없습니다. 새로고침 후 다시 시도하세요.'}
   try{
     if(!worker){
@@ -187,9 +221,13 @@ function send(task:Task){
     worker.postMessage(task)
   }catch{failed()}
 }
-function add(list:FileList|null){
+function add(list:FileList|File[]|null){
   drag.value=false
-  if(!list?.length||busy.value)return
+  if(!list?.length)return
+  if(busy.value){
+    if(busy.value==='좌표 변환 중')queued=Array.from(list)
+    return
+  }
   const files=Array.from(list)
   if(picker.value)picker.value.value=''
   const used=layers.value.reduce((n,l)=>({features:n.features+l.faces.length,vertices:n.vertices+(l.vertices??0)}),{features:0,vertices:0})
@@ -197,6 +235,8 @@ function add(list:FileList|null){
 }
 function remove(i?:number){
   resetSession()
+  stack.value=stack.value.filter(s=>i!==undefined&&s.index!==i)
+  for(const s of stack.value)if(i!==undefined&&s.index>i)s.index--
   layers.value=layers.value.filter((_,j)=>i!==undefined&&j!==i)
   if(layers.value.length<2&&scope.value==='between')scope.value='all'
   cancel()
@@ -206,6 +246,8 @@ function changeCrs(index:number,e:Event){
   const crs=(e.target as HTMLSelectElement).value
   layers.value=layers.value.map((l,i)=>i===index?{...l,crs}:l)
   cancel()
+  stack.value.find(s=>s.index===index)!.rows=markRaw([])
+  send({action:'display',layer:layers.value[index],index})
 }
 function runInspection(input:Layer[]){
   send({action:'inspect',local:props.local,layers:input,scope:example.value?'all':scope.value,sync:sync.value,
@@ -220,7 +262,7 @@ function inspect(){
   runInspection(example.value?[sample]:layers.value)
 }
 function demo(){example.value=true;inspect()}
-defineExpose({demo,restore})
+defineExpose({demo,restore,display})
 </script>
 <template>
   <section class="snap" aria-label="국소 스냅 검수">
@@ -242,18 +284,33 @@ defineExpose({demo,restore})
         <button class="link" :disabled="!!busy" @click="remove()">전체 삭제</button>
       </div>
       <div class="layer-list">
-        <div class="layer" v-for="(l,i) in layers" :key="l.name">
-          <div><strong :title="l.name">{{l.name}}</strong>
-            <span>{{l.faces.length.toLocaleString()}}개 면</span>
-            <select :aria-label="l.name+' 좌표계'" :value="l.crs" @change="changeCrs(i,$event)" :disabled="!!busy">
+        <div class="layer" v-for="(s,pos) in stack" :key="layers[s.index].name"
+          @dragover.prevent @drop.prevent="move(moving,pos)" :class="{moving:moving===pos}">
+          <div class="layer-title">
+            <span draggable="true" @dragstart="moving=pos" @dragend="moving=-1" title="끌어서 순서 변경"><GripVertical/></span>
+            <button :aria-label="layers[s.index].name+' 표시'" :aria-pressed="s.shown" title="지도 표시 전환" @click="s.shown=!s.shown"><Eye v-if="s.shown"/><EyeOff v-else/></button>
+            <i :style="{backgroundColor:s.color}"></i>
+            <strong :title="layers[s.index].name">{{layers[s.index].name}}</strong>
+            <span v-if="anchor===s.index" class="anchor">기준</span>
+            <button :aria-label="layers[s.index].name+' 삭제'" title="목록에서 삭제" :disabled="!!busy" @click="remove(s.index)"><X/></button>
+          </div>
+          <div class="layer-tools">
+            <button :aria-label="layers[s.index].name+' 위로'" title="위로" :disabled="!pos" @click="move(pos,pos-1)"><ArrowUp/></button>
+            <button :aria-label="layers[s.index].name+' 아래로'" title="아래로" :disabled="pos===stack.length-1" @click="move(pos,pos+1)"><ArrowDown/></button>
+            <button :aria-label="layers[s.index].name+' 범위로 확대'" title="레이어 범위로 확대" :disabled="!s.rows.length" @click="locate(s)"><ScanSearch/></button>
+            <select :aria-label="layers[s.index].name+' 좌표계'" :value="layers[s.index].crs" @change="changeCrs(s.index,$event)" :disabled="!!busy">
               <option value="" disabled>좌표계 선택</option>
-              <option v-if="l.wkt" value="wkt">파일 좌표계</option>
+              <option v-if="layers[s.index].wkt" value="wkt">파일 좌표계</option>
               <option v-for="code in codes" :value="code">EPSG:{{code}}</option>
             </select>
           </div>
-          <button :aria-label="l.name+' 삭제'" :disabled="!!busy" @click="remove(i)"><X/></button>
+          <label class="opacity">투명도<input type="range" min="0" max="100" v-model.number="s.transparency" :aria-label="layers[s.index].name+' 투명도'"><span>{{s.transparency}}%</span>
+            <small>{{layers[s.index].faces.length.toLocaleString()}}개 면</small>
+          </label>
+          <span v-if="layers[s.index].crs&&!s.rows.length&&!busy">지도에 표시할 수 없습니다. 좌표계를 확인하세요.</span>
         </div>
       </div>
+      <p class="help">위쪽 레이어를 앞에 그립니다. 숨긴 면도 검사와 전체 저장에 포함됩니다.</p>
       <p class="help" v-if="layers.some(l=>!l.crs)">좌표계 정보가 없는 레이어의 좌표계 코드를 선택하세요.</p>
       <label>검사 범위<select v-model="scope" @change="clearResult" :disabled="!!busy">
         <option value="all">전체 면 비교</option>

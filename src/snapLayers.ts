@@ -1,0 +1,52 @@
+import type {Feature} from 'geojson'
+import type {Map as GLMap,GeoJSONSource} from 'maplibre-gl'
+import {collection} from './geo'
+import {maxLayers} from './snap'
+
+export type Sheet={index:number,color:string,shown:boolean,transparency:number,rows:Feature[]}
+const palette=['#145bcc','#b2500d','#047567','#a32356','#287b26','#78532c','#24637a','#96352e']
+export function makeSheet(index:number,rows:Feature[],existing:Sheet[]):Sheet{
+  const color=palette.find(c=>!existing.some(v=>v.color===c))!
+  return {index,rows,color,shown:true,transparency:20}
+}
+
+// 순서는 렌더링에만 적용한다. 소스 이름과 피처 번호는 파일의 속성을 사용하지 않는다.
+export function layerPainter(map:GLMap){
+  const prior=new Map<number,Feature[]>()
+  return (stack:Sheet[])=>{
+    if(!map.getLayer('fill'))return
+    const hidden=stack.filter(s=>!s.shown||s.transparency===100).map(s=>s.index)
+    const filter=['!in','sheet',...hidden] as const
+    map.setFilter('lines',hidden.length?[...filter]:null)
+    map.setFilter('fill',hidden.length?['all',['==','$type','Polygon'],[...filter]]:['==','$type','Polygon'])
+    for(let i=0;i<maxLayers;i++){
+      if(stack.some(s=>s.index===i&&s.rows.length))continue
+      const id='sheet-'+i
+      if(!map.getSource(id))continue
+      map.removeLayer(id+'-line')
+      map.removeLayer(id)
+      map.removeSource(id)
+      prior.delete(i)
+    }
+    for(const {index,rows,color,shown,transparency} of [...stack].reverse()){
+      if(!rows.length)continue
+      const id='sheet-'+index,line=id+'-line'
+      const source=map.getSource(id) as GeoJSONSource|undefined
+      if(!source){
+        map.addSource(id,{type:'geojson',data:collection(rows),tolerance:0,maxzoom:21})
+        map.addLayer({id,type:'fill',source:id},'fill')
+        map.addLayer({id:line,type:'line',source:id,paint:{'line-width':2}},'fill')
+      }else if(prior.get(index)!==rows)source.setData(collection(rows))
+      prior.set(index,rows)
+      for(const layer of [id,line]){
+        map.setLayoutProperty(layer,'visibility',shown?'visible':'none')
+        map.moveLayer(layer,'fill')
+      }
+      const opacity=1-transparency/100
+      map.setPaintProperty(id,'fill-color',color)
+      map.setPaintProperty(id,'fill-opacity',opacity*.4)
+      map.setPaintProperty(line,'line-color',color)
+      map.setPaintProperty(line,'line-opacity',opacity)
+    }
+  }
+}
