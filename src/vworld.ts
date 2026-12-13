@@ -65,11 +65,12 @@ function locationInfo([lon,lat]:XY,address:string){
   const [x,y]=xy([lon,lat],4326,5186)
   return {address,lon,lat,x,y,source:'국토교통부 브이월드'}
 }
+export class AddressNotFound extends Error {}
 export async function addressLookup(key:string,type:string,input:string,position?:XY){
   const r=await query('address',key,position?{type:'BOTH',request:'getaddress',point:position.join(',')}:
     {type,request:'getcoord',address:input,refine:'true'})
   const row=position?r?.result?.[0]:r?.result
-  if(!row)throw Error('주소를 찾지 못했습니다. 주소 유형과 검색 위치를 확인하세요.')
+  if(!row)throw new AddressNotFound('주소를 찾지 못했습니다. 주소 유형과 검색 위치를 확인하세요.')
   const s=(position?row:r.refined)?.structure||{}
   const code=String(s.level4LC||'')
   const legalCode=/^\d{10}(?:\d{9})?$/.test(code)?code.slice(0,10):undefined
