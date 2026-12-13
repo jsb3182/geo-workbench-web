@@ -25,6 +25,8 @@ export const labels:[string,XY,string][]=[
   ['다온로',point(-140,45),'road'],['수림중앙길',point(124,-46),'road'],['솔빛도서관',point(289,24),'school'],
   ['가온동',point(346,-214),'area'],['수림역',point(-240,-85),'station'],['수림교',point(-30,-202),'road']
 ]
+export const districtPoint=point
+export const riverY=(x:number)=>-194+44*Math.sin(x/210)
 function district(){
   const f:Feature[]=[]
   // 결정적 합성 도로망이다. 실제 지적도나 주소를 포함하지 않는다.
@@ -36,7 +38,9 @@ function district(){
     for(let a=0;a<4;a++)for(let b=0;b<3;b++){
       const seed=Math.abs(i*43+j*17+a*7+b*11)
       f.push(box(x+a*33,y+b*28,33,28,'plot'))
-      if(seed%11){
+      // 예제 하천과 제방 위에는 건물을 배치하지 않는다.
+      const shore=Math.abs(y+b*28+14-riverY(x+a*33+16))
+      if(seed%11&&shore>70){
         const house=box(x+4+a*33,y+4+b*28,16+seed%10,11+seed%10,'building')
         house.properties!.height=6+(seed%8)*3+(seed%17===0?24:0)
         f.push(house)
@@ -46,7 +50,7 @@ function district(){
   for(const y of [-56,48,258])f.push(box(-1400,y,2800,8,'avenue'))
   for(const x of [-80,70,366])f.push(box(x,-1200,10,2400,'avenue'))
   const riverStart=f.length
-  const curve=(x:number)=>-194+44*Math.sin(x/210)
+  const curve=riverY
   for(let i=-1400;i<1400;i+=30){
     const x=i+31,y=curve(i),z=curve(x)
     for(const [d,kind] of [[57,'park'],[38,'river']] as const)

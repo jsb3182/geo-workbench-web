@@ -1,10 +1,11 @@
 import type {Feature} from 'geojson'
+import {globeScene,type FrameState} from './sceneRender'
 import {tileURL,type XY} from './geo'
 
 export type Camera={center:XY,zoom:number,bearing:number}
 type Options={
   camera:Camera,mode:string,buildings:boolean,tilt:number
-  ready:()=>void, fail:()=>void, click:(p:XY)=>void, move:(p:XY)=>void, changed:(c:Camera)=>void
+  ready:()=>void, fail:()=>void, effectError:()=>void, click:(p:XY)=>void, move:(p:XY)=>void, changed:(c:Camera)=>void
 }
 type Frame=HTMLIFrameElement & {mapKey?:()=>string}
 const radius=6378137
@@ -21,6 +22,12 @@ export function openGlobe(root:HTMLElement,key:string,options:Options){
   let {mode,tilt,buildings}=options
   // 외부 SDK 객체는 이 파일에서만 사용하고 Vue에는 좌표와 상태만 전달한다.
   let C:any,viewer:any,engine:any,handler:any
+  let update:ReturnType<typeof globeScene>|undefined
+  let pending:FrameState|undefined
+  function timeline(frame?:FrameState){
+    pending=frame
+    try{update?.(frame)}catch{options.effectError()}
+  }
   let closed=false,loaded=false,version=0
   let settle=0
   let overlays:any[]=[],shapes:any,pin:any
@@ -46,7 +53,7 @@ export function openGlobe(root:HTMLElement,key:string,options:Options){
     if(!p)return
     const focus=C.Cartesian3.fromDegrees(...p)
     const range=C.Cartesian3.distance(viewer.camera.positionWC,focus)
-    camera={center:p,zoom:Math.min(21,Math.max(6,Math.log2(meters(p[1])/Math.max(1,range)))),bearing:C.Math.toDegrees(viewer.camera.heading)}
+    camera={center:p,zoom:Math.min(21,Math.max(4,Math.log2(meters(p[1])/Math.max(1,range)))),bearing:C.Math.toDegrees(viewer.camera.heading)}
     options.changed(camera)
   }
   function fly(next:Camera){
@@ -128,6 +135,10 @@ export function openGlobe(root:HTMLElement,key:string,options:Options){
               layer(mode)
               building(buildings)
               draw(data,location)
+              try{
+                update=globeScene(C,viewer,options.effectError)
+                timeline(pending)
+              }catch{options.effectError()}
               clearTimeout(timeout)
               options.ready()
             }catch{fail()}
@@ -146,10 +157,12 @@ export function openGlobe(root:HTMLElement,key:string,options:Options){
   }
   frame.src=new URL('vworld.html',document.baseURI).href
   root.append(frame)
-  return {fly,layer,building,draw,tilt:(v:number)=>{tilt=v;fly(camera)},
+  return {fly,layer,building,draw,timeline,tilt:(v:number)=>{tilt=v;fly(camera)},
     view:()=>camera,
     close(){
       closed=true
+      try{update?.()}catch{/* 엔진 자체가 종료 중인 경우도 프레임을 정리한다. */}
+      update=pending=undefined
       clearTimeout(timeout)
       clearTimeout(settle)
       frame.onload=null

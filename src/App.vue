@@ -380,6 +380,7 @@ async function save(kind:string,record?:unknown){
 }
 onMounted(async()=>{
   // 사용법에서 넘어온 경우에만 작업 패널을 연다. 주소나 파일은 URL로 받지 않는다.
+  if(['#3d','#street'].includes(window.location.hash)){sidebar.value=false;three.value=true;features.value=[]}
   if(window.location.hash==='#stats')showStats()
   if(window.location.hash==='#chat')panel()
   const requested=['#geocoding','#parcels','#extract','#snap'].indexOf(window.location.hash)

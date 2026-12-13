@@ -1,15 +1,20 @@
 <script setup lang="ts">
-import {onMounted,onBeforeUnmount,ref,watch,computed} from 'vue'
+import {defineAsyncComponent,onMounted,onBeforeUnmount,ref,watch,computed} from 'vue'
 import maplibre from 'maplibre-gl'
 import {LocateFixed,Plus,Minus,Compass,RotateCcw,RotateCw,Building2} from 'lucide-vue-next'
 import type {Feature,Geometry} from 'geojson'
 import {layerPainter,type Sheet} from './snapLayers'
 import {drawStatistics} from './mapStatistics'
 import {openGlobe,type Camera} from './globe'
+import {demoScene,type FrameState} from './sceneRender'
+import {regionView,places,type Flood} from './sceneTime'
+import SceneClock from './SceneClock.vue'
 import {seoul,center,style,collection,labels,xy,type XY} from './geo'
 
-const props=defineProps<{features:Feature[],sheets?:Sheet[],statistics?:Feature[],mode:string,token:string,location?:XY,three:boolean}>()
+const props=defineProps<{features:Feature[],sheets?:Sheet[],statistics?:Feature[],mode:string,token:string,location?:XY,three:boolean,startStreet?:boolean}>()
 const emit=defineEmits<{click:[p:XY],status:[p:XY,z:number],error:[text:string],flat:[],extent:[box:number[]],identify:[id:string],pickFace:[id:number]}>()
+const StreetView=defineAsyncComponent(()=>import('./StreetView.vue'))
+const street=ref<XY>()
 const root=ref<HTMLElement>()
 const ready=ref(false)
 const host=ref<HTMLElement>()
@@ -17,6 +22,24 @@ const loading=ref(false),buildings=ref(true),tilt=ref(52),angle=ref(0)
 const real=()=>props.mode!=='예제'
 const active=computed(()=>props.three&&real())
 let globe:ReturnType<typeof openGlobe>|undefined
+let animate:ReturnType<typeof demoScene>|undefined
+const effectError=()=>emit('error','3D 시간 레이어를 표시하지 못했습니다. 지도 모드와 파일을 확인하세요.')
+function frame(state?:FrameState){
+  if(globe)globe.timeline(state)
+  else animate?.(state)
+}
+function region(e:Event){
+  const select=e.target as HTMLSelectElement
+  const name=select.value as keyof typeof places
+  if(!globe||!Object.hasOwn(places,name))return
+  const {clientWidth:w,clientHeight:h}=map.getContainer()
+  tilt.value=name==='전국'?0:52
+  globe.fly(regionView(name,w,h))
+  select.value=''
+}
+function locate(data:Flood){
+  fit(data.cells.map(({geometry})=>({type:'Feature',geometry,properties:{}})),17)
+}
 const label=computed(()=>active.value?'브이월드 3D':props.three?'입체 예제':'평면')
 const report=(p:XY,z:number)=>emit('status',xy(p,4326,5186),z)
 function camera():Camera{
@@ -48,9 +71,10 @@ function startGlobe(){
     camera:camera(),mode:props.mode,buildings:buildings.value,tilt:tilt.value,
     click:p=>emit('click',p),move:p=>report(p,globe?.view().zoom??map.getZoom()),
     changed:c=>{angle.value=c.bearing;report(c.center,c.zoom)},
-    ready:()=>{loading.value=false;ready.value=true},
+    effectError,ready:()=>{loading.value=false;ready.value=true},
     fail:()=>{
       if(globe!==instance)return
+      street.value=undefined
       stopGlobe()
       emit('flat')
       emit('error','3D 지도를 열지 못해 2D로 전환했습니다. WebGL과 브이월드 인증 상태를 확인하세요.')
@@ -61,7 +85,7 @@ function startGlobe(){
 }
 function navigate(delta:number,rotation?:number){
   const c=globe?.view()??camera()
-  const next={...c,zoom:Math.max(6,Math.min(21,c.zoom+delta)),bearing:rotation===undefined?c.bearing:rotation===0?0:c.bearing+rotation}
+  const next={...c,zoom:Math.max(4,Math.min(21,c.zoom+delta)),bearing:rotation===undefined?c.bearing:rotation===0?0:c.bearing+rotation}
   if(globe)globe.fly(next)
   else map.easeTo({...next,duration:220})
 }
@@ -152,9 +176,11 @@ function wider(){map.easeTo({zoom:Math.max(6,Math.min(12,map.getZoom()-1)),durat
 defineExpose({fit,bbox,home,focus,wider})
 onMounted(()=>{
   map=new maplibre.Map({container:root.value!,style:style(props.mode,props.token),attributionControl:false,center:real()?seoul:center,zoom:real()?16:16.65,maxPitch:70,maxZoom:22})
+  animate=demoScene(map)
   paint=layerPainter(map)
   map.addControl(new maplibre.ScaleControl({unit:'metric'}),'bottom-left')
   report(camera().center,map.getZoom())
+  if(props.startStreet||window.location.hash==='#street')street.value=camera().center
   map.on('style.load',draw)
   map.on('rotate',()=>{if(!globe)angle.value=map.getBearing()})
   const publish=()=>{if(!props.three)emit('extent',bbox())}
@@ -189,11 +215,14 @@ watch(()=>props.features,()=>{draw();globe?.draw(props.features,props.location)}
 watch(()=>[props.mode,props.token,props.three] as const,([m,k],[old,prior,was3D])=>{
   const crossing=(old==='예제')!==(m==='예제')
   if(globe&&(!active.value||k!==prior))stopGlobe()
-  if(crossing)home()
+  if(crossing){
+    animate?.()
+    home()
+  }
   if(!active.value&&(m!==old||k!==prior||was3D&&old!=='예제')){
     ready.value=false
     tagVisibility.disconnect()
-  tags.forEach(t=>t.remove());tags=[]
+    tags.forEach(t=>t.remove());tags=[]
     map.setStyle(style(m,k),{diff:false})
   }
   sync()
@@ -205,13 +234,13 @@ watch(()=>props.location,p=>{
   pin?.remove()
   if(p)pin=new maplibre.Marker({color:'#135ad7'}).setLngLat(p).addTo(map)
 })
-onBeforeUnmount(()=>{tagVisibility.disconnect();observer.disconnect();stopGlobe();map.remove()})
+onBeforeUnmount(()=>{animate=undefined;tagVisibility.disconnect();observer.disconnect();stopGlobe();map.remove()})
 </script>
 <template>
   <div class="map" ref="root" :data-ready="ready&&!loading" :data-selection="sheets?.find(s=>s.rows.length&&s.shown&&s.transparency<100&&s.selected)?.selected?.length||0" :data-view="label" aria-label="공간정보 지도" :aria-hidden="active" :inert="active"></div>
   <div ref="host" v-show="active" class="globe-host"></div>
   <div v-if="loading" class="map-loading" role="status">브이월드 3D 지형 로딩 중…</div>
-  <div class="controls">
+  <div class="controls" :class="{turn:three}">
     <button aria-label="북쪽 정렬" title="북쪽 정렬" @click="navigate(0,0)"><Compass :style="{transform:'rotate('+(-angle)+'deg)'}"/></button>
     <button aria-label="확대" title="확대" @click="navigate(1)"><Plus/></button>
     <button aria-label="축소" title="축소" @click="navigate(-1)"><Minus/></button>
@@ -221,8 +250,15 @@ onBeforeUnmount(()=>{tagVisibility.disconnect();observer.disconnect();stopGlobe(
       <button aria-label="오른쪽 회전" title="오른쪽 30도 회전" @click="navigate(0,30)"><RotateCw/></button>
     </template>
   </div>
+  <StreetView v-if="three&&street" :center="street" :token="token" :real="active" @close="street=undefined"/>
+  <SceneClock v-if="three&&ready&&!loading" :key="String(active)" :real="active" :suspended="!!street" @frame="frame" @locate="locate"/>
   <div v-if="three" class="scene-tools" aria-label="3D 보기 설정">
+    <select v-if="active" aria-label="전국 주요 시점" class="region" :disabled="loading" @change="region">
+      <option value="" disabled selected>지역 이동</option>
+      <option v-for="(_,name) in places" :key="name" :value="name">{{name}}</option>
+    </select>
     <button :aria-pressed="buildings" @click="buildings=!buildings"><Building2/>건물</button>
+    <button aria-label="거리 상세 열기" :disabled="loading||!ready" @click="street=focus()">거리 상세</button>
     <label>기울기<input aria-label="기울기" v-model.number="tilt" type="range" min="0" max="68" step="1"><span>{{tilt}}°</span></label>
   </div>
 </template>

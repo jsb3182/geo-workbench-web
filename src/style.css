@@ -2,6 +2,21 @@
 /* Hallmark · pre-emit critique: P5 H4 E4 S4 R5 V4 · weakest: E, 예제 조작을 상단으로 이동 */
 /* Hallmark · waive 7b · KRDS 지정 색상 · KRDS Panel 토큰의 흰색은 geo-workbench 주소 검색과 GeoPackage 출력 폼에 공통으로 적용한다 */
 :root {
+  --scene-panel:#132338;
+  --scene-white:#f5f8ff;
+  --scene-edge:#536882;
+  --scene-shadow:#12213b30;
+  --scene-hint:#d3e3fa;
+  --scene-over:#354760;
+  --scene-selected:#d9e9ff;
+  --scene-ink:#102e54;
+  --scene-input:#7286a3;
+  --scene-menu:#203551;
+  --scene-focus:#ffd079;
+  --scene-night:#5479af;
+  --scene-dawn:#f09b67;
+  --scene-noon:#ffeeba;
+  --scene-water:#7ac9fa;
  --scrim:rgb(14 27 43 / 48%);--field:#778394;--primary:#256ef4;--action:#0b50d0;--paper:#fff;--surface:#f4f5f6;--edge:#cdd1d5;--ink:#192534;--secondary:#4b5a6b;
  --selected:#edf4ff;--error:#d63d4a;--caution:#ffb114;--success:#008a1e;--park:#22623b;--water:#185d81;
  --body:'Pretendard GOV Variable','Pretendard GOV',Pretendard,sans-serif;--number:'JetBrains Mono Variable',monospace;
@@ -73,6 +88,17 @@ article:has(.attributes) .legend{display:none}
 .map[aria-hidden="true"]{visibility:hidden}
 .map-loading{position:absolute;background:var(--paper);border:1px solid var(--edge);left:50%;top:50%;transform:translate(-50%,-50%);border-radius:5px;padding:12px 16px;white-space:nowrap}
 .scene-tools{position:absolute;top:70px;right:62px;display:flex;gap:8px;align-items:center;background:var(--paper);border:1px solid var(--edge);padding:4px 8px 4px 4px;border-radius:6px}
+.map[data-view="입체 예제"] .label{display:none}
+@container (max-width:540px){
+ .controls.turn{grid-template-columns:repeat(2,36px);gap:4px;top:156px}
+ .controls.turn button{width:36px;height:36px}
+ .scene-tools:has(.region){right:92px}
+}
+.scene-tools .region{width:100px;height:32px;min-height:32px;padding:4px;font-size:13px}
+@container (max-width:540px){
+ .scene-tools{flex-wrap:wrap;justify-content:flex-end;max-width:calc(100% - 68px)}
+ .scene-tools .region{order:3}
+}
 .scene-tools label{display:flex;align-items:center;gap:4px;font-size:13px}
 .scene-tools label span{font:12px var(--number);width:27px}
 .scene-tools input{padding:0;margin:0;width:79px;accent-color:var(--action)}
@@ -131,7 +157,7 @@ button:active:not(:disabled){background:var(--selected);color:var(--action)}
 .demo-note{margin:0 0 16px;padding:12px;background:var(--selected);border-radius:4px}
 a{color:var(--action)}
 @media(max-width:719px){
- .expanded article .controls,.expanded article .maplibregl-ctrl,.expanded article .map-toolbar,.expanded article .scene-tools,.expanded article .legend{display:none}
+ .expanded article .controls,.expanded article .maplibregl-ctrl,.expanded article .map-toolbar,.expanded article .scene-tools,.expanded article .timeline,.expanded article .legend{display:none}
  .expanded article .toggle{left:min(324px,calc(100% - 43px));z-index:4}
 }
 @container (max-width:455px){
