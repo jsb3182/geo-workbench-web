@@ -4,7 +4,7 @@ import vue from '@vitejs/plugin-vue'
 export default defineConfig({
  base:'./',
  build:{rollupOptions:{input:['index.html','guides/geocoding/index.html','guides/coordinates/index.html',
-   'guides/gis-data/index.html','guides/spatial-analysis/index.html','guides/chat/index.html','guides/about/index.html']}},
+   'guides/gis-data/index.html','guides/spatial-analysis/index.html','guides/chat/index.html','guides/creator/index.html','guides/about/index.html']}},
  plugins:[vue(),{
    name:'dependency-licenses',
    generateBundle(){

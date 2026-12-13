@@ -44,6 +44,16 @@ dt,dd{border-bottom:1px solid var(--edge);padding:12px;margin:0}
 dt{background:var(--surface)}
 .open{width:fit-content;background:var(--action);border-radius:5px;color:var(--on-action);padding:8px 20px;font-weight:650;margin-top:20px}
 .open:hover{background:var(--hover)}
+.creator h1{font-size:clamp(34px,4vw,46px)}
+.creator h1 span{display:block;font-size:16px;color:var(--secondary);letter-spacing:0;margin-bottom:16px}
+.creator h1 small{display:inline-block;font-size:19px;letter-spacing:0;color:var(--secondary);font-weight:550}
+.creator .role{font-weight:650;color:var(--ink);margin-top:2px}
+.profile-links{display:flex;align-items:center;flex-wrap:wrap;gap:12px 24px;margin:24px 0}
+.profile-links .open,.creator li p{margin:0}
+.creator ul{padding:0;margin:0;list-style:none;border-top:2px solid var(--ink)}
+.creator li{display:grid;grid-template-columns:12rem 1fr;gap:16px;border-bottom:1px solid var(--edge);padding:16px 0;margin:0}
+.creator li a{font-weight:650}
+@media(max-width:760px){.creator li{grid-template-columns:1fr;gap:4px}}
 @media(prefers-reduced-motion:no-preference){
   .open,nav a{transition:background-color .15s,transform .15s}
   .open:hover{transform:translateY(-2px)}

@@ -411,6 +411,7 @@ onMounted(async()=>{
     <strong>GIS 사용법</strong>
     <small>작업을 유지하고 새 탭에서 엽니다.</small>
     <a href="./guides/chat/" target="_blank" rel="noopener">AI 챗봇<ChevronRight aria-hidden="true"/></a>
+    <a href="./guides/creator/" target="_blank" rel="noopener">제작자 소개<ChevronRight aria-hidden="true"/></a>
     <a href="./guides/about/" target="_blank" rel="noopener">제작자와 출처<ChevronRight aria-hidden="true"/></a>
     <a href="./guides/geocoding/" target="_blank" rel="noopener">주소 지오코딩<ChevronRight aria-hidden="true"/></a>
     <a href="./guides/coordinates/" target="_blank" rel="noopener">좌표 변환<ChevronRight aria-hidden="true"/></a>
