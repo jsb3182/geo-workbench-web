@@ -97,6 +97,7 @@ pre,output,.response{display:block;overflow-wrap:anywhere;white-space:pre-wrap;p
 details{padding-block:16px}summary{font-weight:600;cursor:pointer}
 footer{background:var(--ink);color:var(--paper);gap:24px;padding-inline:16px}
 footer span,footer small{font-size:12px}footer small{margin-left:auto}
+@media(max-width:1220px){.route-title{display:none}}
 @media(max-width:1050px){
  .brand{width:auto;font-size:18px;padding-left:12px}
  nav button{font-size:13px;padding:8px}
