@@ -25,7 +25,7 @@ for(const [code,lon,north] of [[5181,127,500000],[5185,125,600000],[5186,127,600
 }
 proj4.defs('EPSG:5179','+proj=tmerc +lat_0=38 +lon_0=127.5 +k=0.9996 +x_0=1000000 +y_0=2000000 +ellps=GRS80 +units=m +no_defs')
 
-function project(layer:Layer){
+export function project(layer:Layer,ids?:number[]){
   const source=layer.crs==='wkt'?layer.wkt:'EPSG:'+layer.crs
   if(!source||!layer.crs)throw Error(layer.name+'의 좌표계를 지정하세요.')
   let transform:import('proj4').Converter
@@ -37,13 +37,14 @@ function project(layer:Layer){
     // 투영 왕복 시 생기는 미세한 수치 차이를 제거한다.
     return [Math.round(u*1e6)/1e6,Math.round(v*1e6)/1e6]
   }
-  return layer.faces.map((g,i):Face=>{
+  const faces=ids?ids.map(i=>layer.faces[i]):layer.faces
+  return faces.map((g,i):Face=>{
     try{
       const parts=(g.type==='Polygon'?[g.coordinates]:g.coordinates).map(poly=>poly.map(ring=>ring.map(point)))
       const face:Face=reader.read(parts.length===1?{type:'Polygon',coordinates:parts[0]}:{type:'MultiPolygon',coordinates:parts})
       if(!IsValidOp.isValid(face)||!face.getArea())throw Error()
       return face
-    }catch{throw Error(layer.name+' '+(i+1)+'번 면의 좌표계와 경계 유효성을 확인하세요.')}
+    }catch{throw Error(layer.name+' '+((ids?.[i]??i)+1)+'번 면의 좌표계와 경계 유효성을 확인하세요.')}
   })
 }
 
@@ -142,7 +143,7 @@ export function inspect(layers:Layer[],scope:Scope,sync:boolean,progress:(n:numb
   if(!Number.isFinite(tolerance)||tolerance<=0||tolerance>radius)throw Error('허용오차는 0cm 초과, 50cm 이하로 지정하세요.')
   const snapTolerance=tolerance+precision
   const share=sync&&anchor===-1
-  const faces=layers.map(project)
+  const faces=layers.map(layer=>project(layer))
   const tree=new STRtree()
   const get=({layer,row}:Index)=>faces[layer][row]
   const findings:Finding[]=[]
