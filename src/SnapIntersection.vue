@@ -2,7 +2,7 @@
 import {computed,markRaw,onBeforeUnmount,ref,shallowRef,watch} from 'vue'
 import {Blend,Combine,ChartColumn,Radius,Download,Eye,EyeOff,ScanSearch,X} from 'lucide-vue-next'
 import type {Feature} from 'geojson'
-import {originalFace,parcelPackage,type BandSelection} from './bandSelection'
+import {groupColors,originalFace,parcelPackage,type BandSelection,type ParcelHighlight} from './bandSelection'
 import BandTable from './BandTable.vue'
 import {parseDistances,bandColors,type BandStats} from './distanceBands'
 import ImpactFilter from './ImpactFilter.vue'
@@ -14,7 +14,7 @@ import {tableKeys,maxLayers,bufferSpec,validDistance,overlayNames,type OverlayMo
 import type {Sheet,AnalysisSheet} from './snapLayers'
 
 const props=defineProps<{layers:Layer[],stack:Sheet[],selections:Record<number,number[]>,busy:boolean}>()
-const emit=defineEmits<{fit:[sheet:Sheet],extent:[rows:Feature[]],closeTable:[],table:[sheet:Sheet,row?:number],save:[layer:Layer,mode:OverlayMode],report:[task:Extract<Task,{action:'impactExcel'|'bandExcel'|'parcelExport'}>]}>()
+const emit=defineEmits<{fit:[sheet:Sheet],extent:[rows:Feature[]],closeTable:[],table:[sheet:Sheet,row?:number],save:[layer:Layer,mode:OverlayMode],report:[task:Extract<Task,{action:'impactExcel'|'bandExcel'|'comparisonExcel'|'parcelExport'}>]}>()
 const overlays=defineModel<AnalysisSheet[]>({required:true})
 type Method=Exclude<OverlayMode,'ring'|'covered'|'partial'>
 const mode=ref<Method>(props.layers.length===1?'dissolve':'intersection')
@@ -153,14 +153,17 @@ function remove(i:number){
   }
   if(!overlays.value.length)clear()
 }
-function highlightParcels(result:AnalysisSheet,pick?:BandSelection){
+function highlightParcels(result:AnalysisSheet,pick?:ParcelHighlight){
   result.parcelFocus=undefined
   if(!pick)return
-  emit('closeTable')
-  const index=choices.value[1].index,target=sheet(index)
-  const ids=pick.rows.map(r=>originalFace(props.layers[index].rows,r.row))
   result.selected=undefined
-  result.parcelFocus=markRaw({index,ids})
+  emit('closeTable')
+  if(!pick.count)return
+  const index=choices.value[1].index,target=sheet(index)
+  const faces=(group:BandSelection)=>group.rows.map(r=>originalFace(props.layers[index].rows,r.row))
+  const outlines='groups' in pick?pick.groups.filter(g=>g.count).map(g=>({ids:faces(g),color:groupColors[g.slot]})):undefined
+  const ids='rows' in pick?faces(pick):outlines!.flatMap(g=>g.ids)
+  result.parcelFocus=markRaw({index,ids,outlines})
   target.shown=true
   if(target.transparency===100)target.transparency=20
   emit('extent',ids.map(i=>target.rows[i]))
@@ -408,7 +411,7 @@ function run(task:Task){
       </div>
       <BandTable v-if="sheet.mode==='bands'&&stats" :stats="stats" :source="layers[choices[1].index].rows??[]" :active="sheet.selected?.[0]" :busy="busy"
         @highlight="highlightParcels(sheet,$event)" @open="openParcel($event)"
-        @save-match="saveMatch" @zoom="zoomGroup(sheet,$event)" @save="emit('report',{action:'bandExcel',stats,grouping:$event})"/>
+        @compare="emit('report',{action:'comparisonExcel',pick:$event})" @save-match="saveMatch" @zoom="zoomGroup(sheet,$event)" @save="emit('report',{action:'bandExcel',stats,grouping:$event})"/>
       <strong v-else role="status">{{sheet.rows.length.toLocaleString()}}건 · <template v-if="isImpact(sheet)">필지 전체 </template>{{sheet.area<.001?'0.001 미만':area.format(sheet.area)}} m²</strong>
       <ImpactTable v-if="isImpact(sheet)" :rows="sheet.layer.rows!" :active="sheet.selected?.[0]" @zoom="zoomGroup(sheet,$event)"/>
       <label class="opacity">투명도<input type="range" min="0" max="100" v-model.number="sheet.transparency" :aria-label="sheet.title+' 투명도'">

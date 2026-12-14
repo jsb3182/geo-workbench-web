@@ -3,8 +3,9 @@ import type {Map as GLMap,GeoJSONSource,ExpressionSpecification} from 'maplibre-
 import {collection} from './geo'
 import type {Layer,OverlayMode} from './snap'
 
-export type Sheet={index:number,color:string,palette?:string[],shown:boolean,transparency:number,rows:Feature[],selected?:number[]}
-export type AnalysisSheet=Sheet&{mode:OverlayMode,title:string,area:number,layer:Layer,parcelFocus?:{index:number,ids:number[]}}
+type GroupOutline={ids:number[],color:string}
+export type Sheet={index:number,color:string,palette?:string[],shown:boolean,transparency:number,rows:Feature[],selected?:number[],outlines?:GroupOutline[]}
+export type AnalysisSheet=Sheet&{mode:OverlayMode,title:string,area:number,layer:Layer,parcelFocus?:{index:number,ids:number[],outlines?:GroupOutline[]}}
 const palette=['#145bcc','#b2500d','#047567','#a32356','#287b26','#78532c','#24637a','#96352e']
 export function makeSheet(index:number,rows:Feature[],existing:Sheet[]):Sheet{
   const color=palette.find(c=>!existing.some(v=>v.color===c))!
@@ -54,7 +55,10 @@ export function layerPainter(map:GLMap){
       map.setPaintProperty(line,'line-opacity',opacity)
     }
     const active=stack.find(s=>s.rows.length&&s.shown&&s.transparency<100&&s.selected?.length)
-    if(active)map.addLayer({id:'sheet-selection',source:'sheet-'+active.index,type:'line',
-      filter:['in','$id',...active.selected!],paint:{'line-color':'#ffb114','line-width':5}})
+    if(!active)return
+    const colors=active.outlines?.flatMap(g=>[g.ids,g.color])
+    const lineColor=colors?.length?['match',['id'],...colors,'#ffb114'] as ExpressionSpecification:'#ffb114'
+    map.addLayer({id:'sheet-selection',source:'sheet-'+active.index,type:'line',
+      filter:['in','$id',...active.selected!],paint:{'line-color':lineColor,'line-width':5}})
   }
 }
