@@ -81,6 +81,7 @@ export function parcelWorkbook(s:BandSelection){
 
 export const groupColors=['#0054c8','#cb4500','#00825c','#922fa9','#9c284c','#007783','#805427','#444b5b']
 export type BandComparison={groups:(BandSelection&{slot:number})[],count:number,overlap:number}
+export type GroupSave={pick:BandComparison,clip:boolean,labels:boolean}
 export type ParcelHighlight=BandSelection|BandComparison
 
 // 같은 열의 서로 다른 그룹은 원본 행을 공유할 수 없다.

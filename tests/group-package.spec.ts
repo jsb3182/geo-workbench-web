@@ -70,3 +70,16 @@ test('구간과 원본이 달라지거나 결과가 비었거나 계산 한도�
   expect(()=>comparisonLayer(run(),{pairs:1})).toThrow(/한도/)
   expect(()=>comparisonLayer(run(),{vertices:4})).toThrow(/한도/)
 })
+test('전체 구간은 여러 필지에 같은 띠를 반복해 합치지 않고 한도까지 처리한다',()=>{
+  const count=180
+  const target=make(...Array.from({length:count},()=>box(-3,2)))
+  for(const r of target.rows!)r.values.지목='대'
+  const {stats,bands}=distanceBands({layer:a},{layer:target},[1,2,3,4,5])
+  const pick=compareBands(stats,groupBands(stats,target.rows!,'지목'),[0],-1)!
+  const task={pick,bands:bands.layer,target,clip:true,labels:false}
+  const out=comparisonLayer(task,{features:count,pairs:count})
+  expect(out.rows).toHaveLength(count)
+  expect(out.rows!.every(r=>r.values.area_m2===8)).toBe(true)
+  expect(()=>comparisonLayer(task,{features:count-1})).toThrow()
+  expect(()=>comparisonLayer(task,{pairs:count-1})).toThrow(/한도/)
+})

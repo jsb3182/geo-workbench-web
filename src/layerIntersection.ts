@@ -13,7 +13,7 @@ import {project} from './snapEngine'
 import {groupKey,type GroupKey} from './groupKey'
 import {validDistances,type BandStats} from './distanceBands'
 import BufferOp from 'jsts/org/locationtech/jts/operation/buffer/BufferOp.js'
-import {originalFace,verifyComparison,type BandComparison} from './bandSelection'
+import {originalFace,verifyComparison,type GroupSave} from './bandSelection'
 import {bufferSpec,validDistance,webBudget,webLimit,type Layer,type Attributes} from './snap'
 
 export type Input={layer:Layer,ids?:number[]}
@@ -202,7 +202,10 @@ export function distanceBands(source:Input,target:Input,edges:number[],limits:Li
 // 계산한 띠의 곡선 근사 좌표를 그대로 쓰고 필지에 닿을 수 있는 조각만 합친다.
 function maskFor(surfaces:Layer['faces'],limit:number){
   const reader=new GeoJSONReader(new GeometryFactory())
-  const parts:Face[]=surfaces.flatMap(g=>polygons(g).map(coordinates=>reader.read({type:'Polygon',coordinates})))
+  const raw:Face[]=surfaces.flatMap(g=>polygons(g).map(coordinates=>reader.read({type:'Polygon',coordinates})))
+  // 전체 구간을 저장할 때는 인접한 띠의 내부 경계를 한 번만 없앤 뒤 조각별로 색인한다.
+  const merged=surfaces.length>1?mergeFaces(raw):undefined
+  const parts=merged?Array.from({length:merged.getNumGeometries()},(_,i)=>merged.getGeometryN(i) as Face):raw
   const find=candidates(parts,limit)
   return (g:Face)=>{
     const hits=find(g)
@@ -210,10 +213,10 @@ function maskFor(surfaces:Layer['faces'],limit:number){
   }
 }
 
-export type ComparisonExport={pick:BandComparison,target:Layer,bands:Layer,clip:boolean,labels:boolean}
+export type ComparisonExport=GroupSave&{target:Layer,bands:Layer}
 
 function checkArea(actual:number,expected:number){
-  if(!Number.isFinite(actual)||Math.abs(actual-expected)>Math.max(1e-6,expected*1e-9))
+  if(!Number.isFinite(actual)||actual<=0||Math.abs(actual-expected)>Math.max(1e-6,expected*1e-9))
     throw Error('선택한 필지의 면적이 비교표와 다릅니다. 거리 구간을 다시 계산하세요.')
 }
 
