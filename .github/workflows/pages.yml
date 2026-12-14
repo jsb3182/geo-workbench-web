@@ -3,35 +3,55 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
-permissions:
-  contents: read
+permissions: {}
 concurrency:
-  group: pages
+  group: pages-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+      actions: read
     outputs:
       artifact: github-pages-${{ github.run_attempt }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
-      - run: npm ci --no-audit --no-fund
-      - run: npm run build -- --logLevel error
+      - name: 업로드 검사 회귀 시험
+        run: node --test --test-reporter=dot .github/check-pages.test.mjs
+      - name: 고정 의존성 설치
+        run: npm ci --no-audit --no-fund
+      - name: 합성 공개판 빌드와 버전 기록
         env:
           VITE_DEMO: "true"
-      - uses: actions/upload-pages-artifact@v3
+        run: |
+          npm run build -- --logLevel error
+          test -s dist/index.html
+          git rev-parse HEAD > dist/revision.txt
+      - name: 이번 시도 전용 데모 파일 업로드
+        id: bundle
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           name: github-pages-${{ github.run_attempt }}
           path: dist
-  # 게시만 다시 실행할 때는 성공한 빌드에서 만든 파일 하나를 그대로 사용한다.
+      - name: 실행 번호와 업로드 파일 일치 확인
+        env:
+          ARTIFACT_ID: ${{ steps.bundle.outputs.artifact_id }}
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/check-pages.mjs
+  # 게시만 재실행하면 성공한 빌드가 내보낸 이름을 유지한다.
   publish:
     needs: build
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 13
     permissions:
       pages: write
       id-token: write
@@ -39,7 +59,17 @@ jobs:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
-      - id: deploy
-        uses: actions/deploy-pages@v4
+      - name: 검증한 합성 지도 게시
+        id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
         with:
           artifact_name: ${{ needs.build.outputs.artifact }}
+      - name: 공개 주소의 커밋과 빌드 버전 대조
+        run: |
+          for attempt in {1..12}; do
+            live=$(curl -fsS --max-time 6 "https://jsb3182.github.io/geo-workbench-web/revision.txt?run=$GITHUB_RUN_ID-$attempt" || true)
+            if [[ "$live" == "$GITHUB_SHA" ]]; then exit 0; fi
+            sleep 4
+          done
+          echo '::error::공개 데모와 이번 커밋의 버전이 다릅니다.'
+          exit 1
