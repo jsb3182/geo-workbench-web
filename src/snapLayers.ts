@@ -1,9 +1,10 @@
 import type {Feature} from 'geojson'
 import type {Map as GLMap,GeoJSONSource} from 'maplibre-gl'
 import {collection} from './geo'
-import {maxLayers} from './snap'
+import type {Layer,OverlayMode} from './snap'
 
 export type Sheet={index:number,color:string,shown:boolean,transparency:number,rows:Feature[],selected?:number[]}
+export type AnalysisSheet=Sheet&{mode:OverlayMode,title:string,area:number,layer:Layer}
 const palette=['#145bcc','#b2500d','#047567','#a32356','#287b26','#78532c','#24637a','#96352e']
 export function makeSheet(index:number,rows:Feature[],existing:Sheet[]):Sheet{
   const color=palette.find(c=>!existing.some(v=>v.color===c))!
@@ -21,8 +22,8 @@ export function layerPainter(map:GLMap){
     const filter=['!in','sheet',...hidden] as const
     map.setFilter('lines',hidden.length?[...filter]:null)
     map.setFilter('fill',hidden.length?['all',['==','$type','Polygon'],[...filter]]:['==','$type','Polygon'])
-    // 마지막 번호는 입력 슬롯을 사용하지 않는 교차 결과 전용이다.
-    for(let i=0;i<=maxLayers;i++){
+    // 입력과 분석 결과 모두 이전에 그린 번호를 기준으로 정리한다.
+    for(const i of prior.keys()){
       if(stack.some(s=>s.index===i&&s.rows.length))continue
       const id='sheet-'+i
       prior.delete(i)

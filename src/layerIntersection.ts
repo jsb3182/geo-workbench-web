@@ -29,7 +29,7 @@ function polygons(g:Geometry):MultiPolygon['coordinates']{
 }
 
 type Limits=Partial<Pick<typeof webBudget,'pairs'|'features'|'vertices'>>
-export type Output={layer:Layer,area:number}
+export type Output={layer:Layer&Required<Pick<Layer,'vertices'|'rows'>>,area:number}
 
 function result(name:string):Output{
   return {layer:{name,crs:'5186',source:{size:0},xyOnly:true,faces:[],rows:[],vertices:0},area:0}
@@ -54,9 +54,9 @@ function analyze(left:Input,right:Input,split:boolean,limits:Limits){
     for(const poly of coordinates)for(const ring of poly)count+=ring.length
     vertices+=count
     if(layer.faces.length>=budget.features||vertices>budget.vertices)throw Error('결과 면이나 정점 수가 한도를 넘었습니다. 영역을 나눠 주세요.')
-    layer.rows!.push({face:layer.faces.length,values:{...values,area_m2:size}})
+    layer.rows.push({face:layer.faces.length,values:{...values,area_m2:size}})
     layer.faces.push({type:'MultiPolygon',coordinates})
-    layer.vertices!+=count
+    layer.vertices+=count
     output.area+=size
     return size
   }
