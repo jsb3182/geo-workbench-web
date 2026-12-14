@@ -51,6 +51,7 @@ export function tableKeys(rows:SourceRow[]){
   return [...names]
 }
 export type Task=
+  |({action:'groupPackage'}&import('./layerIntersection').ComparisonExport)
   |{action:'parcelExport',format:'xlsx',pick:import('./bandSelection').BandSelection}
   |{action:'parcelExport',format:'gpkg',layer:Layer}
   |{action:'bands',a:import('./layerIntersection').Input,b:import('./layerIntersection').Input,edges:number[]}

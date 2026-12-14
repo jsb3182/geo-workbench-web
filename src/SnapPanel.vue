@@ -165,11 +165,16 @@ function download(format:Format){
   }
   send({action:'export',format,layers:format==='csv'||format==='xlsx'?[]:layers.value,log})
 }
-function saveFile(bytes:Uint8Array,format:Format,selection=false,overlayMode?:OverlayMode,reportType?:'impactExcel'|'bandExcel'|'comparisonExcel'|'parcelExport'){
+const reportNames={
+  comparisonExcel:'선택-그룹-비교',parcelExport:'구간-선택-필지',bandExcel:'거리-구간-비교',impactExcel:'영향권-필지',
+  groupClip:'선택-그룹-교차-부분',groupFull:'선택-그룹-전체-필지'
+}
+function saveFile(bytes:Uint8Array,format:Format,selection=false,overlayMode?:OverlayMode,reportType?:keyof typeof reportNames){
   const link=document.createElement('a')
   link.href=URL.createObjectURL(new Blob([new Uint8Array(bytes)]))
   const name=overlayMode==='intersection'?'교차영역':overlayMode&&overlayNames[overlayMode]
-  link.download=reportType==='comparisonExcel'?'선택-그룹-비교.xlsx':reportType==='parcelExport'?'구간-선택-필지.'+format:reportType==='bandExcel'?'거리-구간-비교.xlsx':reportType==='impactExcel'?'영향권-필지.xlsx':name?name+'.gpkg':'경계검수-'+(selection?'선택객체':history.value.length?'보정본':'검토본')+'.'+(format==='shp'?'zip':format)
+  link.download=reportType?reportNames[reportType]+'.'+format:name?name+'.gpkg':
+    '경계검수-'+(selection?'선택객체':history.value.length?'보정본':'검토본')+'.'+(format==='shp'?'zip':format)
   link.click()
   window.setTimeout(()=>URL.revokeObjectURL(link.href),30000)
 }
@@ -224,7 +229,7 @@ function changeFilter(){
   if(visible.value.length)focusIssue(visible.value[0].i)
   else overview()
 }
-function receive({data}:MessageEvent<{maps?:Feature[][],slot?:number,overlayMode?:OverlayMode,selection?:boolean,reportType?:'impactExcel'|'bandExcel'|'comparisonExcel'|'parcelExport',bytes?:Uint8Array,format?:Format,edits?:Edit[],layers?:Layer[],report?:Review,preview?:Preview,index?:number,error?:string,done?:number,total?:number}>){
+function receive({data}:MessageEvent<{maps?:Feature[][],slot?:number,overlayMode?:OverlayMode,selection?:boolean,reportType?:keyof typeof reportNames,bytes?:Uint8Array,format?:Format,edits?:Edit[],layers?:Layer[],report?:Review,preview?:Preview,index?:number,error?:string,done?:number,total?:number}>){
   if(data.done!==undefined){busy.value=data.done+' / '+data.total+'개 면 검사 중';return}
   window.clearTimeout(deadline)
   busy.value=''
@@ -270,7 +275,7 @@ function receive({data}:MessageEvent<{maps?:Feature[][],slot?:number,overlayMode
 function send(task:Task){
   if(busy.value)return
   error.value=''
-  busy.value=task.action==='display'?'좌표 변환 중':(task.action==='export'||task.action==='impactExcel'||task.action==='bandExcel'||task.action==='comparisonExcel'||task.action==='parcelExport')?'결과 저장 중':task.action==='read'?'파일 읽는 중':task.action==='preview'?'보정 계산 중':'경계 검사 중'
+  busy.value=task.action==='display'?'좌표 변환 중':(task.action==='export'||task.action==='impactExcel'||task.action==='bandExcel'||task.action==='comparisonExcel'||task.action==='groupPackage'||task.action==='parcelExport')?'결과 저장 중':task.action==='read'?'파일 읽는 중':task.action==='preview'?'보정 계산 중':'경계 검사 중'
   function failed(){cancel();error.value='검수 모듈을 열 수 없습니다. 새로고침 후 다시 시도하세요.'}
   try{
     if(!worker){

@@ -5,7 +5,7 @@ import {impactWorkbook} from './impactWorkbook'
 import {exportFile} from './snapReport'
 import {readLayers} from './snapFiles'
 import {inspect} from './snapEngine'
-import {distanceBands,intersectLayers,partitionLayers,dissolveLayer,bufferLayer,impactedParcels,type Output} from './layerIntersection'
+import {comparisonLayer,distanceBands,intersectLayers,partitionLayers,dissolveLayer,bufferLayer,impactedParcels,type Output} from './layerIntersection'
 import {webBudget,type Task,type Layer} from './snap'
 import proj4 from 'proj4'
 
@@ -59,6 +59,9 @@ self.onmessage=async({data:t}:MessageEvent<Task>)=>{
       }else self.postMessage({intersection:mapped(intersectLayers(t.a,t.b))})
     }else if(t.action==='display'){
       self.postMessage({maps:[display(t.layer)],slot:t.index})
+    }else if(t.action==='groupPackage'){
+      const bytes=await reviewPackage([comparisonLayer(t)])
+      self.postMessage({bytes,format:'gpkg',reportType:t.clip?'groupClip':'groupFull'},{transfer:bytes.buffer instanceof ArrayBuffer?[bytes.buffer]:[]})
     }else if(t.action==='comparisonExcel'){
       self.postMessage({bytes:comparisonWorkbook(t.pick),format:'xlsx',reportType:t.action})
     }else if(t.action==='parcelExport'){

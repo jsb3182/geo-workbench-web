@@ -82,6 +82,35 @@ def compare():
     meta = dict(settings.values)
     assert meta["선택 범위"] == "2~4 m" and meta["선택 그룹 수"] == 2
     assert meta["고유 필지 수"] == 2 and meta["교차 면적 합계(㎡)"] == 12
+
+    # 같은 그룹 번호와 원본 행을 기준으로 두 저장 방식과 엑셀을 대조한다.
+    original = {int(f["행"]): f.geometry() for f in targets.getFeatures() if f.hasGeometry()}
+    excel = {(g, r): (area, amount, ratio) for g, r, area, amount, ratio in list(detail.values)[1:]}
+    for mode in ("full", "clip", "labels"):
+        layer = read("p29-" + mode + ".gpkg")
+        assert layer.featureCount() == len(excel)
+        fields = layer.fields().names()
+        assert ("group_value" in fields) == (mode == "labels")
+        assert ("value_type" in fields) == (mode == "labels")
+        seen = set()
+        for f in layer.getFeatures():
+            key = (int(f["group_no"]), int(f["row_b"]))
+            assert key not in seen
+            seen.add(key)
+            source_area, amount, ratio = excel[key]
+            assert (f["from_m"], f["to_m"]) == (2, 4)
+            assert (f["source_m2"], f["overlap_m2"], f["ratio_pct"]) == (source_area, amount, ratio * 100)
+            expected = original[key[1]]
+            if mode != "full":
+                expected = expected.intersection(mask)
+            assert f.geometry().isGeosValid() and not f.geometry().isEmpty()
+            assert f.geometry().symDifference(expected).area() < 1e-6
+            assert isclose(f["area_m2"], expected.area())
+            if mode == "labels":
+                assert labels[f["group_value"]] == key[0] and f["value_type"] == "문자"
+        assert seen == set(excel)
+    print("QGIS 선택 그룹 전체·교차·값 포함 파일의 경계, 원본 행과 엑셀 면적·비율 일치")
+
     book.close()
     print("QGIS 두 그룹의 2·3행 경계에서 계산한 교차 면적 4㎡·8㎡와 엑셀 세 시트 일치")
 

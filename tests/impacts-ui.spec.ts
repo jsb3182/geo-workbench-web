@@ -480,13 +480,17 @@ test('선택 필지 페이지와 좁은 화면에서 전체 저장 건수와 분
   await expect(page.locator('.map')).toHaveAttribute('data-selection','0')
 })
 
-test('여러 지목을 골라 구간과 그룹별 면적을 대조하고 선택 그룹만 엑셀로 저장한다',async({page})=>{
+function groupInput(){
   const input=file('비교필지',[null,[rect(-3,2)],[rect(18,4)],[rect(-7,2)],[rect(24,1)]])
   const data=JSON.parse(input.buffer.toString())
   data.features.forEach((f:{properties:Record<string,unknown>},i:number)=>{
     f.properties.지목=['도형없음','=2+2','대','대','선택밖'][i]
   })
   input.buffer=Buffer.from(JSON.stringify(data))
+  return input
+}
+test('여러 지목을 골라 구간과 그룹별 면적을 대조하고 선택 그룹만 엑셀로 저장한다',async({page})=>{
+  const input=groupInput()
   const issues:string[]=[]
   page.on('pageerror',e=>issues.push(e.name))
   await upload(page,[a,input])
@@ -594,4 +598,63 @@ test('비교 그룹은 표의 페이지를 넘어 유지되고 8개 색을 채�
   await toggle.uncheck()
   await expect(summary).toHaveCount(0)
   await expect(page.locator('.map')).toHaveAttribute('data-selection','0')
+})
+
+test('비교 그룹의 전체 경계와 교차 부분을 저장하고 그룹 값은 해당 저장에만 포함한다',async({page})=>{
+  const issues:string[]=[]
+  page.on('pageerror',e=>issues.push(e.name))
+  await upload(page,[a,groupInput()])
+  await btn(page,'거리 구간별 필지 통계').click()
+  await page.getByLabel('구간 끝 거리(m)').fill('2,4,8')
+  await btn(page,'거리 구간 계산').click()
+  await page.getByLabel('속성별 집계 기준 열').selectOption({label:'지목'})
+  const scope=page.getByLabel('속성 통계의 거리 구간')
+  await scope.selectOption({label:'2~4 m'})
+  await page.getByRole('checkbox',{name:'여러 그룹 비교'}).check()
+  await btn(page,'=2+2 문자 비교').click()
+  await btn(page,'대 문자 비교').click()
+  const choice=page.getByLabel('선택 그룹 저장 경계')
+  const labels=page.getByRole('checkbox',{name:'그룹 값과 자료형 포함'})
+  const save=btn(page,'선택 그룹 GeoPackage 저장')
+  await expect(save).toBeVisible({timeout:3000})
+  await expect(choice).toHaveValue('full')
+  await expect(labels).not.toBeChecked()
+  page.on('request',r=>{
+    if(r.method()!=='GET'||r.url().includes(encodeURIComponent('원본값제외'))||
+      (['xhr','fetch','websocket','ping'].includes(r.resourceType())&&!new URL(r.url()).pathname.endsWith('.wasm')))issues.push(r.resourceType())
+  })
+  const SQL=await init()
+  for(const mode of ['full','clip','labels']){
+    if(mode==='clip')await choice.selectOption('clip')
+    if(mode==='labels')await labels.check()
+    const [d]=await Promise.all([page.waitForEvent('download'),save.click()])
+    expect(d.suggestedFilename()).toBe(mode==='full'?'선택-그룹-전체-필지.gpkg':'선택-그룹-교차-부분.gpkg')
+    const bytes=await readFile(await d.path())
+    for(const key of ['도형없음','비공개','원본값제외','비교필지','선택밖','지목'])expect(bytes.includes(key)).toBe(false)
+    const db=new SQL.Database(bytes)
+    try{
+      expect(db.exec('pragma integrity_check')[0].values).toEqual([['ok']])
+      expect(db.exec('select table_name,srs_id from gpkg_contents')[0].values).toEqual([['layer_1',5186]])
+      expect(db.exec('select group_no,row_b,from_m,to_m,source_m2,area_m2,overlap_m2,ratio_pct from layer_1 order by fid')[0].values)
+        .toEqual([[1,2,2,4,8,mode==='full'?8:4,4,50],[2,3,2,4,16,mode==='full'?16:8,8,50]])
+      if(mode==='labels'){
+        expect(db.exec('select group_value,value_type from layer_1 order by fid')[0].values).toEqual([['=2+2','문자'],['대','문자']])
+      }else{
+        expect(bytes.includes('=2+2')).toBe(false)
+        expect(bytes.includes('group_value')).toBe(false)
+      }
+    }finally{db.close()}
+    await expect(labels).not.toBeChecked()
+    if(process.env.CHECK_QGIS==='1')await writeFile('build/p29-'+mode+'.gpkg',bytes)
+  }
+  await labels.check()
+  await scope.selectOption({label:'4~8 m'})
+  await expect(labels).not.toBeChecked()
+  await labels.check()
+  await btn(page,'대 문자 비교').click()
+  await expect(save).toBeDisabled()
+  await expect(labels).not.toBeChecked()
+  await btn(page,'비교 선택 해제').click()
+  await expect(save).toHaveCount(0)
+  expect(issues).toEqual([])
 })

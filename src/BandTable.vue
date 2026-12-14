@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import {computed,ref} from 'vue'
 import BandGroups from './BandGroups.vue'
-import type {BandSelection,BandComparison,ParcelHighlight} from './bandSelection'
+import type {BandSelection,BandComparison,GroupSave,ParcelHighlight} from './bandSelection'
 import {groupBands,type BandGrouping} from './bandGroups'
 import {tableKeys,type SourceRow} from './snap'
 import {Download} from 'lucide-vue-next'
 import {bandColors,bandLabel,type BandStats} from './distanceBands'
 
 const props=defineProps<{stats:BandStats,source:SourceRow[],active?:number,busy:boolean}>()
-defineEmits<{zoom:[index:number],save:[grouping?:BandGrouping],highlight:[pick?:ParcelHighlight],compare:[result:BandComparison],
+defineEmits<{zoom:[index:number],save:[grouping?:BandGrouping],highlight:[pick?:ParcelHighlight],compare:[result:BandComparison],saveGroups:[options:GroupSave],
   open:[row:number],saveMatch:[pick:BandSelection,format:'gpkg'|'xlsx']}>()
 const field=ref(-1)
 const keys=computed(()=>tableKeys(props.source))
@@ -55,7 +55,7 @@ const format=(n:number)=>n>0&&n<.001?'<0.001':area.format(n)
     <p v-if="keys.length>256">대상 속성표의 처음 256개 열을 표시합니다.</p>
     <p v-if="result.error" role="alert">{{result.error}}</p>
     <BandGroups v-if="result.report" :report="result.report" :stats="stats" :busy="busy"
-      @compare="$emit('compare',$event)" @highlight="$emit('highlight',$event)" @open="$emit('open',$event)" @save="(pick,format)=>$emit('saveMatch',pick,format)"/>
+      @save-groups="$emit('saveGroups',$event)" @compare="$emit('compare',$event)" @highlight="$emit('highlight',$event)" @open="$emit('open',$event)" @save="(pick,format)=>$emit('saveMatch',pick,format)"/>
   </template>
   <button :disabled="busy||!stats.rows.length||!!result.error" @click="$emit('save',result.report)"><Download/>구간 비교 엑셀 저장</button>
 </template>
