@@ -12,7 +12,7 @@ const slider=ref<HTMLInputElement>()
 onMounted(()=>slider.value?.focus({preventScroll:true}))
 const end=computed(()=>props.result.frames.length-1)
 const multi=computed(()=>props.points.length>0)
-const vacant=computed(()=>[1,2,3].filter(id=>!props.points.some(p=>p.id===id)))
+const vacant=computed(()=>multi.value?[1,2,3].filter(id=>!props.points.some(p=>p.id===id)):[])
 const lines=computed(()=>{
   if(multi.value)return pointLines(props.points,props.result,layer.value)
   const {frames,comparison}=props.result
@@ -28,6 +28,10 @@ const description=computed(()=>[props.index*2+'분',...lines.value.map(l=>{
   const v=l.values[props.index]
   return (multi.value?'지점 ':'')+l.name+' '+depthLabel(v)+', '+(v>=wetDepth?'침수':'1cm 미만')
 })].join(' · '))
+function jump(slot:number,at:number){
+  if(!multi.value)layer.value=slot===1?'a':'b'
+  emit('seek',at)
+}
 function remove(id:number){
   if(multi.value&&props.points.length>1)slider.value?.focus({preventScroll:true})
   emit('remove',id)
@@ -35,7 +39,7 @@ function remove(id:number){
 function seek(e:Event){emit('seek',(e.target as HTMLInputElement).valueAsNumber)}
 </script>
 <template>
-  <section class="profile" :class="{multi}" :style="{'--strips':((multi?3:lines.length)*14)+'px'}" aria-label="선택 지점 수심 그래프">
+  <section class="profile" :class="{multi}" :style="{'--count':multi?3:lines.length}" aria-label="선택 지점 수심 그래프">
     <div class="heading">
       <button @click="emit('toggle')">{{multi?'한 지점':'지점 비교'}}</button>
       <template v-if="multi">
@@ -45,25 +49,38 @@ function seek(e:Event){emit('seek',(e.target as HTMLInputElement).valueAsNumber)
       <b v-else>선택 지점 수심</b>
       <button aria-label="그래프 닫기" @click="emit('close')"><X/></button>
     </div>
-    <div v-if="multi" class="samples">
-      <div v-for="line in lines" :key="line.slot" :style="{gridRow:line.slot}" :class="'point-'+line.slot">
-        <b><i/>{{line.name}}</b>
-        <strong>{{depthLabel(line.values[index])}}</strong>
-        <span v-if="line.wet.length">최고 {{depthLabel(line.values[line.peak])}} · {{line.peak*2}}분</span>
-        <span v-else>침수 기록 없음</span>
-        <button :aria-label="'지점 '+line.name+' 삭제'" @click="remove(line.slot)"><Trash2/></button>
+    <div class="records" :class="multi?'samples':'series'">
+      <div class="columns" aria-hidden="true">
+        <span>현재 수심</span><span>첫 침수</span><span>최고 수심 · 시각</span><span>누적</span>
       </div>
-      <div v-for="n in vacant" :key="'empty'+n" class="vacant" :style="{gridRow:n}" aria-hidden="true">
+      <div v-for="line in lines" :key="line.slot" :style="{gridRow:line.slot+1}" :class="'record point-'+line.slot">
+        <div v-if="multi" class="current">
+          <b><i/>{{line.name}}</b><strong>{{depthLabel(line.values[index])}}</strong>
+        </div>
+        <button v-else class="current" :aria-label="line.slot===1?'기준 A 지도':'비교 B 지도'"
+          :aria-pressed="layer===(line.slot===1?'a':'b')" @click="layer=line.slot===1?'a':'b'">
+          <b><i/>{{line.name}}</b><strong>{{depthLabel(line.values[index])}}</strong>
+        </button>
+        <button v-if="line.first!==null" class="jump"
+          :aria-label="(multi?'지점 ':'조건 ')+line.name+' 첫 침수 '+line.first*2+'분'"
+          :aria-current="index===line.first?'time':undefined" @click="jump(line.slot,line.first)">
+          {{line.first*2}}분
+        </button>
+        <span v-else class="dry">기록 없음</span>
+        <button v-if="line.values[line.peak]>0" class="jump"
+          :aria-label="(multi?'지점 ':'조건 ')+line.name+' 최고 수심 '+depthLabel(line.values[line.peak])+' '+line.peak*2+'분'"
+          :aria-current="index===line.peak?'time':undefined" @click="jump(line.slot,line.peak)">
+          {{depthLabel(line.values[line.peak])}} · {{line.peak*2}}분
+        </button>
+        <span v-else class="dry">0.0 cm</span>
+        <span class="duration" :title="line.first===end?'종료 시점만 침수 · 누적 0분':undefined">{{
+          line.first===null?'—':line.first===end?'끝만 0분':line.duration+'분'
+        }}</span>
+        <button v-if="multi" class="remove" :aria-label="'지점 '+line.name+' 삭제'" @click="remove(line.slot)"><Trash2/></button>
+      </div>
+      <div v-for="n in vacant" :key="'empty'+n" class="vacant" :style="{gridRow:n+1}" aria-hidden="true">
         {{n}}번 지점 선택 대기
       </div>
-    </div>
-    <div v-else class="series">
-      <button v-for="(line,i) in lines" :key="line.slot" :class="'point-'+line.slot"
-        :aria-label="i?'비교 B 지도':'기준 A 지도'" :aria-pressed="layer===(i?'b':'a')" @click="layer=i?'b':'a'">
-        <b><i/>{{line.name}}</b><strong>{{depthLabel(line.values[index])}}</strong>
-        <span v-if="line.wet.length">최고 {{depthLabel(line.values[line.peak])}} · {{line.peak*2}}분</span>
-        <span v-else>침수 기록 없음</span>
-      </button>
     </div>
     <div class="plot">
       <div class="scale"><span>{{ceiling}} cm</span><span>{{ceiling/2}}</span><span>0</span></div>
@@ -88,12 +105,12 @@ function seek(e:Event){emit('seek',(e.target as HTMLInputElement).valueAsNumber)
   </section>
 </template>
 <style scoped>
-.profile{display:grid;grid-template-columns:310px minmax(0,1fr);gap:4px 24px;font-size:13px;align-items:center}
-.heading,.series button,.axis,.scale{display:flex;align-items:center;gap:8px}
+.profile{--strips:calc(var(--count)*14px);display:grid;grid-template-columns:408px minmax(0,1fr);gap:4px 24px;font-size:13px;align-items:center}
+.heading,.axis,.scale{display:flex;align-items:center;gap:8px}
 .heading b{font-size:14px}
 .heading button:first-child{background:var(--scene-selected);color:var(--scene-ink)}
 .heading button[aria-pressed=true]:not(:first-child){border-color:var(--scene-water);color:var(--scene-water)}
-.heading span,.scale,.axis{color:var(--scene-hint)}
+.scale,.axis{color:var(--scene-hint)}
 button{background:var(--scene-menu);color:inherit;border:1px solid var(--scene-input);padding:4px 8px;min-height:32px}
 button:hover:not(:disabled){color:var(--scene-white);background:var(--scene-over)}
 button[aria-pressed=true]{border-color:currentColor;background:var(--scene-over)}
@@ -101,29 +118,30 @@ button:focus-visible,.track:focus-within{outline:3px solid var(--scene-focus);ou
 .heading button:last-child{margin-left:auto}
 .heading button{padding:4px 8px}
 /* 지점을 추가하거나 삭제해도 지도 크기와 같은 격자의 화면 위치가 바뀌지 않게 한다. */
-.samples{display:grid;grid-template-rows:repeat(3,minmax(29px,auto));gap:4px}
-.samples .vacant{color:var(--scene-hint);font-size:12px;border-bottom-style:dashed}
-.samples>div{display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--scene-edge)}
-.samples button{min-height:28px;padding:4px 8px;border:0;color:var(--scene-white)}
-.samples button:hover{color:var(--scene-focus)}
-.samples button svg{width:16px;height:16px}
-.samples span{margin-left:auto;color:var(--scene-white);font-size:12px}
-.samples strong{font:600 13px var(--number);white-space:nowrap}
-.series{display:grid;gap:4px}
-.series button{justify-content:start;gap:4px;flex-wrap:wrap}
-.series button b,.samples b{display:flex;align-items:center;gap:4px}
-.series button span{margin-left:auto;font-size:12px;color:var(--scene-white);font-weight:400}
-.series i,.samples i{width:16px;border-top:2px solid}
+.records{display:grid;gap:4px;--cols:112px 64px 1fr 52px;font-size:13px;white-space:nowrap;text-align:center}
+.samples{--cols:104px 64px 1fr 52px 32px;grid-template-rows:auto repeat(3,minmax(29px,auto))}
+.columns,.record{display:grid;grid-template-columns:var(--cols);align-items:center;column-gap:4px}
+.columns,.vacant,.dry{color:var(--scene-hint);font-size:12px}
+.record{border-bottom:1px solid var(--scene-edge)}
+.vacant{text-align:left;align-content:center;border-bottom:1px dashed var(--scene-edge)}
+.records button{min-height:28px;padding:0}
+.jump,.remove{background:transparent;border:0}
+.jump{text-decoration:underline;text-underline-offset:3px}
+.jump[aria-current=time]{background:var(--scene-over);font-weight:700;text-decoration:none}
+.remove,.duration{color:var(--scene-white)}
+.remove svg{width:16px;height:16px}
+.current,.current b{display:flex;align-items:center;gap:4px;justify-content:center}
+.current i{width:16px;border-top:2px solid}
 .point-2 b i{border-top-style:dashed}
 .point-3 b i{border-top-style:dotted}
-.series strong{font:600 14px var(--number)}
+.current strong{font:600 13px var(--number)}
 .plot{grid-area:1/2/3/3;position:relative;padding:8px 8px 0 56px}
 .scale{position:absolute;right:calc(100% - 48px);top:0;height:86px;flex-direction:column;align-items:end;white-space:nowrap}
 .scale,.axis{justify-content:space-between;font:12px var(--number)}
 .track{position:relative;height:70px;overflow:visible}
 .track svg{display:block;width:100%;height:100%;overflow:visible}
 .strip{position:relative;height:6px;background:var(--scene-over);margin-top:8px}
-.strip b{position:absolute;right:calc(100% + 8px);top:50%;transform:translateY(-50%)}
+.strip b{position:absolute;right:calc(100% + 28px);font-size:11px;top:50%;transform:translateY(-50%)}
 .strip i{position:absolute;height:100%;min-width:2px;background:currentColor}
 .cursor{position:absolute;top:0;height:calc(100% + var(--strips));border-left:1px solid var(--scene-white)}
 .dot{position:absolute;width:9px;height:9px;background:currentColor;border:2px solid var(--scene-panel);border-radius:50%;transform:translate(-50%,-50%)}
@@ -135,29 +153,40 @@ button:focus-visible,.track:focus-within{outline:3px solid var(--scene-focus);ou
 .axis span:nth-child(2){font:12px var(--body);color:var(--scene-hint)}
 @media(max-width:820px),(max-height:540px){
   .profile{display:block}
-  .series,.samples{margin:4px 0}
-  .samples>div{gap:4px}
+  .records{margin:4px 0}
   .heading{gap:4px}
   .plot{margin-top:8px}
-  .series button{padding:4px}
 }
 @media(max-height:650px){
-  .track{height:46px}
-  .scale{height:62px}
-  .series{gap:4px}
-  .series button span,.heading span{font-size:11px}
-  .series strong,.samples strong{font-size:12px}
-  .samples{gap:0;grid-template-rows:repeat(3,minmax(25px,auto))}
-  .samples button{min-height:24px}
-  .samples span{font-size:11px}
+  .track{height:44px}
+  .scale{height:60px}
+  .records{gap:0}
+  .samples{grid-template-rows:auto repeat(3,minmax(25px,auto))}
+  .records button{min-height:24px}
+}
+@media(max-width:460px),(max-height:540px){
+  .records{--cols:80px 48px 1fr 44px;font-size:12px}
+  .samples{--cols:72px 48px 1fr 40px 24px}
+  .columns,.record{column-gap:0}
+  .columns,.dry,.current strong{font-size:11px}
+  .current b{gap:2px}
+  .current strong{font-family:var(--body);font-variant-numeric:tabular-nums}
+  .current i{width:8px}
+  .jump{font-size:12px}
+  .samples .current{justify-content:space-between;padding-right:4px}
+}
+@media(max-width:355px),(min-width:540px) and (max-width:640px) and (max-height:540px){
+  .jump,.duration{font-size:11px}
 }
 @media(min-width:540px) and (max-height:350px){
-  .heading button,.series button{min-height:28px;padding-block:2px}
-  .plot{margin-top:4px}
-  .samples{margin:0}
-  .multi .track{height:32px}
-  .multi .scale{height:48px}
+  .heading button{min-height:28px;padding-block:2px}
+  .plot{margin-top:0}
+  .records{margin:0}
+  .multi{--strips:calc(var(--count)*12px)}
+  .multi .strip{height:4px}
+  .multi .axis{margin-top:var(--strips)}
+  .multi .track{height:24px}
+  .multi .scale{height:40px}
   .multi .scale span:nth-child(2){display:none}
-  .samples button{padding:0 4px}
 }
 </style>
