@@ -81,6 +81,7 @@ export function parcelWorkbook(s:BandSelection){
 
 export const groupColors=['#0054c8','#cb4500','#00825c','#922fa9','#9c284c','#007783','#805427','#444b5b']
 export type BandComparison={groups:(BandSelection&{slot:number})[],count:number,overlap:number}
+export type GroupSave={pick:BandComparison,clip:boolean,labels:boolean}
 export type ParcelHighlight=BandSelection|BandComparison
 
 // 같은 열의 서로 다른 그룹은 원본 행을 공유할 수 없다.
@@ -117,9 +118,13 @@ export function compareBands(stats:BandStats,report:BandGrouping,indices:number[
   if(groups.length)return {groups,...totals(groups)}
 }
 
-export function comparisonWorkbook({groups,count,overlap}:BandComparison){
+export function verifyComparison({groups,count,overlap}:BandComparison){
   const total=totals(groups)
   if(count!==total.count||overlap!==total.overlap)throw Error('선택 그룹의 합계를 확인하세요.')
+}
+export function comparisonWorkbook(pick:BandComparison){
+  verifyComparison(pick)
+  const {groups,count,overlap}=pick
   const first=groups[0]
   return workbook([{
     title:'그룹 비교',widths:[14,32,12,16,22],

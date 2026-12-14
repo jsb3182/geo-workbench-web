@@ -14,7 +14,7 @@ import {tableKeys,maxLayers,bufferSpec,validDistance,overlayNames,type OverlayMo
 import type {Sheet,AnalysisSheet} from './snapLayers'
 
 const props=defineProps<{layers:Layer[],stack:Sheet[],selections:Record<number,number[]>,busy:boolean}>()
-const emit=defineEmits<{fit:[sheet:Sheet],extent:[rows:Feature[]],closeTable:[],table:[sheet:Sheet,row?:number],save:[layer:Layer,mode:OverlayMode],report:[task:Extract<Task,{action:'impactExcel'|'bandExcel'|'comparisonExcel'|'parcelExport'}>]}>()
+const emit=defineEmits<{fit:[sheet:Sheet],extent:[rows:Feature[]],closeTable:[],table:[sheet:Sheet,row?:number],save:[layer:Layer,mode:OverlayMode],report:[task:Extract<Task,{action:'impactExcel'|'bandExcel'|'comparisonExcel'|'groupPackage'|'parcelExport'}>]}>()
 const overlays=defineModel<AnalysisSheet[]>({required:true})
 type Method=Exclude<OverlayMode,'ring'|'covered'|'partial'>
 const mode=ref<Method>(props.layers.length===1?'dissolve':'intersection')
@@ -411,6 +411,7 @@ function run(task:Task){
       </div>
       <BandTable v-if="sheet.mode==='bands'&&stats" :stats="stats" :source="layers[choices[1].index].rows??[]" :active="sheet.selected?.[0]" :busy="busy"
         @highlight="highlightParcels(sheet,$event)" @open="openParcel($event)"
+        @save-groups="emit('report',{action:'groupPackage',target:layers[choices[1].index],bands:sheet.layer,...$event})"
         @compare="emit('report',{action:'comparisonExcel',pick:$event})" @save-match="saveMatch" @zoom="zoomGroup(sheet,$event)" @save="emit('report',{action:'bandExcel',stats,grouping:$event})"/>
       <strong v-else role="status">{{sheet.rows.length.toLocaleString()}}건 · <template v-if="isImpact(sheet)">필지 전체 </template>{{sheet.area<.001?'0.001 미만':area.format(sheet.area)}} m²</strong>
       <ImpactTable v-if="isImpact(sheet)" :rows="sheet.layer.rows!" :active="sheet.selected?.[0]" @zoom="zoomGroup(sheet,$event)"/>

@@ -13,7 +13,8 @@ import {project} from './snapEngine'
 import {groupKey,type GroupKey} from './groupKey'
 import {validDistances,type BandStats} from './distanceBands'
 import BufferOp from 'jsts/org/locationtech/jts/operation/buffer/BufferOp.js'
-import {bufferSpec,validDistance,webBudget,type Layer,type Attributes} from './snap'
+import {originalFace,verifyComparison,type GroupSave} from './bandSelection'
+import {bufferSpec,validDistance,webBudget,webLimit,type Layer,type Attributes} from './snap'
 
 export type Input={layer:Layer,ids?:number[]}
 
@@ -198,23 +199,90 @@ export function distanceBands(source:Input,target:Input,edges:number[],limits:Li
   return {bands,stats}
 }
 
-// 이번에 계산한 버퍼의 곡선 근사 좌표는 다시 반올림하지 않는다.
-// 다중 면은 조각별로 색인하고 한 필지에 걸릴 수 있는 조각만 합친다.
+// 계산한 띠의 곡선 근사 좌표를 그대로 쓰고 필지에 닿을 수 있는 조각만 합친다.
+function maskFor(surfaces:Layer['faces'],limit:number){
+  const reader=new GeoJSONReader(new GeometryFactory())
+  const raw:Face[]=surfaces.flatMap(g=>polygons(g).map(coordinates=>reader.read({type:'Polygon',coordinates})))
+  // 전체 구간을 저장할 때는 인접한 띠의 내부 경계를 한 번만 없앤 뒤 조각별로 색인한다.
+  const merged=surfaces.length>1?mergeFaces(raw):undefined
+  const parts=merged?Array.from({length:merged.getNumGeometries()},(_,i)=>merged.getGeometryN(i) as Face):raw
+  const find=candidates(parts,limit)
+  return (g:Face)=>{
+    const hits=find(g)
+    return hits.length?mergeFaces(hits.map(j=>parts[j])):undefined
+  }
+}
+
+export type ComparisonExport=GroupSave&{target:Layer,bands:Layer}
+
+function checkArea(actual:number,expected:number){
+  if(!Number.isFinite(actual)||actual<=0||Math.abs(actual-expected)>Math.max(1e-6,expected*1e-9))
+    throw Error('선택한 필지의 면적이 비교표와 다릅니다. 거리 구간을 다시 계산하세요.')
+}
+
+export function comparisonLayer({pick,target,bands,clip,labels}:ComparisonExport,limits:Limits={}):Layer{
+  verifyComparison(pick)
+  const budget={...webBudget,...limits}
+  if(!pick.count||pick.count>budget.features||target.xyOnly===false)throw Error('저장할 2차원 필지 수를 확인하세요.')
+  const {from,to,all}=pick.groups[0]
+  const ranges=bands.rows??[]
+  const edges=ranges.map(r=>Number(r.values.to_m))
+  const index=edges.indexOf(to)
+  if(bands.crs!=='5186'||bands.faces.length!==ranges.length||!validDistances(edges)||
+    ranges.some((r,i)=>r.face!==i||r.values.from_m!==(edges[i-1]??0))||
+    (all?from!==0||to!==edges.at(-1):index<0||from!==(edges[index-1]??0)))
+    throw Error('비교한 거리 구간과 저장할 경계가 다릅니다.')
+  if(labels){
+    const encoder=new TextEncoder()
+    const bytes=pick.groups.reduce((n,g)=>n+encoder.encode(g.value).length*g.count,0)
+    if(bytes>webLimit)throw Error('저장할 속성값이 너무 큽니다. 그룹 값을 제외하세요.')
+  }
+  const mask=maskFor(all?bands.faces:[bands.faces[index]],budget.pairs)
+  const items=pick.groups.flatMap(group=>group.rows.map(r=>({group,r,id:originalFace(target.rows,r.row)})))
+  const faces=project(target,items.map(item=>item.id))
+  const out=result(clip?'선택 그룹 교차 부분':'선택 그룹 전체 필지')
+  const append=writerFor(budget)
+  if(!clip){
+    out.layer.crs=target.crs
+    out.layer.wkt=target.wkt
+  }
+  for(const [i,{group,r,id}] of items.entries()){
+    const face=faces[i],zone=mask(face)
+    if(!zone)throw Error('거리 구간과 겹치지 않는 필지가 있습니다.')
+    checkArea(face.getArea(),r.area)
+    const cut=OverlayOp.intersection(face,zone)
+    checkArea(cut.getArea(),r.overlap)
+    const values:Attributes={group_no:group.slot+1,row_b:r.row,from_m:from,to_m:to,source_m2:r.area,
+      overlap_m2:r.overlap,ratio_pct:Math.min(100,100*r.overlap/r.area)}
+    if(labels){
+      values.group_value=group.value
+      values.value_type=group.kind
+    }
+    if(clip)append(out,cut,values)
+    else{
+      // 전체 경계는 투영을 왕복하지 않고 원본 좌표를 보존한다.
+      out.layer.vertices+=face.getNumPoints()
+      if(out.layer.vertices>budget.vertices)throw Error('결과 정점 수가 한도를 넘었습니다.')
+      out.layer.rows.push({face:i,values:{...values,area_m2:r.area}})
+      out.layer.faces.push(target.faces[id])
+    }
+  }
+  if(out.layer.rows.length!==pick.count)throw Error('선택 필지 수를 확인하세요.')
+  return out.layer
+}
+
 export function impactedParcels(input:Input,region:Layer,limits:Limits={}){
   const {zone,distance_m}=region.rows?.[0]?.values??{}
   if(region.crs!=='5186'||!region.faces.length||!validDistance(distance_m)||(zone!=='ring'&&zone!=='buffer'))
     throw Error('버퍼를 다시 계산해 영향권을 확인하세요.')
   const budget={...webBudget,...limits},append=writerFor(budget)
-  const reader=new GeoJSONReader(new GeometryFactory())
-  const parts:Face[]=region.faces.flatMap(g=>polygons(g).map(coordinates=>reader.read({type:'Polygon',coordinates})))
-  const find=candidates(parts,budget.pairs)
+  const zoneFor=maskFor(region.faces,budget.pairs)
   const {faces,rows}=prepare(input)
   const covered=result('완전 포함'),partial=result('부분 포함')
   let overlap=0
   for(const [i,g] of faces.entries()){
-    const hits=find(g)
-    if(!hits.length)continue
-    const mask=mergeFaces(hits.map(j=>parts[j]))
+    const mask=zoneFor(g)
+    if(!mask)continue
     const full=RelateOp.covers(mask,g)
     const size=g.getArea()
     const amount=full?size:OverlayOp.intersection(g,mask).getArea()
