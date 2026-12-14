@@ -1,7 +1,7 @@
 import {test,expect} from '@playwright/test'
 import {strFromU8,unzipSync} from 'fflate'
 import {groupBands} from '../src/bandGroups'
-import {bandSelection,parcelPackage,parcelWorkbook} from '../src/bandSelection'
+import {bandSelection,parcelPackage,parcelWorkbook,compareBands,comparisonWorkbook} from '../src/bandSelection'
 import type {BandStats} from '../src/distanceBands'
 import type {Layer,Surface} from '../src/snap'
 
@@ -55,4 +55,45 @@ test('선택 엑셀에는 선택 범위와 고유 필지 수를 명시하고 값
   expect(()=>parcelWorkbook({...set,rows:[]})).toThrow()
   expect(()=>parcelWorkbook({...set,overlap:13})).toThrow()
   expect(()=>parcelWorkbook({...set,rows:[set.rows[0],set.rows[0]],overlap:8})).toThrow()
+})
+
+test('다중 비교는 거리 구간을 걸친 원본을 한 번 세고 선택 번호와 0건 그룹을 유지한다',()=>{
+  const all=compareBands(stats,report,[0,-1,1],-1)!
+  expect(all).toMatchObject({count:3,overlap:28})
+  expect(all.groups.map(g=>[g.slot,g.kind,g.value,g.count,g.overlap])).toEqual([[0,'문자','=2+2',2,18],[2,'숫자','1',1,10]])
+  const second=compareBands(stats,report,[0,-1,1],1)!
+  expect(second).toMatchObject({count:2,overlap:12})
+  expect(second.groups[1]).toMatchObject({slot:2,rows:[],count:0,overlap:0})
+  expect(compareBands(stats,report,[-1,-1],1)).toBeUndefined()
+  expect(compareBands(stats,report,[1,2],1)).toMatchObject({count:0,overlap:0})
+  expect(compareBands(stats,report,[1,2],0)?.groups.map(g=>g.kind)).toEqual(['숫자','문자'])
+})
+test('그룹 번호·원본 행이 중복되거나 합계가 맞지 않으면 비교 저장을 막는다',()=>{
+  expect(()=>compareBands(stats,report,[0,0],-1)).toThrow()
+  expect(()=>compareBands(stats,report,[0,3],-1)).toThrow()
+  expect(()=>compareBands(stats,report,[0],2)).toThrow()
+  const pick=()=>compareBands(stats,report,[0,1],-1)!
+  const a=pick()
+  a.groups[1].rows[0].row=2
+  expect(()=>comparisonWorkbook(a)).toThrow()
+  const b=pick()
+  b.groups[1].slot=0
+  expect(()=>comparisonWorkbook(b)).toThrow()
+  const c=pick()
+  c.groups[0].to=25
+  expect(()=>comparisonWorkbook(c)).toThrow()
+  expect(()=>comparisonWorkbook({...pick(),count:5})).toThrow()
+  expect(()=>comparisonWorkbook({...pick(),overlap:3})).toThrow()
+})
+test('비교 엑셀에는 선택한 그룹·필지와 집계 기준만 담고 속성값은 문자로 기록한다',()=>{
+  const pick=compareBands(stats,report,[0,-1,1],1)!
+  const book=unzipSync(comparisonWorkbook(pick))
+  const sheet=(n:number)=>strFromU8(book['xl/worksheets/sheet'+n+'.xml'])
+  expect(sheet(1)).toContain('=2+2')
+  expect(sheet(1)).toContain('선택 합계')
+  expect(sheet(1)).toContain('숫자')
+  expect(sheet(1)).not.toContain('선택밖')
+  expect(sheet(2).match(/<row /g)).toHaveLength(3)
+  expect(sheet(3)).toContain('10~20 m')
+  for(const bytes of Object.values(book))expect(strFromU8(bytes)).not.toMatch(/<f[ >]|원본값제외|비공개|TargetMode="External"/)
 })
