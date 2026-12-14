@@ -117,9 +117,13 @@ export function compareBands(stats:BandStats,report:BandGrouping,indices:number[
   if(groups.length)return {groups,...totals(groups)}
 }
 
-export function comparisonWorkbook({groups,count,overlap}:BandComparison){
+export function verifyComparison({groups,count,overlap}:BandComparison){
   const total=totals(groups)
   if(count!==total.count||overlap!==total.overlap)throw Error('선택 그룹의 합계를 확인하세요.')
+}
+export function comparisonWorkbook(pick:BandComparison){
+  verifyComparison(pick)
+  const {groups,count,overlap}=pick
   const first=groups[0]
   return workbook([{
     title:'그룹 비교',widths:[14,32,12,16,22],
