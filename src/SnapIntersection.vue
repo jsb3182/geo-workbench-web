@@ -2,6 +2,7 @@
 import {computed,markRaw,onBeforeUnmount,ref,shallowRef,watch} from 'vue'
 import {Blend,Combine,ChartColumn,Radius,Download,Eye,EyeOff,ScanSearch,X} from 'lucide-vue-next'
 import type {Feature} from 'geojson'
+import {originalFace,parcelPackage,type BandSelection} from './bandSelection'
 import BandTable from './BandTable.vue'
 import {parseDistances,bandColors,type BandStats} from './distanceBands'
 import ImpactFilter from './ImpactFilter.vue'
@@ -13,7 +14,7 @@ import {tableKeys,maxLayers,bufferSpec,validDistance,overlayNames,type OverlayMo
 import type {Sheet,AnalysisSheet} from './snapLayers'
 
 const props=defineProps<{layers:Layer[],stack:Sheet[],selections:Record<number,number[]>,busy:boolean}>()
-const emit=defineEmits<{fit:[sheet:Sheet],extent:[rows:Feature[]],table:[sheet:Sheet],save:[layer:Layer,mode:OverlayMode],excel:[task:Extract<Task,{action:'impactExcel'|'bandExcel'}>]}>()
+const emit=defineEmits<{fit:[sheet:Sheet],extent:[rows:Feature[]],closeTable:[],table:[sheet:Sheet,row?:number],save:[layer:Layer,mode:OverlayMode],report:[task:Extract<Task,{action:'impactExcel'|'bandExcel'|'parcelExport'}>]}>()
 const overlays=defineModel<AnalysisSheet[]>({required:true})
 type Method=Exclude<OverlayMode,'ring'|'covered'|'partial'>
 const mode=ref<Method>(props.layers.length===1?'dissolve':'intersection')
@@ -82,7 +83,7 @@ watch(criteria,({filter})=>{
 })
 function saveExcel(){
   const filter=criteria.value.filter,rows=impact.value?.rows
-  if(!props.busy&&filter&&rows?.length)emit('excel',{action:'impactExcel',rows,filter,merge:merge.value})
+  if(!props.busy&&filter&&rows?.length)emit('report',{action:'impactExcel',rows,filter,merge:merge.value})
 }
 const region=computed(()=>overlays.value.find(s=>s.mode===zone.value))
 const inputs=computed(()=>single.value?choices.value.slice(0,1):choices.value)
@@ -152,9 +153,29 @@ function remove(i:number){
   }
   if(!overlays.value.length)clear()
 }
+function highlightParcels(result:AnalysisSheet,pick?:BandSelection){
+  result.parcelFocus=undefined
+  if(!pick)return
+  emit('closeTable')
+  const index=choices.value[1].index,target=sheet(index)
+  const ids=pick.rows.map(r=>originalFace(props.layers[index].rows,r.row))
+  result.selected=undefined
+  result.parcelFocus=markRaw({index,ids})
+  target.shown=true
+  if(target.transparency===100)target.transparency=20
+  emit('extent',ids.map(i=>target.rows[i]))
+}
+function openParcel(row:number){
+  emit('table',sheet(choices.value[1].index),row)
+}
+function saveMatch(pick:BandSelection,format:'gpkg'|'xlsx'){
+  if(props.busy)return
+  if(format==='xlsx')emit('report',{action:'parcelExport',format,pick})
+  else emit('report',{action:'parcelExport',format,layer:parcelPackage(pick,props.layers[choices.value[1].index])})
+}
 function zoomGroup(sheet:AnalysisSheet,index:number){
   for(const s of overlays.value)s.selected=undefined
-  sheet.selected=[index]
+  if(!sheet.parcelFocus)sheet.selected=[index]
   sheet.shown=true
   if(sheet.transparency===100)sheet.transparency=0
   emit('extent',[sheet.rows[index]])
@@ -386,7 +407,8 @@ function run(task:Task){
         <button title="결과 삭제" :aria-label="sheet.title+' 삭제'" @click="remove(i)"><X/></button>
       </div>
       <BandTable v-if="sheet.mode==='bands'&&stats" :stats="stats" :source="layers[choices[1].index].rows??[]" :active="sheet.selected?.[0]" :busy="busy"
-        @zoom="zoomGroup(sheet,$event)" @save="emit('excel',{action:'bandExcel',stats,grouping:$event})"/>
+        @highlight="highlightParcels(sheet,$event)" @open="openParcel($event)"
+        @save-match="saveMatch" @zoom="zoomGroup(sheet,$event)" @save="emit('report',{action:'bandExcel',stats,grouping:$event})"/>
       <strong v-else role="status">{{sheet.rows.length.toLocaleString()}}건 · <template v-if="isImpact(sheet)">필지 전체 </template>{{sheet.area<.001?'0.001 미만':area.format(sheet.area)}} m²</strong>
       <ImpactTable v-if="isImpact(sheet)" :rows="sheet.layer.rows!" :active="sheet.selected?.[0]" @zoom="zoomGroup(sheet,$event)"/>
       <label class="opacity">투명도<input type="range" min="0" max="100" v-model.number="sheet.transparency" :aria-label="sheet.title+' 투명도'">

@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import {computed,ref,watch} from 'vue'
+import {computed,nextTick,ref,watch} from 'vue'
 import {ChevronLeft,ChevronRight,X,ScanSearch,Table2} from 'lucide-vue-next'
 import {tableKeys,type Layer,type SourceRow} from './snap'
 
-const props=defineProps<{layer:Layer,selected:number[],busy:string,error:string,available:boolean,projected:boolean}>()
+const props=defineProps<{layer:Layer,jump?:{row:number},selected:number[],busy:string,error:string,available:boolean,projected:boolean}>()
 const emit=defineEmits<{close:[],select:[ids:number[]],zoom:[],save:[format:'gpkg'|'shp']}>()
 const query=ref(''),field=ref(-1),page=ref(0),only=ref(false)
+const body=ref<HTMLElement>()
 const size=25
 const all=computed(()=>props.layer.rows||[])
 const keys=computed(()=>tableKeys(all.value))
@@ -39,6 +40,18 @@ const pages=computed(()=>Math.max(1,Math.ceil(matches.value.length/size)))
 const visible=computed(()=>matches.value.slice(page.value*size,(page.value+1)*size))
 watch([query,field,only],()=>page.value=0)
 watch(pages,n=>page.value=Math.min(page.value,n-1))
+watch(()=>props.jump,async jump=>{
+  if(!jump)return
+  query.value=''
+  field.value=-1
+  only.value=false
+  await nextTick()
+  page.value=Math.floor((jump.row-1)/size)
+  await nextTick()
+  const input=body.value?.querySelector<HTMLInputElement>('tr[aria-current="true"] input')
+  input?.focus({preventScroll:true})
+  input?.scrollIntoView({block:'center',inline:'nearest'})
+},{immediate:true})
 function toggle(id?:number){
   if(id===undefined)return
   const next=new Set(chosen.value)
@@ -62,11 +75,11 @@ function toggle(id?:number){
       <button :disabled="!selected.length" @click="emit('select',[])">선택 해제</button>
     </div>
     <div v-if="error||busy||!available||keys.length>256" role="status">{{error||busy||(!available?'레이어를 표시하고 좌표계를 확인하세요.':'처음 256개 필드까지 표시합니다.')}}</div>
-    <div class="table-body">
+    <div ref="body" class="table-body">
       <table>
         <thead><tr><th>행 / ID</th><th v-for="k in fields" :key="k">{{k.slice(0,100)}}</th></tr></thead>
         <tbody>
-          <tr v-for="i in visible" :key="i" :aria-selected="chosen.has(all[i].face??-1)" @click="toggle(all[i].face)">
+          <tr v-for="i in visible" :key="i" :aria-current="jump?.row===i+1?'true':undefined" :aria-selected="chosen.has(all[i].face??-1)" @click="toggle(all[i].face)">
             <td><input type="checkbox" :aria-label="(i+1)+'행 선택'" :checked="chosen.has(all[i].face??-1)" :disabled="all[i].face===undefined" @click.stop @change="toggle(all[i].face)">{{all[i].fid??i+1}} {{all[i].face===undefined?'도형 없음':''}}</td>
             <td v-for="k in fields" :key="k" :title="cell(all[i],k).slice(0,2048)">{{cell(all[i],k).slice(0,512)}}</td>
           </tr>
@@ -99,7 +112,8 @@ th{position:sticky;top:0;background:var(--surface);z-index:1}
 td:first-child,th:first-child{position:sticky;left:0;max-width:154px;background:inherit}
 th:first-child{background:var(--surface);z-index:2}
 tbody tr{background:var(--paper);cursor:pointer}
-tr[aria-selected=true],tr:hover{background:var(--selected)}
+tr[aria-current=true]{outline:2px solid var(--action);outline-offset:-2px}
+tr[aria-current=true],tr[aria-selected=true],tr:hover{background:var(--selected)}
 tr[aria-selected=true] td:first-child{color:var(--action);font-weight:700}
 input[type=checkbox]{width:16px;height:16px;min-height:0;vertical-align:middle;margin-right:8px;accent-color:var(--action)}
 [role=status]{color:var(--secondary)}

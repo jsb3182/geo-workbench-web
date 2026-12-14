@@ -1,0 +1,65 @@
+# CHECK_QGIS=1로 impacts-ui 시험을 실행한 뒤 원본 지오메트리와 엑셀을 독립적으로 대조한다.
+from math import isclose
+from pathlib import Path
+
+from openpyxl import load_workbook
+from qgis.core import QgsApplication, QgsGeometry, QgsVectorLayer
+
+
+def compare():
+    root = Path("build")
+
+    def read(name):
+        layer = QgsVectorLayer(str(root / name), name, "ogr")
+        assert layer.isValid() and layer.crs().authid() == "EPSG:5186", name
+        return layer
+
+    source = read("p23-a.geojson")
+    target = read("p27-parcels.geojson")
+    subset = read("p27-selected.gpkg")
+    assert subset.featureCount() == 2
+    geoms = [f.geometry() for f in source.getFeatures()]
+
+    def buffer(distance):
+        return QgsGeometry.unaryUnion([g.buffer(distance, 12) for g in geoms])
+
+    mask = buffer(4).difference(buffer(2))
+    expected = {}
+    for f in target.getFeatures():
+        if f.hasGeometry() and f["지목"] == "=2+2":
+            shape = f.geometry()
+            overlap = shape.intersection(mask).area()
+            if overlap > 0:
+                expected[int(f["행"])] = (shape, overlap)
+    assert sorted(expected) == [3, 29]
+    book = load_workbook(root / "p27-selected.xlsx")
+    assert book.sheetnames == ["선택 필지", "선택 기준"]
+    rows, settings = book.worksheets
+    assert rows.auto_filter.ref == "A1:D3" and rows.freeze_panes == "A2"
+    assert all(c.data_type != "f" and not c.hyperlink for sheet in book for row in sheet for c in row)
+    meta = dict(settings.values)
+    assert meta["속성 열"] == "지목" and meta["속성값"] == "=2+2"
+    assert meta["선택 범위"] == "2~4 m" and meta["고유 필지 수"] == 2
+    assert meta["교차 면적 합계(㎡)"] == 12
+    xlsx = {row[0]: row[1:] for row in list(rows.values)[1:]}
+    assert list(xlsx) == sorted(expected)
+    for f in subset.getFeatures():
+        row = int(f["row_b"])
+        original, amount = expected.pop(row)
+        assert f.geometry().symDifference(original).area() < 1e-6
+        assert (f["from_m"], f["to_m"], f["n_parcels"]) == (2, 4, 2)
+        assert isclose(f["area_m2"], original.area()) and isclose(f["overlap_m2"], amount)
+        ratio = amount / original.area()
+        assert isclose(f["ratio_pct"], 100 * ratio)
+        assert xlsx[row] == (original.area(), amount, ratio)
+    assert not expected
+    book.close()
+    print("QGIS 원본 3·29행 경계, 2~4m 교차 합계 12㎡, 엑셀 두 시트 일치")
+
+
+app = QgsApplication([], False)
+app.initQgis()
+try:
+    compare()
+finally:
+    app.exitQgis()

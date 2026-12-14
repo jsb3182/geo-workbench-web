@@ -4,7 +4,7 @@ import {collection} from './geo'
 import type {Layer,OverlayMode} from './snap'
 
 export type Sheet={index:number,color:string,palette?:string[],shown:boolean,transparency:number,rows:Feature[],selected?:number[]}
-export type AnalysisSheet=Sheet&{mode:OverlayMode,title:string,area:number,layer:Layer}
+export type AnalysisSheet=Sheet&{mode:OverlayMode,title:string,area:number,layer:Layer,parcelFocus?:{index:number,ids:number[]}}
 const palette=['#145bcc','#b2500d','#047567','#a32356','#287b26','#78532c','#24637a','#96352e']
 export function makeSheet(index:number,rows:Feature[],existing:Sheet[]):Sheet{
   const color=palette.find(c=>!existing.some(v=>v.color===c))!
