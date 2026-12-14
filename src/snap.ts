@@ -39,7 +39,7 @@ export type Preview={
   beforeArea:number,afterArea:number,vertexDiff:number,matchPercent:number
 }
 export type Edit=Index&{geometry:Surface}
-export const overlayNames={intersection:'교차',clip:'잘라내기',difference:'차집합',dissolve:'디졸브'} as const
+export const overlayNames={intersection:'교차',clip:'잘라내기',difference:'차집합',dissolve:'디졸브',buffer:'버퍼',ring:'바깥 띠'} as const
 export type OverlayMode=keyof typeof overlayNames
 // 표와 디졸브의 기준 열 목록을 같은 순서로 제한한다. 한 열 더 읽어 잘림을 알린다.
 export function tableKeys(rows:SourceRow[]){
@@ -51,6 +51,7 @@ export function tableKeys(rows:SourceRow[]){
   return [...names]
 }
 export type Task=
+  |{action:'buffer',a:import('./layerIntersection').Input,distance:number,merge:boolean}
   |{action:'dissolve',a:import('./layerIntersection').Input,field:string|null}
   |{action:'overlay',split:boolean,a:import('./layerIntersection').Input,b:import('./layerIntersection').Input}
   |{action:'read',files:File[],remaining:number,available:number,used:Usage}
