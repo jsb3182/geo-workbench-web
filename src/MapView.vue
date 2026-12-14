@@ -52,6 +52,11 @@ function region(e:Event){
   globe.fly(regionView(name,w,h))
   select.value=''
 }
+function originalStreet(p:XY){
+  buildings.value=true
+  tilt.value=56
+  globe?.fly({center:p,zoom:17.5,bearing:0})
+}
 function streetTarget(p:XY){
   tilt.value=52
   globe?.fly({center:p,zoom:16,bearing:0})
@@ -274,7 +279,7 @@ onBeforeUnmount(()=>{animate=undefined;tagVisibility.disconnect();observer.disco
       <button aria-label="오른쪽 회전" title="오른쪽 30도 회전" @click="navigate(0,30)"><RotateCw/></button>
     </template>
   </div>
-  <StreetView v-if="three&&street" :center="street" :token="token" :real="active" :flood="rainfall" :terrain="sampleTerrain" :terrain-ready="ready&&!loading" @target="streetTarget" @close="street=undefined"/>
+  <StreetView v-if="three&&street" :center="street" :token="token" :real="active" :flood="rainfall" :terrain="sampleTerrain" :terrain-ready="ready&&!loading" @target="streetTarget" @original="originalStreet" @close="street=undefined"/>
   <SceneClock ref="clock" v-if="three&&ready&&!loading" :key="String(active)" :real="active" :suspended="!!street" @frame="frame" @locate="locate" @simulate="openStreet(true)"/>
   <div v-if="three" class="scene-tools" aria-label="3D 보기 설정">
     <select v-if="active" aria-label="전국 주요 시점" class="region" :disabled="loading" @change="region">

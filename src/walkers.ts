@@ -1,8 +1,9 @@
 import * as T from 'three'
 import {poseAt,type Path} from './streetData'
+import type {HeightAt} from './streetGround'
 
 // 보폭은 미터로 계산한다. 발이 디딘 동안 몸만 앞으로 가고, 다른 발은 무릎을 굽혀 넘긴다.
-export function walkers(scene:T.Scene,paths:Path[],demo:boolean){
+export function walkers(scene:T.Scene,paths:Path[],demo:boolean,atGround:HeightAt){
   const tops=['#CF5939','#2e455f','#e5af42','#e4ece9','#b14752','#348784','#e8c4b5','#54557f']
   const pants=['#334054','#395777','#776459','#263341','#434348']
   const hair=['#362829','#493934','#322e2c','#55362b']
@@ -39,7 +40,7 @@ export function walkers(scene:T.Scene,paths:Path[],demo:boolean){
     for(const {path,n,start,speed,scale} of people){
       const at=start+speed*seconds,p=poseAt(path,at)
       const phase=(at/(1.34*scale)+n*.19)%1
-      const y=demo&&Math.abs(p.x)>5.49&&Math.abs(p.z)>5.49?.13:0
+      const y=demo&&Math.abs(p.x)>5.49&&Math.abs(p.z)>5.49?.13:atGround(p.x,p.z)
       root.position.set(p.x,y,p.z);root.rotation.y=p.angle;root.scale.setScalar(scale);root.updateMatrix()
       const top=tops[n%tops.length],trousers=pants[n%5],face=skin[n%4],cap=hair[n%4]
       const hip=.924-.045*Math.cos(phase*4*Math.PI)

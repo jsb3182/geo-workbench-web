@@ -29,9 +29,9 @@ async function streetFixture(page:Page,baseURL:string|undefined,start:string){
         start(){vw.ws3dInitCallBack()}
       }}
       window.viewer={scene:{canvas:{clientHeight:600},terrainProvider:{},globe:{getHeight:nop},renderError:{addEventListener:nop},requestRender:nop},
-        imageryLayers:{addImageryProvider:nop,remove:nop},camera:{getPickRay:nop,pickEllipsoid:()=>({}),moveEnd:{addEventListener:nop},frustum:{fovy:1},lookAt:nop,lookAtTransform:nop,cancelFlight:nop},
+        imageryLayers:{addImageryProvider:nop,remove:nop},camera:{getPickRay:nop,pickEllipsoid:()=>({}),moveEnd:{addEventListener:nop},frustum:{fovy:1},lookAt:p=>parent.focusPoint=p,lookAtTransform:nop,cancelFlight:nop},
         clock:{},isDestroyed:()=>false,destroy:nop}
-      window.Cesium={Math:{toRadians:x=>x,toDegrees:x=>x},Cartesian3:{fromDegrees:nop,clone:nop},Cartographic:{fromDegrees:nop,fromCartesian:()=>({longitude:129.16,latitude:35.16})},
+      window.Cesium={Math:{toRadians:x=>x,toDegrees:x=>x},Cartesian3:{fromDegrees:(x,y)=>[x,y],clone:nop},Cartographic:{fromDegrees:nop,fromCartesian:()=>({longitude:129.16,latitude:35.16})},
         ScreenSpaceEventHandler:class{setInputAction(fn,id){if(id===1)window.selectPoint=fn}destroy(){}},ScreenSpaceEventType:{LEFT_CLICK:1},Matrix4:{},
         Color:{fromCssColorString:()=>({withAlpha:nop})},JulianDate:{clone:nop,fromDate:nop},
         UrlTemplateImageryProvider:Id,HeadingPitchRange:Id,EllipsoidTerrainProvider:Id,
@@ -53,9 +53,10 @@ async function streetFixture(page:Page,baseURL:string|undefined,start:string){
       const response:any={status:'OK'}
       const point={x:'126.55',y:'33.25'}
       if(box){
-        const [x,z]=box.slice(4,-1).split(',').map(Number)
-        const ring=[[x,z],[x+.0001,z],[x+.0001,z+.0001],[x,z+.0001],[x,z]]
-        response.result={featureCollection:{features:[{geometry:{type:'Polygon',coordinates:[ring]},properties:{gro_flo_co:3}}]}}
+        const [w,s,e,n]=box.slice(4,-1).split(',').map(Number)
+        const x=(w+e)/2+.00007,z=(s+n)/2,a=.00015
+        const ring=[[x-a,z-a],[x+a,z-a],[x+a,z+a],[x-a,z+a],[x-a,z-a]]
+        response.result={featureCollection:{features:[{geometry:{type:'Polygon',coordinates:[ring]},properties:{gro_flo_co:3,rd_nm:'가상길',buld_nm:'건물 예시'}}]}}
       }else if(q.get('query')==='없는장소')response.status='NOT_FOUND'
       else if(q.get('query'))response.result={items:[{title:'서귀포 예시',point,address:{road:'가상길 5'}}]}
       else response.result={point}
@@ -143,4 +144,66 @@ test('지형 침수의 강우·감수 재생과 지역 전환, 지형 누락 시
   expect((west+east)/2).toBeCloseTo(129.16,4)
   expect((south+north)/2).toBeCloseTo(35.16,4)
   await expect(modal.locator('canvas')).toHaveCount(0)
+})
+
+test('거리 실제 지형과 위성·기본지도 전환, 건물 표시, 원본 3D 복귀와 영상 실패를 확인한다',async({page,baseURL})=>{
+  await streetFixture(page,baseURL,'street')
+  const modal=page.getByRole('dialog',{name:'3D 거리 상세'})
+  const btn=(name:string)=>modal.getByRole('button',{name,exact:true})
+  await page.setViewportSize({width:1280,height:720})
+  const calls:string[]=[]
+  const tile=await page.evaluate(()=>{
+    const canvas=document.createElement('canvas')
+    canvas.width=canvas.height=256
+    const ctx=canvas.getContext('2d')!
+    ctx.fillStyle='#648165';ctx.fillRect(0,0,256,256)
+    return canvas.toDataURL('image/png').split(',')[1]
+  })
+  await page.route('https://api.vworld.kr/req/wmts/**',route=>{
+    const url=new URL(route.request().url())
+    if(!url.pathname.includes('/Satellite/'))return route.abort()
+    calls.push(url.hostname)
+    return route.fulfill({headers:{'Access-Control-Allow-Origin':'*'},contentType:'image/png',
+      body:Buffer.from(tile,'base64')})
+  })
+  await btn('브이월드 건물 불러오기').click()
+  await expect(modal.locator('canvas')).toBeVisible()
+  await expect(modal.locator('.source')).toContainText('지형 L14')
+  await expect(btn('위성영상')).toHaveAttribute('aria-pressed','true')
+  expect(calls.length).toBeGreaterThan(0)
+  await modal.locator('canvas').click({position:{x:640,y:360}})
+  await expect(modal.locator('.info')).toContainText('가상길')
+  await expect(modal.locator('.info')).toContainText('지상 3층')
+  await btn('건물 표시').click()
+  await expect(btn('건물 표시')).toHaveAttribute('aria-pressed','false')
+  await expect(modal.locator('.info')).toHaveCount(0)
+  await btn('기본지도').click()
+  await expect(modal.getByRole('status')).toContainText('지형')
+  await expect(btn('지형')).toHaveAttribute('aria-pressed','true')
+  await btn('위성영상').click()
+  await expect(btn('위성영상')).toHaveAttribute('aria-pressed','true')
+  await page.setViewportSize({width:360,height:740})
+  expect(await modal.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true)
+  await btn('다른 지역').click()
+  await page.evaluate(()=>{(window as any).missing=true})
+  await btn('브이월드 건물 불러오기').click()
+  await expect(modal.locator('.source')).toContainText('평면 표시')
+  await btn('브이월드 원본 3D').click()
+  await expect(modal).toHaveCount(0)
+  await expect(page.locator('.map')).toHaveAttribute('data-view','브이월드 3D')
+})
+
+test('원본 3D로 돌아가면 구역 중심 대신 선택한 건물 중심으로 이동한다',async({page,baseURL})=>{
+  await page.setViewportSize({width:1280,height:720})
+  await streetFixture(page,baseURL,'street')
+  const modal=page.getByRole('dialog',{name:'3D 거리 상세'})
+  await modal.getByLabel('지역 바로가기').selectOption({label:'부산 해운대'})
+  await modal.getByRole('button',{name:'브이월드 건물 불러오기'}).click()
+  await modal.locator('canvas').click({position:{x:640,y:360}})
+  await expect(modal.locator('.info')).toContainText('건물 예시')
+  await modal.getByRole('button',{name:'브이월드 원본 3D'}).click()
+  await expect(modal).toHaveCount(0)
+  const [x,y]=await page.evaluate(()=>(window as any).focusPoint)
+  expect(x).toBeCloseTo(places['부산 해운대'][0]+.00007,5)
+  expect(y).toBeCloseTo(places['부산 해운대'][1],5)
 })
