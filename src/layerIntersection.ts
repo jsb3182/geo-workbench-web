@@ -1,5 +1,8 @@
 import type {Geometry,MultiPolygon} from 'geojson'
 import STRtree from 'jsts/org/locationtech/jts/index/strtree/STRtree.js'
+import GeoJSONReader from 'jsts/org/locationtech/jts/io/GeoJSONReader.js'
+import GeometryFactory from 'jsts/org/locationtech/jts/geom/GeometryFactory.js'
+import RelateOp from 'jsts/org/locationtech/jts/operation/relate/RelateOp.js'
 import GeoJSONWriter from 'jsts/org/locationtech/jts/io/GeoJSONWriter.js'
 import OverlayOp from 'jsts/org/locationtech/jts/operation/overlay/snap/SnapIfNeededOverlayOp.js'
 import CascadedPolygonUnion from 'jsts/org/locationtech/jts/operation/union/CascadedPolygonUnion.js'
@@ -137,20 +140,61 @@ export function bufferLayer(input:Input,distance:number,merge:boolean,limits:Lim
   return {buffer,ring,sourceArea}
 }
 
+function candidates(faces:Face[],limit:number){
+  const index=new STRtree()
+  faces.forEach((g,i)=>index.insert(g.getEnvelopeInternal(),i))
+  let pairs=0
+  return (g:Face)=>{
+    const hits:number[]=index.query(g.getEnvelopeInternal()).toArray()
+    pairs+=hits.length
+    if(pairs>limit)throw Error('분석 후보 쌍이 한도를 넘었습니다. 면을 더 적게 선택하세요.')
+    return hits.sort((x,y)=>x-y)
+  }
+}
+
+// 이번에 계산한 버퍼의 곡선 근사 좌표는 다시 반올림하지 않는다.
+// 다중 면은 조각별로 색인하고 한 필지에 걸릴 수 있는 조각만 합친다.
+export function impactedParcels(input:Input,region:Layer,limits:Limits={}){
+  const {zone,distance_m}=region.rows?.[0]?.values??{}
+  if(region.crs!=='5186'||!region.faces.length||!validDistance(distance_m)||(zone!=='ring'&&zone!=='buffer'))
+    throw Error('버퍼를 다시 계산해 영향권을 확인하세요.')
+  const budget={...webBudget,...limits},append=writerFor(budget)
+  const reader=new GeoJSONReader(new GeometryFactory())
+  const parts:Face[]=region.faces.flatMap(g=>polygons(g).map(coordinates=>reader.read({type:'Polygon',coordinates})))
+  const find=candidates(parts,budget.pairs)
+  const {faces,rows}=prepare(input)
+  const covered=result('완전 포함'),partial=result('부분 포함')
+  let overlap=0
+  for(const [i,g] of faces.entries()){
+    const hits=find(g)
+    if(!hits.length)continue
+    const mask=mergeFaces(hits.map(j=>parts[j]))
+    const full=RelateOp.covers(mask,g)
+    const size=g.getArea()
+    const amount=full?size:OverlayOp.intersection(g,mask).getArea()
+    if(amount===0)continue
+    if(!Number.isFinite(amount)||amount<0||amount>size+Math.max(1e-6,size*1e-9))
+      throw Error('필지와 영향권의 교차 면적을 확인하세요.')
+    const overlap_m2=Math.min(size,amount)
+    append(full?covered:partial,g,{
+      row_b:rows[i],zone,distance_m,coverage:full?'covered':'partial',
+      overlap_m2,ratio_pct:overlap_m2/size*100
+    })
+    overlap+=overlap_m2
+  }
+  return {covered,partial,checked:faces.length,overlap}
+}
+
 // 교차는 각 쌍을 유지한다. 자를 때는 해당 A에 닿을 수 있는 B들만 먼저 합친다.
 function analyze(left:Input,right:Input,split:boolean,limits:Limits){
   const budget={...webBudget,...limits}
   const a=prepare(left),b=prepare(right)
-  const index=new STRtree()
-  b.faces.forEach((g,i)=>index.insert(g.getEnvelopeInternal(),i))
+  const find=candidates(b.faces,budget.pairs)
   const inside=result(split?'잘라내기':'교차 영역'),outside=result('차집합')
-  let pairs=0,inputArea=0
+  let inputArea=0
   const append=writerFor(budget)
   for(const [i,g] of a.faces.entries()){
-    const hits:number[]=index.query(g.getEnvelopeInternal()).toArray()
-    pairs+=hits.length
-    if(pairs>budget.pairs)throw Error('분석 후보 쌍이 한도를 넘었습니다. 면을 더 적게 선택하세요.')
-    hits.sort((x,y)=>x-y)
+    const hits=find(g)
     const row_a=a.rows[i]
     if(!split){
       for(const j of hits)append(inside,OverlayOp.intersection(g,b.faces[j]),{row_a,row_b:b.rows[j]})
