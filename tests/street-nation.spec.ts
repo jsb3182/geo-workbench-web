@@ -15,7 +15,10 @@ test('전국 대표 도시와 섬의 바로가기는 서로 다른 거리 조회
 })
 
 async function streetFixture(page:Page,baseURL:string|undefined,start:string){
-  test.setTimeout(55000)
+  test.setTimeout(65000)
+  // 배경 타일과 선택 검사는 정지된 화면에서 실행한다. 보행 애니메이션은 별도 시험한다.
+  await page.emulateMedia({reducedMotion:'reduce'})
+  if(start==='street')await page.setViewportSize({width:880,height:560})
   const base='https://geo-workbench-33r.pages.dev'
   const key=crypto.randomUUID()
   await page.context().route('**/*',async route=>{
@@ -106,7 +109,6 @@ test('거리에서 지역을 바꾸면 새 좌표로만 조회하고 검색 실�
 })
 
 test('지형 침수의 강우·감수 재생과 지역 전환, 지형 누락 시 결과 차단',async({page,baseURL})=>{
-  await page.emulateMedia({reducedMotion:'reduce'})
   await streetFixture(page,baseURL,'flood')
   const modal=page.getByRole('dialog',{name:'3D 거리 상세'})
   const button=(name:string)=>modal.getByRole('button',{name,exact:true})
@@ -150,7 +152,6 @@ test('거리 실제 지형과 위성·기본지도 전환, 건물 표시, 원본
   await streetFixture(page,baseURL,'street')
   const modal=page.getByRole('dialog',{name:'3D 거리 상세'})
   const btn=(name:string)=>modal.getByRole('button',{name,exact:true})
-  await page.setViewportSize({width:1280,height:720})
   const calls:string[]=[]
   const tile=await page.evaluate(()=>{
     const canvas=document.createElement('canvas')
@@ -169,16 +170,19 @@ test('거리 실제 지형과 위성·기본지도 전환, 건물 표시, 원본
   await btn('브이월드 건물 불러오기').click()
   await expect(modal.locator('canvas')).toBeVisible()
   await expect(modal.locator('.source')).toContainText('지형 L14')
+  // 첫 화면이 그려진 뒤에도 영상 요청은 진행 중일 수 있다. 요청 제한 10초 이후의 실패도 구분한다.
+  await expect.poll(()=>calls.length).toBeGreaterThan(0)
+  await expect(modal.locator('.notice-text').filter({hasText:'불러오는 중'})).toHaveCount(0,{timeout:14000})
+  await expect(modal.locator('.notice-text')).toHaveCount(0)
   await expect(btn('위성영상')).toHaveAttribute('aria-pressed','true')
-  expect(calls.length).toBeGreaterThan(0)
-  await modal.locator('canvas').click({position:{x:640,y:360}})
+  await modal.locator('canvas').click({position:{x:440,y:280}})
   await expect(modal.locator('.info')).toContainText('가상길')
   await expect(modal.locator('.info')).toContainText('지상 3층')
   await btn('건물 표시').click()
   await expect(btn('건물 표시')).toHaveAttribute('aria-pressed','false')
   await expect(modal.locator('.info')).toHaveCount(0)
   await btn('기본지도').click()
-  await expect(modal.getByRole('status')).toContainText('지형')
+  await expect(modal.getByRole('status')).toContainText('실패 · 지형 표시',{timeout:14000})
   await expect(btn('지형')).toHaveAttribute('aria-pressed','true')
   await btn('위성영상').click()
   await expect(btn('위성영상')).toHaveAttribute('aria-pressed','true')
@@ -194,12 +198,11 @@ test('거리 실제 지형과 위성·기본지도 전환, 건물 표시, 원본
 })
 
 test('원본 3D로 돌아가면 구역 중심 대신 선택한 건물 중심으로 이동한다',async({page,baseURL})=>{
-  await page.setViewportSize({width:1280,height:720})
   await streetFixture(page,baseURL,'street')
   const modal=page.getByRole('dialog',{name:'3D 거리 상세'})
   await modal.getByLabel('지역 바로가기').selectOption({label:'부산 해운대'})
   await modal.getByRole('button',{name:'브이월드 건물 불러오기'}).click()
-  await modal.locator('canvas').click({position:{x:640,y:360}})
+  await modal.locator('canvas').click({position:{x:440,y:280}})
   await expect(modal.locator('.info')).toContainText('건물 예시')
   await modal.getByRole('button',{name:'브이월드 원본 3D'}).click()
   await expect(modal).toHaveCount(0)
