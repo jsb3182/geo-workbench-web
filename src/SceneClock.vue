@@ -5,7 +5,7 @@ import {clockText,depthColors,exampleFlood,floodBytes,koreaTime,kstDay,readFlood
 import type {FrameState} from './sceneRender'
 
 const props=defineProps<{real:boolean,suspended?:boolean}>()
-const emit=defineEmits<{frame:[value?:FrameState],locate:[water:Flood]}>()
+const emit=defineEmits<{frame:[value?:FrameState],locate:[water:Flood],simulate:[]}>()
 const folded=ref(false),sun=ref(true),date=ref(kstDay()),minute=ref(900),shadows=ref(false)
 const index=ref(0),peak=ref(2),water=shallowRef<Flood>(),sample=ref(false)
 const playing=ref(false),speed=ref(1),error=ref(''),reading=ref(false)
@@ -13,6 +13,15 @@ const end=computed(()=>sun.value?1439:(water.value?.times.length??1)-1)
 const label=computed(()=>sun.value?clockText(minute.value):water.value?.times[index.value]||'—')
 const stats=computed(()=>water.value?summary(water.value,index.value):undefined)
 let ticket=0
+const picking=ref(false)
+function cancelPick(){picking.value=false}
+function takePick(){
+  const active=picking.value
+  cancelPick()
+  return active
+}
+defineExpose({takePick})
+watch([sun,folded,()=>props.suspended],cancelPick)
 function stop(){playing.value=false}
 watch(()=>props.suspended,paused=>{if(paused)stop()})
 function mode(day:boolean){
@@ -39,6 +48,7 @@ function setTime(event:Event){
   else index.value=value
 }
 async function load(event:Event){
+  cancelPick()
   const input=event.target as HTMLInputElement
   const file=input.files?.[0]
   input.value=''
@@ -103,6 +113,8 @@ onBeforeUnmount(()=>{ticket++;document.removeEventListener('visibilitychange',hi
         <label><input type="checkbox" v-model="shadows">그림자</label>
       </div>
       <div v-if="!sun" class="settings-row">
+        <button v-if="real" class="play" @click="stop();emit('simulate')"><Waves/>지형 침수 실험</button>
+        <button v-if="real" class="load" :aria-pressed="picking" @click="stop();picking=!picking">{{picking?'선택 취소':'지도에서 선택'}}</button>
         <label v-if="sample">수위
           <select aria-label="최고 가상 수위" v-model.number="peak">
             <option v-for="h in [1,2,3]" :key="h" :value="h">{{h}} m</option>
@@ -112,8 +124,9 @@ onBeforeUnmount(()=>{ticket++;document.removeEventListener('visibilitychange',hi
         <label class="load"><FileUp/>{{reading?'읽는 중':'침수심 파일'}}<input aria-label="침수심 GeoJSON" type="file" accept=".geojson" @change="load"></label>
         <button v-if="water&&!sample" @click="emit('locate',water)" title="실제 지도에서는 해당 지역의 브이월드 타일을 받습니다">위치로</button>
       </div>
-      <p v-if="error" role="alert">{{error}}</p>
-      <p v-else-if="!sun&&!water">시간별 수심이 있는 GeoJSON을 여세요. 이 탭에서만 읽습니다. <a href="./guides/spatial-analysis/#scene" target="_blank" rel="noopener">파일 형식</a></p>
+      <p v-if="picking" role="status">3D 지도에서 침수 실험의 중심을 누르세요.</p>
+      <p v-else-if="error" role="alert">{{error}}</p>
+      <p v-else-if="!sun&&!water"><template v-if="real">지형 침수 실험에서 지역과 강우 조건을 선택하거나 </template>시간별 수심이 있는 GeoJSON을 여세요. 이 탭에서만 읽습니다. <a href="./guides/spatial-analysis/#scene" target="_blank" rel="noopener">파일 형식</a></p>
       <div v-if="!sun&&water&&stats" class="measure">
         <span>{{sample?'가상':'입력'}} 최대 {{stats.max.toFixed(2)}} m</span>
         <span>{{sample?'침수 격자':'침수 구역'}} {{stats.wet.toLocaleString('ko-KR')}}개</span>

@@ -1,0 +1,110 @@
+import {xy,type XY} from './geo'
+import {streetBox,type Building} from './streetData'
+
+export const side=80,spacing=4,half=side*spacing/2
+export type Basin={size:number,ground:Float64Array,blocked:Uint8Array}
+export type Conditions={rain:number,duration:number,loss:number}
+export type DepthFrame={depth:Float32Array,max:number,area:number}
+export type Terrain={heights:Float64Array,level:number}
+export type District=Terrain&{buildings:Building[],field:Basin}
+
+export function terrainPoints(center:XY){
+  streetBox(center)
+  const [x,y]=xy(center,4326,5186)
+  return Array.from({length:(side+1)**2},(_,i)=>
+    xy([x-half+i%(side+1)*spacing,y+half-Math.floor(i/(side+1))*spacing],5186,4326))
+}
+
+// 건물과 같은 미터 좌표계에서 격자 중심을 검사한다. 안뜰은 짝수·홀수 규칙으로 제외한다.
+export function basin(heights:Float64Array,buildings:Building[]):Basin{
+  if(heights.length!==(side+1)**2||heights.some(v=>!Number.isFinite(v)||v< -500||v>4000))
+    throw Error('지형 높이가 비어 있거나 범위를 벗어났습니다. 위치를 옮겨 다시 시도하세요.')
+  const ground=new Float64Array(side*side),blocked=new Uint8Array(ground.length)
+  for(let j=0;j<side;j++){
+    for(let i=0;i<side;i++){
+      const k=j*(side+1)+i
+      ground[j*side+i]=(heights[k]+heights[k+1]+heights[k+side+1]+heights[k+side+2])/4
+    }
+    const z=(j+.5)*spacing-half
+    for(const {rings} of buildings){
+      const cuts:number[]=[]
+      for(const ring of rings){
+        let [u,v]=ring[ring.length-1]
+        for(const [x,y] of ring){
+          if((y>z)!==(v>z))cuts.push(x+(u-x)*(z-y)/(v-y))
+          u=x;v=y
+        }
+      }
+      cuts.sort((a,b)=>a-b)
+      for(let k=1;k<cuts.length;k+=2){
+        const from=Math.max(0,Math.ceil((cuts[k-1]+half)/spacing-.5))
+        const until=Math.min(side,Math.ceil((cuts[k]+half)/spacing-.5))
+        if(from<until)blocked.fill(1,j*side+from,j*side+until)
+      }
+    }
+  }
+  return {size:side,ground,blocked}
+}
+
+// 단순 강우·지표 유출 실험. 수면 차로 한 번에 네 방향으로 분배하며 외부 유입은 두지 않는다.
+export function simulate({size:n,ground,blocked}:Basin,{rain,duration,loss}:Conditions){
+  if(![30,60,120].includes(duration)||!Number.isFinite(rain)||rain<0||rain>200||
+    !Number.isFinite(loss)||loss<0||loss>100||!Number.isInteger(n)||n<2||n>side||
+    ground.length!==n*n||blocked.length!==n*n||ground.some(v=>!Number.isFinite(v)))
+    throw Error('강우와 배수 조건 또는 지형 범위를 확인하세요.')
+  const cells=n*n,dt=5,area=spacing**2
+  const supply=new Float64Array(cells)
+  const owner=new Int32Array(cells).fill(-1),open:number[]=[]
+  for(let i=0;i<cells;i++)if(!blocked[i]){owner[i]=i;open.push(i)}
+  if(!open.length)throw Error('건물 밖의 지면이 없습니다. 중심 위치를 옮기세요.')
+  // 지붕에 내린 비는 상하좌우 거리로 가장 가까운 열린 셀로 돌린다.
+  const queue=open.slice()
+  for(let k=0;k<queue.length;k++){
+    const i=queue[k]
+    for(const j of [i%n?i-1:-1,(i+1)%n?i+1:-1,i-n,i+n]){
+      if(j>=0&&j<cells&&owner[j]<0){owner[j]=owner[i];queue.push(j)}
+    }
+  }
+  for(const i of owner)supply[i]+=rain*dt/3600000
+  const edges:number[]=[],exits:number[]=[]
+  for(const i of open){
+    if((i+1)%n&&!blocked[i+1])edges.push(i,i+1)
+    if(i+n<cells&&!blocked[i+n])edges.push(i,i+n)
+    // 경계 쪽으로 지형이 내려가는 경우에만 열린 출구를 둔다.
+    if(!(i%n)&&ground[i]<ground[i+1])exits.push(i)
+    if(!((i+1)%n)&&ground[i]<ground[i-1])exits.push(i)
+    if(i<n&&ground[i]<ground[i+n])exits.push(i)
+    if(i>=cells-n&&ground[i]<ground[i-n])exits.push(i)
+  }
+  const h=new Float64Array(cells),change=new Float64Array(cells)
+  const frames:DepthFrame[]=[]
+  const drain=loss*dt/3600000
+  let removed=0,outflow=0
+  for(let sec=0;sec<=(duration+60)*60;sec+=dt){
+    if(sec%120===0){
+      let max=0,wet=0
+      for(const i of open){max=Math.max(max,h[i]);if(h[i]>=.01)wet++}
+      frames.push({depth:Float32Array.from(h),area:wet*area,max})
+    }
+    if(sec===(duration+60)*60)break
+    for(const i of open){
+      if(sec<duration*60)h[i]+=supply[i]
+      const d=Math.min(drain,h[i])
+      h[i]-=d;removed+=d
+      change[i]=0
+    }
+    // 5초에 인접 수면 차와 가용 수심 중 작은 양의 20%를 이동한다. 네 방향 총량이 보유량을 넘지 않는다.
+    for(let k=0;k<edges.length;k+=2){
+      const a=edges[k],b=edges[k+1]
+      const diff=ground[a]+h[a]-ground[b]-h[b]
+      const flux=.2*(diff>0?Math.min(h[a],diff):-Math.min(h[b],-diff))
+      change[a]-=flux;change[b]+=flux
+    }
+    for(const i of exits){
+      const flux=.2*h[i]
+      change[i]-=flux;outflow+=flux
+    }
+    for(const i of open)h[i]+=change[i]
+  }
+  return {frames,removed:removed*area,outflow:outflow*area}
+}

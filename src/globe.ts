@@ -117,6 +117,26 @@ export function openGlobe(root:HTMLElement,key:string,options:Options){
     }
     viewer.scene.requestRender()
   }
+  async function sample(points:XY[]){
+    const fail=()=>Error('브이월드 지형 높이를 모두 확인하지 못했습니다. 지도가 뜬 뒤 재시도하거나 위치를 옮기세요.')
+    if(!loaded||closed||points.length!==6561)throw fail()
+    const provider=viewer.scene.terrainProvider||viewer.terrainProvider||viewer.scene.globe.terrainProvider
+    if(!provider||provider instanceof C.EllipsoidTerrainProvider)throw fail()
+    // 타일이 비어 있으면 한 단계 낮은 지형으로 전 구역을 다시 읽는다. 결측값에 0을 대입하지 않는다.
+    for(const level of [14,13]){
+      if(closed)throw fail()
+      let timer=0
+      try{
+        const pts=points.map(([x,y])=>C.Cartographic.fromDegrees(x,y))
+        const samples=await Promise.race([C.sampleTerrain(provider,level,pts),
+          new Promise((_,reject)=>{timer=window.setTimeout(()=>reject(fail()),10000)})])
+        const heights=Float64Array.from(samples,(p:any)=>Number.isFinite(p?.height)?p.height:NaN)
+        if(!closed&&heights.length===points.length&&heights.every(Number.isFinite)&&heights.some(v=>v!==0))
+          return {heights,level}
+      }catch{/* 허용된 다음 단계까지만 시도한다. */}finally{clearTimeout(timer)}
+    }
+    throw fail()
+  }
   frame.onload=()=>{
     if(closed)return
     delete frame.mapKey
@@ -166,7 +186,7 @@ export function openGlobe(root:HTMLElement,key:string,options:Options){
   }
   frame.src=new URL('vworld.html',document.baseURI).href
   root.append(frame)
-  return {fly,layer,building,draw,timeline,tilt:(v:number)=>{tilt=v;fly(camera)},
+  return {fly,layer,building,draw,timeline,sample,tilt:(v:number)=>{tilt=v;fly(camera)},
     view:()=>camera,
     close(){
       closed=true
