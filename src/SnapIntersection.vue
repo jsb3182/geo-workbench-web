@@ -385,8 +385,8 @@ function run(task:Task){
         <button title="결과 확대" :aria-label="sheet.title+' 확대'" @click="sheet.selected=undefined;emit('fit',sheet)"><ScanSearch/></button>
         <button title="결과 삭제" :aria-label="sheet.title+' 삭제'" @click="remove(i)"><X/></button>
       </div>
-      <BandTable v-if="sheet.mode==='bands'&&stats" :stats="stats" :active="sheet.selected?.[0]" :busy="busy"
-        @zoom="zoomGroup(sheet,$event)" @save="emit('excel',{action:'bandExcel',stats})"/>
+      <BandTable v-if="sheet.mode==='bands'&&stats" :stats="stats" :source="layers[choices[1].index].rows??[]" :active="sheet.selected?.[0]" :busy="busy"
+        @zoom="zoomGroup(sheet,$event)" @save="emit('excel',{action:'bandExcel',stats,grouping:$event})"/>
       <strong v-else role="status">{{sheet.rows.length.toLocaleString()}}건 · <template v-if="isImpact(sheet)">필지 전체 </template>{{sheet.area<.001?'0.001 미만':area.format(sheet.area)}} m²</strong>
       <ImpactTable v-if="isImpact(sheet)" :rows="sheet.layer.rows!" :active="sheet.selected?.[0]" @zoom="zoomGroup(sheet,$event)"/>
       <label class="opacity">투명도<input type="range" min="0" max="100" v-model.number="sheet.transparency" :aria-label="sheet.title+' 투명도'">

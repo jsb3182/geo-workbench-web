@@ -1,9 +1,20 @@
 <script setup lang="ts">
+import {computed,ref} from 'vue'
+import BandGroups from './BandGroups.vue'
+import {groupBands,type BandGrouping} from './bandGroups'
+import {tableKeys,type SourceRow} from './snap'
 import {Download} from 'lucide-vue-next'
 import {bandColors,bandLabel,type BandStats} from './distanceBands'
 
-defineProps<{stats:BandStats,active?:number,busy:boolean}>()
-defineEmits<{zoom:[index:number],save:[]}>()
+const props=defineProps<{stats:BandStats,source:SourceRow[],active?:number,busy:boolean}>()
+defineEmits<{zoom:[index:number],save:[grouping?:BandGrouping]}>()
+const field=ref(-1)
+const keys=computed(()=>tableKeys(props.source))
+const result=computed<{report?:BandGrouping,error?:string}>(()=>{
+  if(field.value<0)return {}
+  try{return {report:groupBands(props.stats,props.source,keys.value[field.value])}}
+  catch(e){return {error:e instanceof Error?e.message:'집계할 열을 확인하세요.'}}
+})
 const area=new Intl.NumberFormat('ko-KR',{maximumFractionDigits:3})
 const format=(n:number)=>n>0&&n<.001?'<0.001':area.format(n)
 </script>
@@ -32,10 +43,23 @@ const format=(n:number)=>n>0&&n<.001?'<0.001':area.format(n)
   </table>
   <p v-if="stats.rows.length">거리를 눌러 구간을 확대하세요. 고유 필지 수는 중복을 뺀 값입니다.</p>
   <p v-else>바깥 띠와 면적으로 겹친 필지가 없습니다. 거리나 대상 범위를 바꿔 보세요.</p>
-  <button :disabled="busy||!stats.rows.length" @click="$emit('save')"><Download/>구간 비교 엑셀 저장</button>
+  <template v-if="stats.rows.length&&keys.length">
+    <label>속성별 집계
+      <select v-model.number="field" aria-label="속성별 집계 기준 열">
+        <option :value="-1">선택 안 함</option>
+        <option v-for="(key,i) in keys.slice(0,256)" :key="i" :value="i">{{key||'(이름 없는 열)'}}</option>
+      </select>
+    </label>
+    <p v-if="keys.length>256">대상 속성표의 처음 256개 열을 표시합니다.</p>
+    <p v-if="result.error" role="alert">{{result.error}}</p>
+    <BandGroups v-if="result.report" :report="result.report" :stats="stats"/>
+  </template>
+  <button :disabled="busy||!stats.rows.length||!!result.error" @click="$emit('save',result.report)"><Download/>구간 비교 엑셀 저장</button>
 </template>
 
 <style scoped>
+label{display:flex;gap:8px;align-items:center;font-size:14px}
+select{margin:0;width:0;flex:1;font-size:14px}
 .summary{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;font-size:14px}
 .summary strong:last-child{width:100%}
 .summary span,p{color:var(--secondary);font-size:13px}
