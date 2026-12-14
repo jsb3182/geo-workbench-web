@@ -12,6 +12,7 @@ const slider=ref<HTMLInputElement>()
 onMounted(()=>slider.value?.focus({preventScroll:true}))
 const end=computed(()=>props.result.frames.length-1)
 const multi=computed(()=>props.points.length>0)
+const vacant=computed(()=>[1,2,3].filter(id=>!props.points.some(p=>p.id===id)))
 const lines=computed(()=>{
   if(multi.value)return pointLines(props.points,props.result,layer.value)
   const {frames,comparison}=props.result
@@ -34,7 +35,7 @@ function remove(id:number){
 function seek(e:Event){emit('seek',(e.target as HTMLInputElement).valueAsNumber)}
 </script>
 <template>
-  <section class="profile" :class="{multi}" :style="{'--strips':(lines.length*14)+'px'}" aria-label="선택 지점 수심 그래프">
+  <section class="profile" :class="{multi}" :style="{'--strips':((multi?3:lines.length)*14)+'px'}" aria-label="선택 지점 수심 그래프">
     <div class="heading">
       <button @click="emit('toggle')">{{multi?'한 지점':'지점 비교'}}</button>
       <template v-if="multi">
@@ -45,12 +46,15 @@ function seek(e:Event){emit('seek',(e.target as HTMLInputElement).valueAsNumber)
       <button aria-label="그래프 닫기" @click="emit('close')"><X/></button>
     </div>
     <div v-if="multi" class="samples">
-      <div v-for="line in lines" :key="line.slot" :class="'point-'+line.slot">
+      <div v-for="line in lines" :key="line.slot" :style="{gridRow:line.slot}" :class="'point-'+line.slot">
         <b><i/>{{line.name}}</b>
         <strong>{{depthLabel(line.values[index])}}</strong>
         <span v-if="line.wet.length">최고 {{depthLabel(line.values[line.peak])}} · {{line.peak*2}}분</span>
         <span v-else>침수 기록 없음</span>
         <button :aria-label="'지점 '+line.name+' 삭제'" @click="remove(line.slot)"><Trash2/></button>
+      </div>
+      <div v-for="n in vacant" :key="'empty'+n" class="vacant" :style="{gridRow:n}" aria-hidden="true">
+        {{n}}번 지점 선택 대기
       </div>
     </div>
     <div v-else class="series">
@@ -96,7 +100,9 @@ button[aria-pressed=true]{border-color:currentColor;background:var(--scene-over)
 button:focus-visible,.track:focus-within{outline:3px solid var(--scene-focus);outline-offset:3px}
 .heading button:last-child{margin-left:auto}
 .heading button{padding:4px 8px}
-.samples{display:grid;gap:4px}
+/* 지점을 추가하거나 삭제해도 지도 크기와 같은 격자의 화면 위치가 바뀌지 않게 한다. */
+.samples{display:grid;grid-template-rows:repeat(3,minmax(29px,auto));gap:4px}
+.samples .vacant{color:var(--scene-hint);font-size:12px;border-bottom-style:dashed}
 .samples>div{display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--scene-edge)}
 .samples button{min-height:28px;padding:4px 8px;border:0;color:var(--scene-white)}
 .samples button:hover{color:var(--scene-focus)}
@@ -141,7 +147,7 @@ button:focus-visible,.track:focus-within{outline:3px solid var(--scene-focus);ou
   .series{gap:4px}
   .series button span,.heading span{font-size:11px}
   .series strong,.samples strong{font-size:12px}
-  .samples{gap:0}
+  .samples{gap:0;grid-template-rows:repeat(3,minmax(25px,auto))}
   .samples button{min-height:24px}
   .samples span{font-size:11px}
 }
