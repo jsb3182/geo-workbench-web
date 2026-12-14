@@ -46,8 +46,16 @@ export function openGlobe(root:HTMLElement,key:string,options:Options){
     const {canvas}=viewer.scene
     return unit(lat)*canvas.clientHeight/(2*Math.tan(viewer.camera.frustum.fovy/2))
   }
+  // 타일이 나중에 도착해도 사용자가 카메라를 움직이기 전까지 선택한 지점의 중심을 유지한다.
+  let fixedView:{position:unknown,direction:unknown}|undefined
   function moved(){
     if(closed||!loaded)return
+    if(fixedView&&C.Cartesian3.distance(viewer.camera.positionWC,fixedView.position)<.05&&
+      C.Cartesian3.distance(viewer.camera.directionWC,fixedView.direction)<1e-7){
+      options.changed(camera)
+      return
+    }
+    fixedView=undefined
     const canvas=viewer.scene.canvas
     const p=hit(new C.Cartesian2(canvas.clientWidth/2,canvas.clientHeight/2))
     if(!p)return
@@ -66,6 +74,7 @@ export function openGlobe(root:HTMLElement,key:string,options:Options){
     viewer.camera.cancelFlight()
     viewer.camera.lookAt(target,orientation)
     viewer.camera.lookAtTransform(C.Matrix4.IDENTITY)
+    fixedView={position:C.Cartesian3.clone(viewer.camera.positionWC),direction:C.Cartesian3.clone(viewer.camera.directionWC)}
     viewer.scene.requestRender()
   }
   function layer(next:string){
