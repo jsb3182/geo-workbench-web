@@ -1,13 +1,14 @@
 <script setup lang="ts">
-import {onBeforeUnmount,onMounted,ref,shallowRef} from 'vue'
+import {computed,onBeforeUnmount,onMounted,ref,shallowRef} from 'vue'
 import {ArrowLeft,Building2,Footprints,Landmark,MapPinned,Moon,Pause,Play,Sun,X} from 'lucide-vue-next'
-import type {XY} from './geo'
-import {dataLookup} from './vworld'
+import {seoul,type XY} from './geo'
+import {streets} from './sceneTime'
+import {addressLookup,dataLookup,placeLookup} from './vworld'
 import {streetBox,toBuildings,type Building} from './streetData'
 import {streetScene,type View} from './streetScene'
 
 const props=defineProps<{center:XY,token:string,real:boolean}>()
-const emit=defineEmits<{close:[]}>()
+const emit=defineEmits<{close:[],target:[point:XY]}>()
 const dialog=ref<HTMLDialogElement>(),host=ref<HTMLElement>()
 const views=[['도시 전경',Landmark],['거리 상세',Building2],['보행 시점',Footprints]] as const
 const active=ref<View>('거리 상세'),night=ref(false),available=ref(false),walking=ref(false)
@@ -27,11 +28,53 @@ function open(rows:Building[]|null){
     model.play(playing.value)
   }catch{warning.value='3D 거리를 그릴 수 없습니다. 브라우저의 WebGL 2 지원과 그래픽 가속 설정을 확인하세요.'}
 }
+type Target={label:string,point:XY,detail?:string}
+const searching=ref(false),region=ref<keyof typeof streets|''>('')
+const kind=ref('place'),query=ref(''),results=shallowRef<Target[]>([]),chosen=shallowRef<Target>()
+const current=shallowRef<Target>({label:Math.hypot(props.center[0]-seoul[0],props.center[1]-seoul[1])<.0001?'서울 시청':'선택 지점',point:props.center})
+const target=computed<Target|undefined>(()=>searching.value?chosen.value:region.value?{point:streets[region.value],label:region.value}:current.value)
+function resetSearch(){
+  chosen.value=undefined;results.value=[];warning.value=''
+}
+function switchMode(search:boolean){
+  searching.value=search;resetSearch()
+}
+async function find(){
+  const text=query.value.trim()
+  if(!text||busy.value)return
+  resetSearch();busy.value=true
+  try{
+    if(kind.value==='place'){
+      const rows=await placeLookup(props.token,text)
+      if(!closed)results.value=rows.map(r=>({label:String(r.address),point:[r.lon,r.lat],detail:r.road||r.parcel}))
+    }else{
+      const row=await addressLookup(props.token,kind.value,text)
+      if(!closed)chosen.value={label:row.address,point:[row.lon,row.lat]}
+    }
+  }catch(e){
+    warning.value=e instanceof Error&&/^(주소를|장소를|브이월드)/.test(e.message)?e.message:'위치를 찾지 못했습니다. 지역명과 검색어를 확인하세요.'
+  }finally{busy.value=false}
+}
+function chooseAgain(){
+  model?.dispose();model=undefined
+  available.value=night.value=false
+  active.value='거리 상세'
+  selected.value=undefined;source.value=''
+  region.value='';query.value=''
+  switchMode(false)
+}
 async function load(){
+  const place=target.value
+  if(!place||busy.value)return
   busy.value=true;warning.value=''
   try{
-    const rows=await dataLookup(props.token,'LT_C_SPBD',{geomFilter:streetBox(props.center)},500)
-    if(!closed)open(toBuildings(rows,props.center))
+    const rows=await dataLookup(props.token,'LT_C_SPBD',{geomFilter:streetBox(place.point)},500)
+    if(closed)return
+    open(toBuildings(rows,place.point))
+    if(available.value){
+      current.value=place
+      emit('target',place.point)
+    }
   }catch(e){
     warning.value=e instanceof Error&&/^(주변에|도형의|국내 지도|브이월드)/.test(e.message)?e.message:'건물 정보를 읽지 못했습니다. 다른 지점을 선택하세요.'
   }finally{busy.value=false}
@@ -48,21 +91,54 @@ onBeforeUnmount(()=>{closed=true;model?.dispose();dialog.value?.close()})
     <dialog ref="dialog" class="street-dialog" aria-label="3D 거리 상세" @cancel.prevent="emit('close')">
       <div ref="host" class="viewport"></div>
       <div class="street-head">
-        <button class="panel" @click="emit('close')"><ArrowLeft/>지도 복귀</button>
+        <div class="back">
+          <button class="panel" @click="emit('close')"><ArrowLeft/>지도 복귀</button>
+          <button v-if="real&&available" class="panel" @click="chooseAgain"><MapPinned/>다른 지역</button>
+        </div>
         <div v-if="available" class="panel source">
-          <strong>{{source||'수림동 가상 거리'}}</strong>
+          <strong>{{source?current.label:'수림동 가상 거리'}}</strong>
+          <span v-if="source">{{source}}</span>
           <span v-if="source">층당 3.2m로 추정한 높이와 예시 외벽</span>
           <span>{{walking?'가상 보행':'보행 공간 부족'}}</span>
         </div>
       </div>
       <div v-if="!available" class="panel prompt">
-        <h2><MapPinned/>지도 중심의 건물 보기</h2>
-        <p v-if="real">브이월드에 약 320m × 320m 범위를 보내 건물 외곽과 지상 층수를 최대 500건까지 조회합니다. 조회한 자료는 이 창에서만 사용합니다.</p>
-        <p v-if="real">층수가 없으면 바닥 윤곽만 표시합니다. 창문과 외벽, 보행자는 가상 표현입니다. 보행 경로는 실제 보도와 다릅니다.</p>
+        <h2><MapPinned/>전국 3D 거리 찾기</h2>
+        <template v-if="real">
+          <div class="pick-mode">
+            <button :aria-pressed="!searching" :disabled="busy" @click="switchMode(false)">지역 선택</button>
+            <button :aria-pressed="searching" :disabled="busy" @click="switchMode(true)">주소·장소 검색</button>
+          </div>
+          <label v-if="!searching">지역 바로가기
+            <select v-model="region" :disabled="busy" @change="resetSearch">
+              <option value="">{{current.label}} (지도 중심)</option>
+              <option v-for="(_,name) in streets" :key="name" :value="name">{{name}}</option>
+            </select>
+          </label>
+          <form v-else @submit.prevent="find" autocomplete="off">
+            <div class="find">
+              <select v-model="kind" aria-label="검색 유형" :disabled="busy" @change="resetSearch">
+                <option value="place">장소명</option>
+                <option value="ROAD">도로명</option>
+                <option value="PARCEL">지번</option>
+              </select>
+              <input v-model="query" aria-label="검색어" :disabled="busy" maxlength="120" :placeholder="kind==='place'?'예) 여수역':kind==='ROAD'?'시·군·구와 도로명, 건물번호':'시·군·구와 동·리, 지번'" @input="resetSearch">
+              <button :disabled="busy||!query.trim()">검색</button>
+            </div>
+            <div v-if="results.length" class="matches">
+              <button type="button" v-for="(item,i) in results" :key="i" :disabled="busy" :aria-pressed="chosen===item" @click="chosen=item;warning=''">
+                {{item.label}}<span v-if="item.detail">{{item.detail}}</span>
+              </button>
+            </div>
+            <p v-if="chosen" role="status">선택한 위치 <strong>{{chosen.label}}</strong></p>
+          </form>
+          <p class="caption">{{searching?'검색어는 검색할 때 브이월드로 보냅니다. ':''}}건물을 불러올 때 선택 위치 주변 약 320m × 320m 범위를 브이월드에 보내 최대 500건을 조회합니다.</p>
+          <p class="caption">층수가 없으면 바닥 윤곽만 표시합니다. 외벽과 보행자는 가상 표현입니다.</p>
+        </template>
         <p v-if="warning" role="alert">{{warning}}</p>
         <div v-if="real" class="choices">
-          <button class="primary" :disabled="busy" @click="load">{{busy?'조회 중…':'브이월드 건물 불러오기'}}</button>
-          <button :disabled="busy" @click="open(null)">가상 거리 보기</button>
+          <button class="primary" :disabled="busy||!target" @click="load">{{busy?'조회 중…':'브이월드 건물 불러오기'}}</button>
+          <button class="preview" :disabled="busy" @click="open(null)">가상 거리 보기</button>
         </div>
       </div>
       <template v-else>
@@ -103,10 +179,11 @@ onBeforeUnmount(()=>{closed=true;model?.dispose();dialog.value?.close()})
 .street-head button{pointer-events:auto}
 .source{padding:8px 12px;text-align:right}
 .panel span{display:block;color:var(--secondary);font-size:13px;margin-top:4px}
-.prompt{width:min(420px,calc(100% - 32px));padding:24px;max-height:calc(100% - 104px);overflow:auto}
+.prompt{width:min(500px,calc(100% - 32px));padding:24px;max-height:calc(100% - 104px);overflow:auto}
 h2{font-size:18px;margin:0}
 .prompt p{line-height:1.65;margin:16px 0}
 .choices{flex-wrap:wrap}
+.choices .preview{width:100%}
 .prompt,.dock{position:absolute;left:50%;transform:translateX(-50%)}
 .prompt{top:50%;transform:translate(-50%,-50%)}
 .dock{bottom:max(20px,env(safe-area-inset-bottom));text-align:center}
@@ -118,7 +195,7 @@ button{font-size:14px;padding:8px 12px}
 .actions button[aria-pressed=true]{background:var(--action);color:var(--paper)}
 .tip{display:inline-block;background:var(--scene-panel);color:var(--scene-white);padding:4px 12px;border-radius:4px;font-size:13px;margin-top:8px}
 .tip span{margin-left:12px;border-left:1px solid var(--scene-edge);padding-left:12px}
-.info{position:absolute;top:112px;right:16px;max-width:calc(100% - 32px);overflow-wrap:anywhere;padding:12px}
+.info{position:absolute;top:136px;right:16px;max-width:calc(100% - 32px);overflow-wrap:anywhere;padding:12px}
 @media(max-width:650px){
   .street-head{top:8px;left:8px;right:8px}
   .info{right:8px;top:100px}
@@ -130,4 +207,27 @@ button{font-size:14px;padding:8px 12px}
   .tip{padding:4px}.tip span{margin-left:4px;padding-left:4px}
 }
 @media(max-height:440px){.tip{display:none}.dock{bottom:4px}.street-head{top:4px}}
+.pick-mode,.find{display:flex;gap:8px;align-items:center}
+.pick-mode{margin:20px 0 16px}
+.pick-mode button{flex:1}
+.pick-mode button[aria-pressed=true],.matches button[aria-pressed=true]{color:var(--action);border-color:var(--action);background:var(--selected)}
+.prompt select,.prompt input{font-size:14px;padding:8px;min-height:40px;margin:0}
+.prompt label select{margin-top:8px}
+.find select{width:100px;flex-shrink:0}
+.find button{flex-shrink:0;min-height:40px}
+.matches{display:grid;gap:4px;max-height:24vh;overflow:auto;margin:8px 0}
+.matches button{display:block;text-align:left;white-space:normal;overflow-wrap:anywhere}
+.prompt .caption{font-size:13px;color:var(--secondary);margin:12px 0}
+.street-head .back{display:flex;gap:8px;flex-wrap:wrap;flex-shrink:0}
+.source{max-width:min(50%,420px);overflow-wrap:anywhere}
+.source strong{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+@media(max-width:560px){
+  .prompt{padding:16px}
+  .find{flex-wrap:wrap}
+  .find select{width:100%}
+  .find input{flex:1;min-width:0}
+  .street-head .back{flex-direction:column;gap:4px}
+  .source{max-width:calc(100% - 112px)}
+  .info{top:136px}
+}
 </style>

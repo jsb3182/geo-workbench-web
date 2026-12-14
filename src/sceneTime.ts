@@ -1,10 +1,21 @@
 import type {Polygon} from 'geojson'
-import {districtPoint,riverY,type XY} from './geo'
+import {districtPoint,riverY,seoul,type XY} from './geo'
+import {zones,type Zone} from './traffic'
 
+// 교통 지도와 같은 도심 기준점을 재사용한다. 지역 목록은 이동 편의용이며 검색 범위를 제한하지 않는다.
+const city=(id:Zone):XY=>[zones[id][1],zones[id][2]]
+export const streets={
+  '서울 시청':seoul,'부산 해운대':[129.1603,35.1587],'대구 동성로':[128.595,35.869],
+  '인천 송도':[126.6381,37.3924],'광주 시청':[126.8515,35.1601],'대전 시청':[127.3845,36.3504],
+  '울산 도심':city('ulsan'),'세종 나성동':[127.258,36.4865],'경기 수원':city('suwon'),
+  '강원 춘천':city('chuncheon'),'충북 청주':city('cheongju'),'충남 천안':city('cheonan'),
+  '전북 전주':city('jeonju'),'전남 목포':city('mokpo'),'경북 포항':city('pohang'),
+  '경남 창원':city('changwon'),'제주 제주시':city('jeju'),
+  '강원 강릉':city('gangneung'),'경북 울릉 도동':[130.9057,37.4845],'제주 서귀포':city('jejuSouth')
+} satisfies Record<string,XY>
 export const places={
-  '전국':[127.98,35.95],'서울 남산':[126.9882,37.5512],'인천 송도':[126.6381,37.3924],
-  '대전 시청':[127.3845,36.3504],'대구 동성로':[128.595,35.869],'광주 시청':[126.8515,35.1601],
-  '부산 해운대':[129.1603,35.1587],'강릉 경포대':[128.896,37.795],'제주 한라산':[126.529,33.3617]
+  '전국':[127.98,35.95],...streets,'서울 남산':[126.9882,37.5512],
+  '강릉 경포대':[128.896,37.795],'제주 한라산':[126.529,33.3617]
 } satisfies Record<string,XY>
 export function regionView(name:keyof typeof places,width:number,height:number){
   const far=name==='전국'

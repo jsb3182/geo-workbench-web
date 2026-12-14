@@ -37,6 +37,10 @@ function region(e:Event){
   globe.fly(regionView(name,w,h))
   select.value=''
 }
+function streetTarget(p:XY){
+  tilt.value=52
+  globe?.fly({center:p,zoom:16,bearing:0})
+}
 function locate(data:Flood){
   fit(data.cells.map(({geometry})=>({type:'Feature',geometry,properties:{}})),17)
 }
@@ -176,6 +180,11 @@ function wider(){map.easeTo({zoom:Math.max(6,Math.min(12,map.getZoom()-1)),durat
 defineExpose({fit,bbox,home,focus,wider})
 onMounted(()=>{
   map=new maplibre.Map({container:root.value!,style:style(props.mode,props.token),attributionControl:false,center:real()?seoul:center,zoom:real()?16:16.65,maxPitch:70,maxZoom:22})
+  if(real()&&window.location.hash==='#3d'){
+    tilt.value=0
+    const {clientWidth:w,clientHeight:h}=root.value!
+    map.jumpTo(regionView('전국',w,h))
+  }
   animate=demoScene(map)
   paint=layerPainter(map)
   map.addControl(new maplibre.ScaleControl({unit:'metric'}),'bottom-left')
@@ -250,7 +259,7 @@ onBeforeUnmount(()=>{animate=undefined;tagVisibility.disconnect();observer.disco
       <button aria-label="오른쪽 회전" title="오른쪽 30도 회전" @click="navigate(0,30)"><RotateCw/></button>
     </template>
   </div>
-  <StreetView v-if="three&&street" :center="street" :token="token" :real="active" @close="street=undefined"/>
+  <StreetView v-if="three&&street" :center="street" :token="token" :real="active" @target="streetTarget" @close="street=undefined"/>
   <SceneClock v-if="three&&ready&&!loading" :key="String(active)" :real="active" :suspended="!!street" @frame="frame" @locate="locate"/>
   <div v-if="three" class="scene-tools" aria-label="3D 보기 설정">
     <select v-if="active" aria-label="전국 주요 시점" class="region" :disabled="loading" @change="region">
