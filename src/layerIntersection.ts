@@ -10,6 +10,7 @@ import ArrayList from 'jsts/java/util/ArrayList.js'
 import type JtsGeometry from 'jsts/org/locationtech/jts/geom/Geometry.js'
 import IsValidOp from 'jsts/org/locationtech/jts/operation/valid/IsValidOp.js'
 import {project} from './snapEngine'
+import {validDistances,type BandStats} from './distanceBands'
 import BufferOp from 'jsts/org/locationtech/jts/operation/buffer/BufferOp.js'
 import {bufferSpec,validDistance,webBudget,type Layer,type Attributes} from './snap'
 
@@ -108,14 +109,29 @@ export function dissolveLayer(input:Input,field:string|null,limits:Limits={}){
   return out
 }
 
+function buffered(g:Face,distance:number):Face{
+  const full=BufferOp.bufferOp(g,distance,bufferSpec.segments)
+  if(!full||full.isEmpty()||!IsValidOp.isValid(full))throw Error('버퍼의 경계를 확인하세요.')
+  return full
+}
+
+function expand(faces:Face[],distance:number,limit:number){
+  let points=0
+  return faces.map(g=>{
+    const full=buffered(g,distance)
+    points+=full.getNumPoints()
+    if(points>limit)throw Error('합치기 전 버퍼 정점 수가 한도를 넘었습니다. 면을 더 적게 선택하세요.')
+    return full
+  })
+}
+
 // 개별 원본을 완충한 뒤 합친다. 합친 띠에서는 다른 입력 필지 안쪽도 남기지 않는다.
 export function bufferLayer(input:Input,distance:number,merge:boolean,limits:Limits={}){
   if(!validDistance(distance))throw Error('버퍼 거리는 0.1~50,000m로 입력하세요.')
   const {faces,rows}=prepare(input)
   const budget={...webBudget,...limits},append=writerFor(budget)
   const buffer=result('버퍼'),ring=result('바깥 띠')
-  const expanded:Face[]=[]
-  let sourceArea=0,points=0
+  let sourceArea=0
   function record(source:Face,full:Face,row_a:number|null){
     const source_m2=source.getArea()
     const attrs={row_a,n_source:merge?faces.length:1,distance_m:distance,segments:bufferSpec.segments,source_m2}
@@ -125,18 +141,8 @@ export function bufferLayer(input:Input,distance:number,merge:boolean,limits:Lim
       throw Error('원본과 바깥 띠의 면적 합계가 버퍼와 일치하지 않아 결과를 폐기했습니다.')
     sourceArea+=source_m2
   }
-  for(const [i,g] of faces.entries()){
-    const full:Face=BufferOp.bufferOp(g,distance,bufferSpec.segments)
-    if(!full||full.isEmpty()||!IsValidOp.isValid(full))throw Error('버퍼의 경계를 확인하세요.')
-    if(!merge){
-      record(g,full,rows[i])
-      continue
-    }
-    points+=full.getNumPoints()
-    if(points>budget.vertices)throw Error('합치기 전 버퍼 정점 수가 한도를 넘었습니다. 면을 더 적게 선택하세요.')
-    expanded.push(full)
-  }
-  if(merge)record(mergeFaces(faces),mergeFaces(expanded),null)
+  if(merge)record(mergeFaces(faces),mergeFaces(expand(faces,distance,budget.vertices)),null)
+  else for(const [i,g] of faces.entries())record(g,buffered(g,distance),rows[i])
   return {buffer,ring,sourceArea}
 }
 
@@ -150,6 +156,54 @@ function candidates(faces:Face[],limit:number){
     if(pairs>limit)throw Error('분석 후보 쌍이 한도를 넘었습니다. 면을 더 적게 선택하세요.')
     return hits.sort((x,y)=>x-y)
   }
+}
+
+// 같은 원본을 거리마다 완충한다. 직전 버퍼를 다시 완충하면 둥근 모서리의 근사 오차가 누적된다.
+export function distanceBands(source:Input,target:Input,edges:number[],limits:Limits={}){
+  if(!validDistances(edges))throw Error('구간 끝 거리를 0.1~50,000m 안에서 작은 값부터 2~5개 입력하세요.')
+  const budget={...webBudget,...limits}
+  const a=prepare(source),b=prepare(target)
+  if(b.faces.length>budget.features)throw Error('대상 필지 수가 한도를 넘었습니다.')
+  const bands=result('거리 구간'),append=writerFor(budget)
+  const find=candidates(b.faces,budget.pairs)
+  const parcels=b.faces.map((face,i)=>({row:b.rows[i],area:face.getArea(),hits:edges.map(()=>0)}))
+  const stats:BandStats={checked:b.faces.length,sources:a.faces.length,bands:[],rows:[],overlap:0,multiple:0}
+  const base=mergeFaces(a.faces)
+  let previous=base
+  for(const [j,to] of edges.entries()){
+    const from=edges[j-1]??0
+    const outer=mergeFaces(expand(a.faces,to,budget.vertices))
+    const strip=OverlayOp.difference(outer,previous)
+    let count=0,overlap=0
+    // 떨어진 사업 구역은 조각별로 후보를 찾고, 같은 대상 행의 면적을 모은 뒤 한 번만 센다.
+    for(let k=0;k<strip.getNumGeometries();k++){
+      const part=strip.getGeometryN(k)
+      for(const i of find(part)){
+        const amount=OverlayOp.intersection(part,b.faces[i]).getArea()
+        if(!Number.isFinite(amount)||amount<0)throw Error('구간 교차 면적을 확인하세요.')
+        if(!amount)continue
+        if(!parcels[i].hits[j])count++
+        parcels[i].hits[j]+=amount
+        overlap+=amount
+      }
+    }
+    const area=append(bands,strip,{from_m:from,to_m:to,parcels:count,overlap_m2:overlap})
+    const outside=outer.getArea()-base.getArea()
+    if(!area||Math.abs(bands.area-outside)>Math.max(1e-6,outside*1e-9))
+      throw Error('구간 면적 합계가 전체 바깥 띠와 일치하지 않습니다. 거리와 경계를 확인하세요.')
+    stats.bands.push({from,to,area,count,overlap})
+    stats.overlap+=overlap
+    previous=outer
+  }
+  for(const parcel of parcels){
+    const total=parcel.hits.reduce((sum,n)=>sum+n,0)
+    if(!total)continue
+    if(total>parcel.area+Math.max(1e-6,parcel.area*1e-9))throw Error('구간 교차 면적 합계가 필지 면적을 초과합니다.')
+    if(parcel.hits.filter(v=>v>0).length>1)stats.multiple++
+    stats.rows.push(parcel)
+  }
+  stats.rows.sort((a,b)=>a.row-b.row)
+  return {bands,stats}
 }
 
 // 이번에 계산한 버퍼의 곡선 근사 좌표는 다시 반올림하지 않는다.

@@ -15,12 +15,16 @@ const b=file('토지',[null,[rect(-2,2)],[rect(-3,2)],[rect(1,3)],[rect(6,6)],[r
 const btn=(p:Page,name:string)=>p.getByRole('button',{name,exact:true})
 const layer=(p:Page,name:string)=>p.getByRole('region',{name:name+' 결과',exact:true})
 const find=(p:Page)=>btn(p,'영향권 필지 찾기')
-async function start(p:Page,files=[a,b]){
+async function upload(p:Page,files=[a,b]){
   await p.goto('./#snap')
   await btn(p,'예제').click()
   await expect(p.locator('.map')).toHaveAttribute('data-ready','true')
   await p.getByLabel('경계 파일').setInputFiles(files)
   await expect(p.getByLabel('레이어 수')).toHaveText(files.length+' / 8')
+}
+
+async function start(p:Page,files=[a,b]){
+  await upload(p,files)
   await btn(p,'버퍼').click()
   await p.getByLabel('버퍼 거리(m)').fill('2')
   await btn(p,'버퍼 계산').click()
@@ -202,4 +206,89 @@ test('면적과 비율을 함께 적용하면 지도에 남은 필지와 엑셀�
   await find(page).click()
   await expect(area).toHaveValue('')
   expect(issues).toEqual([])
+})
+
+test('거리 구간별 합계와 중복 제거, 지도 강조, 엑셀과 GeoPackage의 정합성을 확인한다',async({page})=>{
+  test.setTimeout(60000)
+  const issues:string[]=[]
+  page.on('pageerror',e=>issues.push(e.name))
+  await upload(page)
+  await btn(page,'거리 구간별 필지 통계').click({timeout:5000})
+  const distances=page.getByLabel('구간 끝 거리(m)')
+  const calculate=btn(page,'거리 구간 계산')
+  const result=layer(page,'거리 구간')
+  const excel=btn(page,'구간 비교 엑셀 저장')
+  await expect(distances).toHaveValue('50, 100, 200')
+  for(const invalid of ['1','4,2','0,50','3,3','10,20,30,40,50,60']){
+    await distances.fill(invalid)
+    await expect(calculate).toBeDisabled()
+  }
+  page.on('request',r=>{
+    if(r.method()!=='GET'||r.url().includes(encodeURIComponent('원본값제외'))||
+      (['xhr','fetch','websocket','ping'].includes(r.resourceType())&&!new URL(r.url()).pathname.endsWith('.wasm')))issues.push(r.resourceType())
+  })
+  await distances.fill('2, 4, 8')
+  await calculate.click()
+  await expect(result).toContainText('고유 필지 5건')
+  await expect(result).toContainText('여러 구간 2건')
+  await expect(result).toContainText('교차 면적 합계 44 m²')
+  const table=page.getByRole('table',{name:'거리 구간별 통계'})
+  await expect(table.locator('tbody tr')).toHaveCount(3)
+  await expect(table.locator('tbody tr').nth(0).locator('td')).toHaveText(['4','24'])
+  await expect(table.locator('tbody tr').nth(1).locator('td')).toHaveText(['3','20'])
+  await expect(table.locator('tbody tr').nth(2).locator('td')).toHaveText(['0','0'])
+  await btn(page,'거리 구간 결과 표시').click()
+  await btn(page,'2~4 m 구간 확대').click()
+  await expect(btn(page,'거리 구간 결과 표시')).toHaveAttribute('aria-pressed','true')
+  await expect(btn(page,'2~4 m 구간 확대')).toHaveAttribute('aria-pressed','true')
+  for(const [button,name,filename] of [[excel,'거리-구간-비교.xlsx','p25-bands.xlsx'],
+    [btn(page,'거리 구간 결과 GeoPackage'),'거리 구간.gpkg','p25-bands.gpkg']] as const){
+    const [d]=await Promise.all([page.waitForEvent('download'),button.click()])
+    expect(d.suggestedFilename()).toBe(name)
+    const bytes=await readFile(await d.path())
+    if(name.endsWith('.xlsx')){
+      const {unzipSync,strFromU8}=await import('fflate')
+      const book=unzipSync(bytes)
+      const xml=strFromU8(book['xl/worksheets/sheet2.xml'])
+      expect(Array.from(xml.matchAll(/<c r="A\d+"[^>]*><v>(\d+)<\/v>/g),m=>Number(m[1]))).toEqual([2,3,6,7,9])
+      for(const data of Object.values(book))expect(strFromU8(data)).not.toMatch(/비공개|원본값제외|geojson|<f[ >]/)
+    }else{
+      expect(bytes.includes('원본값제외')).toBe(false)
+      const SQL=await init(),db=new SQL.Database(bytes)
+      try{expect(db.exec('select from_m,to_m,parcels,overlap_m2 from layer_1 order by fid')[0].values)
+        .toEqual([[0,2,4,24],[2,4,3,20],[4,8,0,0]])}finally{db.close()}
+    }
+    if(process.env.CHECK_QGIS==='1')await writeFile('build/'+filename,bytes)
+  }
+  for(const width of [320,390,760,1270]){
+    await page.setViewportSize({width,height:740})
+    if(!await page.locator('.side').isVisible())await btn(page,'작업 패널 열기 또는 닫기').click()
+    expect(await page.locator('.cross').evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThan(2)
+  }
+  await distances.fill('1,2')
+  await expect(result).toHaveCount(0)
+  await expect(excel).toHaveCount(0)
+  expect(issues).toEqual([])
+})
+
+test('거리 구간은 선택한 필지만 집계하고 선택을 변경하면 이전 저장을 막는다',async({page})=>{
+  await upload(page)
+  await btn(page,'거리 구간별 필지 통계').click({timeout:5000})
+  await page.getByLabel('B 범위').selectOption('selected')
+  const calculate=btn(page,'거리 구간 계산')
+  await expect(calculate).toBeDisabled()
+  await btn(page,'B 속성표 열기').click()
+  await page.getByLabel('4행 선택').check()
+  await btn(page,'속성표 닫기').click()
+  await calculate.click()
+  await expect(layer(page,'거리 구간')).toContainText('고유 필지 0건')
+  await expect(btn(page,'구간 비교 엑셀 저장')).toBeDisabled()
+  await btn(page,'B 속성표 열기').click()
+  await page.getByLabel('2행 선택').check()
+  await btn(page,'속성표 닫기').click()
+  await expect(layer(page,'거리 구간')).toHaveCount(0)
+  await calculate.click()
+  await expect(layer(page,'거리 구간')).toContainText('고유 필지 1건')
+  await btn(page,'거리 구간 결과 삭제').click()
+  await expect(btn(page,'구간 비교 엑셀 저장')).toHaveCount(0)
 })

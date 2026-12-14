@@ -1,9 +1,10 @@
 import {reviewPackage} from './snapArchive'
+import {bandWorkbook} from './bandWorkbook'
 import {impactWorkbook} from './impactWorkbook'
 import {exportFile} from './snapReport'
 import {readLayers} from './snapFiles'
 import {inspect} from './snapEngine'
-import {intersectLayers,partitionLayers,dissolveLayer,bufferLayer,impactedParcels,type Output} from './layerIntersection'
+import {distanceBands,intersectLayers,partitionLayers,dissolveLayer,bufferLayer,impactedParcels,type Output} from './layerIntersection'
 import {webBudget,type Task,type Layer} from './snap'
 import proj4 from 'proj4'
 
@@ -39,6 +40,9 @@ self.onmessage=async({data:t}:MessageEvent<Task>)=>{
     if(t.action==='read'){
       const layers=await readLayers(t.files,t.remaining,t.available,t.used)
       self.postMessage({layers,maps:layers.map(display)})
+    }else if(t.action==='bands'){
+      const {bands,stats}=distanceBands(t.a,t.b,t.edges)
+      self.postMessage({bands:mapped(bands),stats})
     }else if(t.action==='impacts'){
       const {covered,partial,checked,overlap}=impactedParcels(t.target,t.region)
       self.postMessage({covered:mapped(covered),partial:mapped(partial),checked,overlap})
@@ -54,9 +58,9 @@ self.onmessage=async({data:t}:MessageEvent<Task>)=>{
       }else self.postMessage({intersection:mapped(intersectLayers(t.a,t.b))})
     }else if(t.action==='display'){
       self.postMessage({maps:[display(t.layer)],slot:t.index})
-    }else if(t.action==='impactExcel'){
-      const bytes=impactWorkbook(t.rows,t.filter,t.merge)
-      self.postMessage({bytes,format:'xlsx',impactExcel:true})
+    }else if(t.action==='impactExcel'||t.action==='bandExcel'){
+      const bytes=t.action==='impactExcel'?impactWorkbook(t.rows,t.filter,t.merge):bandWorkbook(t.stats)
+      self.postMessage({bytes,format:'xlsx',reportType:t.action})
     }else if(t.action==='export'){
       const bytes=t.format==='gpkg'?await reviewPackage(t.layers):
         exportFile(t.format,t.layers,t.log)

@@ -1,9 +1,9 @@
 import type {Feature} from 'geojson'
-import type {Map as GLMap,GeoJSONSource} from 'maplibre-gl'
+import type {Map as GLMap,GeoJSONSource,ExpressionSpecification} from 'maplibre-gl'
 import {collection} from './geo'
 import type {Layer,OverlayMode} from './snap'
 
-export type Sheet={index:number,color:string,shown:boolean,transparency:number,rows:Feature[],selected?:number[]}
+export type Sheet={index:number,color:string,palette?:string[],shown:boolean,transparency:number,rows:Feature[],selected?:number[]}
 export type AnalysisSheet=Sheet&{mode:OverlayMode,title:string,area:number,layer:Layer}
 const palette=['#145bcc','#b2500d','#047567','#a32356','#287b26','#78532c','#24637a','#96352e']
 export function makeSheet(index:number,rows:Feature[],existing:Sheet[]):Sheet{
@@ -32,7 +32,7 @@ export function layerPainter(map:GLMap){
       map.removeLayer(id)
       map.removeSource(id)
     }
-    for(const {index,rows,color,shown,transparency} of [...stack].reverse()){
+    for(const {index,rows,color,palette,shown,transparency} of [...stack].reverse()){
       if(!rows.length)continue
       const id='sheet-'+index,line=id+'-line'
       const source=map.getSource(id) as GeoJSONSource|undefined
@@ -47,9 +47,10 @@ export function layerPainter(map:GLMap){
         map.moveLayer(layer,'fill')
       }
       const opacity=1-transparency/100
-      map.setPaintProperty(id,'fill-color',color)
+      const paint:string|ExpressionSpecification=palette?['to-color',['at',['to-number',['id']],['literal',palette]]]:color
+      map.setPaintProperty(id,'fill-color',paint)
       map.setPaintProperty(id,'fill-opacity',opacity*.4)
-      map.setPaintProperty(line,'line-color',color)
+      map.setPaintProperty(line,'line-color',paint)
       map.setPaintProperty(line,'line-opacity',opacity)
     }
     const active=stack.find(s=>s.rows.length&&s.shown&&s.transparency<100&&s.selected?.length)
