@@ -12,6 +12,31 @@ export type Result=Experiment&{frames:DepthFrame[],comparison?:DepthFrame[]}
 // 집계·화면·저장에 같은 단정밀도 임곗값을 적용한다.
 export const wetDepth=Math.fround(.01)
 
+export type FloodLayer='a'|'b'|'change'
+export const changeLabels={
+  added:'B만 침수',removed:'A만 침수',deeper:'깊어짐',shallower:'얕아짐',similar:'차이 1cm 미만',dry:'모두 1cm 미만'
+} as const
+
+// 침수 여부를 먼저 구분한다. 두 조건 모두 침수된 칸은 수심 차이를 단정밀도 1cm 경계로 나눈다.
+export function wetChange(a:number,b:number):keyof typeof changeLabels{
+  if(a<wetDepth)return b<wetDepth?'dry':'added'
+  if(b<wetDepth)return 'removed'
+  if(b>=Math.fround(a+.01))return 'deeper'
+  if(a>=Math.fround(b+.01))return 'shallower'
+  return 'similar'
+}
+
+export function changeAreas(a:Float32Array,b:Float32Array){
+  if(a.length!==b.length)throw Error('두 조건의 격자 크기가 다릅니다.')
+  const areas={added:0,removed:0,both:0,deeper:0,shallower:0,similar:0}
+  for(let i=0;i<a.length;i++){
+    const key=wetChange(a[i],b[i])
+    if(key!=='dry')areas[key]+=spacing**2
+  }
+  areas.both=areas.deeper+areas.shallower+areas.similar
+  return areas
+}
+
 export function terrainPoints(center:XY){
   streetBox(center)
   const [x,y]=xy(center,4326,5186)
