@@ -170,11 +170,14 @@ test('거리 실제 지형과 위성·기본지도 전환, 건물 표시, 원본
   await btn('브이월드 건물 불러오기').click()
   await expect(modal.locator('canvas')).toBeVisible()
   await expect(modal.locator('.source')).toContainText('지형 L14')
-  // 첫 화면이 그려진 뒤에도 영상 요청은 진행 중일 수 있다. 요청 제한 10초 이후의 실패도 구분한다.
-  await expect.poll(()=>calls.length).toBeGreaterThan(0)
-  await expect(modal.locator('.notice-text').filter({hasText:'불러오는 중'})).toHaveCount(0,{timeout:14000})
-  await expect(modal.locator('.notice-text')).toHaveCount(0)
-  await expect(btn('위성영상')).toHaveAttribute('aria-pressed','true')
+  // 화면 표시와 영상 준비 시점을 구분하고, 캐시로 돌아올 때도 실제 선택 상태를 확인한다.
+  const expectSatellite=async()=>{
+    await expect(modal.locator('.notice-text').filter({hasText:'불러오는 중'})).toHaveCount(0,{timeout:14000})
+    await expect(modal.locator('.notice-text')).toHaveCount(0)
+    await expect(btn('위성영상')).toHaveAttribute('aria-pressed','true')
+  }
+  await expect.poll(()=>calls.length,{timeout:10000}).toBeGreaterThan(0)
+  await expectSatellite()
   await modal.locator('canvas').click({position:{x:440,y:280}})
   await expect(modal.locator('.info')).toContainText('가상길')
   await expect(modal.locator('.info')).toContainText('지상 3층')
@@ -184,8 +187,10 @@ test('거리 실제 지형과 위성·기본지도 전환, 건물 표시, 원본
   await btn('기본지도').click()
   await expect(modal.getByRole('status')).toContainText('실패 · 지형 표시',{timeout:14000})
   await expect(btn('지형')).toHaveAttribute('aria-pressed','true')
+  const before=calls.length
   await btn('위성영상').click()
-  await expect(btn('위성영상')).toHaveAttribute('aria-pressed','true')
+  await expectSatellite()
+  expect(calls).toHaveLength(before)
   await page.setViewportSize({width:360,height:740})
   expect(await modal.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true)
   await btn('다른 지역').click()
