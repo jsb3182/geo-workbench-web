@@ -6,7 +6,11 @@ export type Basin={size:number,ground:Float64Array,blocked:Uint8Array}
 export type Conditions={rain:number,duration:number,loss:number}
 export type DepthFrame={depth:Float32Array,max:number,area:number}
 export type Terrain={heights:Float64Array,level:number}
-export type District=Terrain&{buildings:Building[],field:Basin}
+export type District=Terrain&{buildings:Building[],field:Basin,source:'practice'|'vworld'}
+export type Experiment={a:Conditions,b?:Conditions}
+export type Result=Experiment&{frames:DepthFrame[],comparison?:DepthFrame[]}
+// 집계·화면·저장에 같은 단정밀도 임곗값을 적용한다.
+export const wetDepth=Math.fround(.01)
 
 export function terrainPoints(center:XY){
   streetBox(center)
@@ -47,8 +51,8 @@ export function basin(heights:Float64Array,buildings:Building[]):Basin{
 }
 
 // 단순 강우·지표 유출 실험. 수면 차로 한 번에 네 방향으로 분배하며 외부 유입은 두지 않는다.
-export function simulate({size:n,ground,blocked}:Basin,{rain,duration,loss}:Conditions){
-  if(![30,60,120].includes(duration)||!Number.isFinite(rain)||rain<0||rain>200||
+export function simulate({size:n,ground,blocked}:Basin,{rain,duration,loss}:Conditions,until=duration+60){
+  if(![90,120,180].includes(until)||until<duration+60||![30,60,120].includes(duration)||!Number.isFinite(rain)||rain<0||rain>200||
     !Number.isFinite(loss)||loss<0||loss>100||!Number.isInteger(n)||n<2||n>side||
     ground.length!==n*n||blocked.length!==n*n||ground.some(v=>!Number.isFinite(v)))
     throw Error('강우와 배수 조건 또는 지형 범위를 확인하세요.')
@@ -80,13 +84,14 @@ export function simulate({size:n,ground,blocked}:Basin,{rain,duration,loss}:Cond
   const frames:DepthFrame[]=[]
   const drain=loss*dt/3600000
   let removed=0,outflow=0
-  for(let sec=0;sec<=(duration+60)*60;sec+=dt){
+  for(let sec=0;sec<=until*60;sec+=dt){
     if(sec%120===0){
       let max=0,wet=0
-      for(const i of open){max=Math.max(max,h[i]);if(h[i]>=.01)wet++}
-      frames.push({depth:Float32Array.from(h),area:wet*area,max})
+      const depth=Float32Array.from(h)
+      for(const i of open){max=Math.max(max,depth[i]);if(depth[i]>=wetDepth)wet++}
+      frames.push({depth,area:wet*area,max})
     }
-    if(sec===(duration+60)*60)break
+    if(sec===until*60)break
     for(const i of open){
       if(sec<duration*60)h[i]+=supply[i]
       const d=Math.min(drain,h[i])
@@ -107,4 +112,10 @@ export function simulate({size:n,ground,blocked}:Basin,{rain,duration,loss}:Cond
     for(const i of open)h[i]+=change[i]
   }
   return {frames,removed:removed*area,outflow:outflow*area}
+}
+
+// 비가 먼저 그친 조건도 같은 시각까지 유출과 배수를 계속 계산한다.
+export function calculate(field:Basin,a:Conditions,b?:Conditions):Result{
+  const until=Math.max(a.duration,b?.duration??0)+60
+  return {a,b,frames:simulate(field,a,until).frames,comparison:b?simulate(field,b,until).frames:undefined}
 }

@@ -10,6 +10,7 @@ import {buildingPoint} from './streetGround'
 import type {StreetSurface,Backdrop} from './streetMap'
 import {basin,terrainPoints,type District,type Terrain} from './floodModel'
 import FloodView from './FloodView.vue'
+import {practiceDistrict} from './floodPractice'
 
 const props=defineProps<{center:XY,token:string,real:boolean,flood:boolean,terrainReady:boolean,terrain:(points:XY[])=>Promise<Terrain>}>()
 const district=shallowRef<District>()
@@ -108,7 +109,7 @@ async function load(simulation=false){
       if(!terrain)throw Error('지형 높이를 확인할 수 없습니다.')
       const field=basin(terrain.heights,buildings)
       current.value=place
-      district.value={...terrain,buildings,field}
+      district.value={...terrain,buildings,field,source:'vworld'}
       emit('target',place.point)
       return
     }
@@ -124,10 +125,7 @@ async function load(simulation=false){
 }
 onMounted(()=>{
   dialog.value!.showModal()
-  if(!props.real){
-    if(props.flood)warning.value='지형 침수 실험은 브이월드 지도가 필요합니다. 지도에 연결한 뒤 3D의 침수 메뉴를 여세요.'
-    else open(null)
-  }
+  if(!props.real&&!props.flood)open(null)
 })
 onBeforeUnmount(()=>{closed=true;model?.dispose();dialog.value?.close()})
 </script>
@@ -135,7 +133,7 @@ onBeforeUnmount(()=>{closed=true;model?.dispose();dialog.value?.close()})
 <template>
   <Teleport to="body">
     <dialog ref="dialog" class="street-dialog" aria-label="3D 거리 상세" @cancel.prevent="emit('close')">
-      <FloodView v-if="district" :district="district" :label="current.label" @choose="chooseAgain" @close="emit('close')"/>
+      <FloodView v-if="district" :district="district" :label="district.source==='practice'?'수림동 합성 지형':current.label" @choose="chooseAgain" @close="emit('close')"/>
       <template v-else>
       <div ref="host" class="viewport"></div>
       <div class="street-head">
@@ -190,16 +188,18 @@ onBeforeUnmount(()=>{closed=true;model?.dispose();dialog.value?.close()})
             </div>
             <p v-if="chosen" role="status">선택한 위치 <strong>{{chosen.label}}</strong></p>
           </form>
-          <p class="caption">{{searching?'검색어는 검색할 때 브이월드로 보냅니다. ':''}}선택한 곳 주변 약 320m × 320m의 건물과 지형을 브이월드에서 직접 읽습니다. 거리 상세에는 위성영상이 함께 표시됩니다.</p>
-          <p v-if="flood" class="caption">가상 강우와 배수 조건으로 빗물이 모이는 곳을 살펴봅니다. 실제 재난 예보나 대피 판단에 사용할 수 없습니다.</p>
+          <p class="caption">{{searching?'검색어는 검색할 때 브이월드로 보냅니다. ':''}}선택한 곳 주변 약 320m × 320m의 건물과 지형을 브이월드에서 직접 읽습니다. <template v-if="!flood">거리 상세에는 위성영상이 함께 표시됩니다.</template></p>
+          <p v-if="flood" class="caption">같은 지형에서 두 가지 강우 조건을 비교하고 시간별 집계를 저장합니다. 합성 지형은 QGIS용 격자도 저장할 수 있습니다. 재난 예보나 대피 판단에 사용하지 마세요.</p>
           <p v-else class="caption">층수가 없는 건물은 윤곽만 표시합니다. 외벽과 보행은 가상 표현이며 실제 보행 경로와 다릅니다.</p>
         </template>
+        <p v-if="!real&&flood" class="caption">수림동의 합성 지형에서 강우 조건을 비교하고 QGIS용 격자를 저장할 수 있습니다. 실제 지형은 <a href="https://geo-workbench-33r.pages.dev/#flood" target="_blank" rel="noopener noreferrer">운영 지도</a>에서 확인하세요.</p>
         <p v-if="warning" role="alert">{{warning}}</p>
         <div v-if="real" class="choices">
           <button v-if="!flood" class="primary" :disabled="busy||!target||!terrainReady" @click="load()">{{busy?'조회 중…':'브이월드 건물 불러오기'}}</button>
           <button :class="flood?'primary':'preview'" :disabled="busy||!target||!terrainReady" @click="load(true)">{{busy?'자료 조회 중…':terrainReady?'침수 시뮬레이션 시작':'지형 준비 중…'}}</button>
           <button v-if="!flood" class="preview" :disabled="busy" @click="open(null)">가상 거리 보기</button>
         </div>
+        <button v-if="flood" :disabled="busy" class="practice" @click="district=practiceDistrict()">합성 지형으로 연습</button>
       </div>
       <template v-else>
         <div v-if="selected" class="panel info" role="status">
@@ -246,7 +246,9 @@ onBeforeUnmount(()=>{closed=true;model?.dispose();dialog.value?.close()})
 h2{font-size:18px;margin:0}
 .prompt p{line-height:1.65;margin:16px 0}
 .choices{flex-wrap:wrap}
-.choices .preview{width:100%}
+.choices .preview,.practice{width:100%}
+.practice{margin-top:8px}
+.prompt a{color:var(--action)}
 .prompt,.dock{position:absolute;left:50%;transform:translateX(-50%)}
 .prompt{top:50%;transform:translate(-50%,-50%)}
 .dock{bottom:max(20px,env(safe-area-inset-bottom));text-align:center}
