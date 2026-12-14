@@ -1,5 +1,6 @@
 import type {SqlJsStatic} from 'sql.js'
 import Papa from 'papaparse'
+import {floodTiming,intervals,timingBands,timingLabels,type Timing} from './floodTiming'
 import {schema,binary} from './gpkgExport'
 import {side,spacing,half,wetDepth,changeLabels,wetChange,changeAreas,type Result,type District} from './floodModel'
 
@@ -8,9 +9,12 @@ const headers=['경과 시간 (분)','A 면적 (m²)','B 면적 (m²)','면적 �
   'A 강우 (mm/h)','A 지속 (분)','A 배수·침투 (mm/h)','B 강우 (mm/h)','B 지속 (분)','B 배수·침투 (mm/h)',
   '격자 (m)','면적 기준 (cm 이상)','지형 출처','저장 시각 (UTC)','해석 주의',
   'B만 침수 (m²)','A만 침수 (m²)','모두 침수 (m²)','모두 침수 중 1cm 이상 깊어짐 (m²)','모두 침수 중 1cm 이상 얕아짐 (m²)','모두 침수 중 차이 1cm 미만 (m²)']
+function terrainName(source:District['source']){
+  return source==='practice'?'수림동 합성 지형':'국토교통부 브이월드 기반 모의 계산'
+}
 function summary(run:Result,source:District['source'],time:string){
   const {a,b,frames,comparison}=run
-  const origin=source==='practice'?'수림동 합성 지형':'국토교통부 브이월드 기반 모의 계산'
+  const origin=terrainName(source)
   return frames.map((f,i)=>{
     const g=comparison?.[i]
     const x=g?changeAreas(f.depth,g.depth):undefined
@@ -26,6 +30,30 @@ export function floodCSV(run:Result,source:District['source'],time:string){
   return Papa.unparse([headers,...summary(run,source,time)])
 }
 
+// 각 지도별 면적을 따로 읽는다. 종료 시 침수는 해당 구간 전체의 일부다.
+export function timingCSV(run:Result,source:District['source'],time:string){
+  const rows:(string|number)[][]=[
+    ['조건','지도','구간 (분)','침수 면적 (m²)','종료 시 침수 면적 (m²)','모의 시간 (분)','강우 (mm/h)','지속 (분)',
+      '배수·침투 (mm/h)','격자 (m)','면적 기준 (cm 이상)','지형 출처','저장 시각 (UTC)','집계 방법','해석 주의']
+  ]
+  function append(name:string,frames:Result['frames'],plan:Result['a']){
+    const t=floodTiming(frames)
+    for(const mode of ['first','duration'] as const){
+      const {areas,endAreas}=timingBands(t,mode)
+      intervals.forEach((bin,i)=>rows.push([name,timingLabels[mode],bin,areas[i],endAreas[i],t.minutes,
+        plan.rain,plan.duration,plan.loss,spacing,1,terrainName(source),time,
+        '2분 간격 · 각 구간 시작 수심으로 누적 · 마지막 기록 이후 제외',warning]))
+    }
+  }
+  append('A',run.frames,run.a)
+  if(run.comparison&&run.b)append('B',run.comparison,run.b)
+  return Papa.unparse(rows)
+}
+
+function timingFields(t:Timing|undefined,i:number){
+  return t?[t.first[i]===-1?null:t.first[i],t.duration[i],t.events[i],t.endWet[i]]:[null,null,null,null]
+}
+
 export function floodPackage(SQL:SqlJsStatic,d:District,run:Result,k:number,time:string){
   if(d.source!=='practice'||d.level!==0||!Number.isInteger(k)||!run.frames[k]||
     run.frames[k].depth.length!==side*side||d.field.blocked.length!==side*side)
@@ -35,7 +63,9 @@ export function floodPackage(SQL:SqlJsStatic,d:District,run:Result,k:number,time
     schema(db)
     db.run(`BEGIN;
       CREATE TABLE flood_grid(fid INTEGER PRIMARY KEY,geom POLYGON,elapsed_min INTEGER,
-        a_cm REAL,b_cm REAL,diff_cm REAL,a_wet_m2 INTEGER,b_wet_m2 INTEGER,notice TEXT,change_type TEXT);
+        a_cm REAL,b_cm REAL,diff_cm REAL,a_wet_m2 INTEGER,b_wet_m2 INTEGER,notice TEXT,change_type TEXT,
+        a_first_min INTEGER,a_wet_min INTEGER,a_events INTEGER,a_end_wet INTEGER,
+        b_first_min INTEGER,b_wet_min INTEGER,b_events INTEGER,b_end_wet INTEGER);
       INSERT INTO gpkg_contents(table_name,data_type,identifier,srs_id)
         VALUES('flood_grid','features','flood_grid',5186);
       INSERT INTO gpkg_geometry_columns VALUES('flood_grid','geom','POLYGON',5186,0,0);
@@ -47,7 +77,8 @@ export function floodPackage(SQL:SqlJsStatic,d:District,run:Result,k:number,time
     const insert=db.prepare('INSERT INTO timeline VALUES(NULL,'+headers.map(()=>'?').join(',')+')')
     try{for(const row of summary(run,d.source,time))insert.run(row)}finally{insert.free()}
     const bounds=[Infinity,Infinity,-Infinity,-Infinity]
-    const stmt=db.prepare('INSERT INTO flood_grid VALUES(?,?,?,?,?,?,?,?,?,?)')
+    const stmt=db.prepare('INSERT INTO flood_grid VALUES('+Array(18).fill('?').join(',')+')')
+    const ta=floodTiming(run.frames),tb=run.comparison?floodTiming(run.comparison):undefined
     const a=run.frames[k].depth,b=run.comparison?.[k].depth
     const wet=(v:number)=>v>=wetDepth?spacing**2:0
     try{
@@ -58,7 +89,8 @@ export function floodPackage(SQL:SqlJsStatic,d:District,run:Result,k:number,time
         const east=x+spacing,south=y-spacing
         const shape=binary({type:'Polygon',coordinates:[[[x,y],[x,south],[east,south],[east,y],[x,y]]]},5186,bounds)
         stmt.run([i+1,shape,k*2,cm(a[i]),b?cm(b[i]):null,b?cm(b[i])-cm(a[i]):null,wet(a[i]),b?wet(b[i]):null,
-          '수림동 합성 자료 · 실제 위치와 무관 · '+warning,b?changeLabels[wetChange(a[i],b[i])]:null])
+          '수림동 합성 자료 · 실제 위치와 무관 · '+warning,b?changeLabels[wetChange(a[i],b[i])]:null,
+          ...timingFields(ta,i),...timingFields(tb,i)])
       }
     }finally{stmt.free()}
     db.run("UPDATE gpkg_contents SET min_x=?,min_y=?,max_x=?,max_y=? WHERE table_name='flood_grid'",bounds)
