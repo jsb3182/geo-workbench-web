@@ -5,7 +5,9 @@ import {prepareSheet,sizeError} from './tableJoin'
 
 export const fileLimit=20*1024*1024
 const tooLarge='파일과 압축 해제 후 용량을 각각 20MB 이내로 줄여 주세요.'
-function checkedBook(bytes:Uint8Array){
+export function checkedBook(bytes:Uint8Array,comparison=false){
+  if(bytes.length>fileLimit)throw Error(tooLarge)
+  const limit=comparison?20001:10001
   let size=0,entries=0
   const parts=unzipSync(bytes,{filter:item=>{
     size+=item.originalSize
@@ -16,6 +18,7 @@ function checkedBook(bytes:Uint8Array){
   for(const [name,part] of Object.entries(parts)){
     if(!/^xl\/worksheets\/[^/]+\.xml$/i.test(name))continue
     const xml=new TextDecoder('utf-8',{fatal:true}).decode(part)
+    if(comparison&&/<(?:\w+:)?f\b/i.test(xml))throw Error('수식이 없는 선택 그룹 엑셀을 사용하세요.')
     let rows=0,last=0,cols=0
     for(const match of xml.matchAll(/<(?:\w+:)?(row|c)\b([^>]*)>/g)){
       const ref=/\sr\s*=\s*["']([^"']+)["']/.exec(match[2])?.[1]
@@ -29,7 +32,8 @@ function checkedBook(bytes:Uint8Array){
         cols=Math.max(cols,[...cell[1]].reduce((n,c)=>26*n+c.charCodeAt(0)-64,0))
         last=Math.max(last,Number(cell[2]))
       }
-      if(rows>10001||last>10001||cols>256||(last-1)*cols>500000)throw Error(sizeError)
+      if(rows>limit||last>limit||cols>256||(last-1)*cols>500000)
+        throw Error(comparison?'대조할 시트의 행과 열 수를 확인하세요. 최대 2만 행입니다.':sizeError)
     }
   }
   return zipSync(parts,{level:0})
