@@ -19,7 +19,7 @@ export function depthTrace(frames:DepthFrame[],cell:number){
 // 소수 한 자리 표시에서 미침수 지점이 1cm처럼 표시되는 것을 막는다.
 export function depthLabel(metres:number){
   const cm=(metres*100).toFixed(1)
-  return metres<wetDepth&&cm==='1.0'?'1 미만':cm
+  return metres<wetDepth&&cm==='1.0'?'1 cm 미만':cm+' cm'
 }
 
 export const timingLabels={first:'첫 침수 시각',duration:'누적 침수 시간'} as const

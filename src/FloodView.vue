@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import {computed,onBeforeUnmount,onMounted,ref,shallowRef,watch,watchEffect} from 'vue'
-import {ArrowLeft,Building2,ChevronDown,ChevronUp,Clock3,CloudRain,MapPinned,Pause,Play,RotateCcw} from 'lucide-vue-next'
+import {computed,nextTick,onBeforeUnmount,onMounted,ref,shallowRef,watch,watchEffect} from 'vue'
+import {ArrowLeft,Building2,ChevronDown,ChevronUp,ChartLine,Clock3,CloudRain,MapPinned,Pause,Play,RotateCcw} from 'lucide-vue-next'
 import {changeLabels,wetChange,type Conditions,type District,type Result,type FloodLayer} from './floodModel'
-import {floodTiming,timingBands,type TimingMode} from './floodTiming'
+import {depthLabel,floodTiming,timingBands,type TimingMode} from './floodTiming'
 import FloodTiming from './FloodTiming.vue'
+import FloodChart from './FloodChart.vue'
 import FloodCompare from './FloodCompare.vue'
 import FloodSave from './FloodSave.vue'
 import {floodScene,hues} from './floodScene'
@@ -22,8 +23,20 @@ const bands=computed(()=>timing.value&&timeMode.value?timingBands(timing.value,t
 const timeMap=computed(()=>bands.value&&timeMode.value?{
   mode:timeMode.value,cells:bands.value.cells,endWet:onlyEnd.value?timing.value?.endWet:undefined
 }:undefined)
-function toggleTime(){
+const chart=ref(false),chartButton=ref<HTMLButtonElement>()
+function openChart(){
   stop()
+  if(timeMode.value)layer.value=timeB.value?'b':'a'
+  if(layer.value==='change')layer.value='a'
+  timeMode.value=undefined
+  chart.value=true
+}
+function closeChart(){
+  chart.value=false
+  nextTick(()=>chartButton.value?.focus())
+}
+function toggleTime(){
+  stop();chart.value=false
   if(timeMode.value){timeMode.value=undefined;return}
   timeB.value=layer.value==='b'
   onlyEnd.value=false
@@ -44,6 +57,7 @@ const end=computed(()=>(result.value?.frames.length??1)-1)
 const selected=computed(()=>(timeMode.value?timeB.value:layer.value==='b')?b.value:a.value)
 const status=computed(()=>!current.value?'':!selected.value.rain?'무강우':index.value*2<selected.value.duration?'강우 중':'강우 종료')
 const range=(Math.max(...props.district.heights)-Math.min(...props.district.heights)).toFixed(1)
+const openCell=computed(()=>cell.value>=0&&!props.district.field.blocked[cell.value])
 const picked=computed(()=>{
   if(cell.value<0)return ''
   if(props.district.field.blocked[cell.value])return '건물 영역'
@@ -54,11 +68,10 @@ const picked=computed(()=>{
     const tail=t.endWet[k]?'종료 시 침수':onlyEnd.value?'필터 제외':'종료 시 1cm 미만'
     return '첫 침수 '+t.first[k]+'분 · 누적 '+t.duration[k]+'분 · '+t.events[k]+'회 · '+tail
   }
-  const depth=(v:number)=>(v*100).toFixed(1)+' cm'
   const av=result.value.frames[index.value].depth[cell.value]
   const bv=result.value.comparison?.[index.value].depth[cell.value]
-  if(bv===undefined)return '선택 지점 '+depth(av)
-  const pair='A '+depth(av)+' / B '+depth(bv)
+  if(bv===undefined)return '선택 지점 '+depthLabel(av)
+  const pair='A '+depthLabel(av)+' / B '+depthLabel(bv)
   if(layer.value!=='change')return pair
   const diff=Number(((bv-av)*100).toFixed(1))
   return changeLabels[wetChange(av,bv)]+' · '+pair+' · B − A '+(diff>0?'+':'')+diff.toFixed(1)+' cm'
@@ -66,7 +79,7 @@ const picked=computed(()=>{
 let scene:ReturnType<typeof floodScene>|undefined,worker:Worker|undefined
 function stop(){playing.value=false}
 function reset(){
-  stop();timeMode.value=undefined;result.value=undefined;layer.value='a';index.value=0;warning.value=''
+  stop();chart.value=false;timeMode.value=undefined;result.value=undefined;layer.value='a';index.value=0;warning.value=''
   worker?.terminate();worker=undefined;busy.value=false
   scene?.show()
 }
@@ -120,7 +133,10 @@ watch([current,layer,timeMap],([frame,mode,map])=>{
 })
 function hidden(){if(document.hidden)stop()}
 onMounted(()=>{
-  try{scene=floodScene(host.value!,props.district,i=>cell.value=i)}
+  try{scene=floodScene(host.value!,props.district,i=>{
+    cell.value=i
+    if(!openCell.value)chart.value=false
+  })}
   catch{warning.value='지형을 표시할 수 없습니다. WebGL 2 지원과 그래픽 설정을 확인하세요.';return}
   compact.addEventListener('change',layout)
   document.addEventListener('visibilitychange',hidden)
@@ -161,7 +177,7 @@ onBeforeUnmount(()=>{
           <p>{{district.source==='practice'?'수림동 합성 지형':'브이월드 지형 L'+district.level}}<br>표고차 {{range}} m / 4 m 계산 격자<br>건물 외곽 {{district.buildings.length.toLocaleString('ko-KR')}}개</p>
           <p v-if="district.buildings.length">층당 3.2m로 높이를 추정합니다. 화면에서 건물을 숨겨도 빗물은 외곽을 따라 흐릅니다.</p>
           <p v-else>조회된 건물이 없어 지형만으로 계산했습니다.</p>
-          <a :href="timeMode?'./guides/spatial-analysis/#rain-time':'./guides/spatial-analysis/#rainfall'" target="_blank" rel="noopener">계산 방법과 한계</a>
+          <a :href="chart?'./guides/spatial-analysis/#rain-depth':timeMode?'./guides/spatial-analysis/#rain-time':'./guides/spatial-analysis/#rainfall'" target="_blank" rel="noopener">계산 방법과 한계</a>
         </div>
       </div>
       <div class="controls-box" :class="{covered:expanded}">
@@ -170,8 +186,11 @@ onBeforeUnmount(()=>{
         <button @click="scene?.reset(true)">평면</button>
         <button @click="scene?.reset(false)"><RotateCcw/>3D</button>
       </div>
-      <div class="probe">{{picked||(timeMode?'지면을 눌러 침수 시간 확인':'지면을 눌러 수심 확인')}}</div>
-      <div v-if="!compared&&!timeMode" class="north"><span>320 m × 320 m</span></div>
+      <div class="probe">
+        <span>{{picked||(timeMode?'지면을 눌러 침수 시간 확인':'지면을 눌러 수심 확인')}}</span>
+        <button v-if="result&&openCell&&!chart" ref="chartButton" @click="openChart"><ChartLine/>수심 그래프</button>
+      </div>
+      <div v-if="!compared&&!timeMode&&!openCell" class="north"><span>320 m × 320 m</span></div>
     </div>
     <div class="deck">
       <div v-if="warning" role="alert">{{warning}}</div>
@@ -179,8 +198,10 @@ onBeforeUnmount(()=>{
       <FloodTiming v-else-if="timeMode&&timing&&bands" :timing="timing" :bands="bands" :paired="compared"
         v-model:mode="timeMode" v-model:plan-b="timeB" v-model:only-end="onlyEnd" @close="toggleTime"/>
       <template v-else>
-        <FloodCompare v-if="result?.comparison" v-model="layer" :result="result" :index="index"/>
-        <div v-if="layer!=='change'" class="reads" :class="{paired:compared}">
+        <FloodChart v-if="chart&&result" v-model="layer" :result="result" :cell="cell" :index="index"
+          @seek="i=>{stop();index=i}" @close="closeChart"/>
+        <FloodCompare v-else-if="result?.comparison" v-model="layer" :result="result" :index="index"/>
+        <div v-if="!chart&&layer!=='change'" class="reads" :class="{paired:compared}">
           <b>{{compared?(layer==='b'?'B 비교 / ':'A 기준 / '):''}}{{status}}</b>
           <template v-if="!compared">
           <span>1cm 이상 <strong data-testid="wet">{{current.area.toLocaleString('ko-KR')}} m²</strong></span>
@@ -243,7 +264,8 @@ button,select{padding:8px 12px;gap:4px;min-height:36px;font-size:14px;margin:0;w
 .controls-box button[aria-pressed=true]{background:var(--selected);color:var(--action)}
 .probe,.north{bottom:12px;padding:8px 12px;font-size:13px}
 .north{left:16px}
-.probe{right:16px;pointer-events:none;max-width:calc(100% - 32px);line-height:1.4}
+.probe button{pointer-events:auto;min-height:32px;padding:4px 8px;color:var(--action);border-color:var(--action)}
+.probe{display:flex;align-items:center;gap:8px;right:16px;pointer-events:none;max-width:calc(100% - 32px);line-height:1.4}
 .deck{background:var(--scene-panel);color:var(--scene-white);padding:16px max(20px,calc(50% - 520px)) 20px}
 .reads,.notice-row{justify-content:space-between;flex-wrap:wrap}
 .reads b{color:var(--scene-water)}
@@ -287,6 +309,7 @@ button,select{padding:8px 12px;gap:4px;min-height:36px;font-size:14px;margin:0;w
   .notice-row,.legend-row span,.north,.probe{font-size:12px}
   .notice-row{gap:4px}
   .probe{max-width:calc(100% - 16px)}
+  .probe button svg{display:none}
   .probe,.north{padding:4px 8px}
   .north{left:8px}.probe{right:8px}
   .covered{display:none}
