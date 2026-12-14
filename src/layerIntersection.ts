@@ -10,6 +10,7 @@ import ArrayList from 'jsts/java/util/ArrayList.js'
 import type JtsGeometry from 'jsts/org/locationtech/jts/geom/Geometry.js'
 import IsValidOp from 'jsts/org/locationtech/jts/operation/valid/IsValidOp.js'
 import {project} from './snapEngine'
+import {groupKey,type GroupKey} from './groupKey'
 import {validDistances,type BandStats} from './distanceBands'
 import BufferOp from 'jsts/org/locationtech/jts/operation/buffer/BufferOp.js'
 import {bufferSpec,validDistance,webBudget,type Layer,type Attributes} from './snap'
@@ -71,15 +72,6 @@ function writerFor(budget:Required<Limits>){
     output.area+=size
     return size
   }
-}
-
-type GroupKey=string|number|boolean|null
-function groupKey(values:Attributes,field:string):GroupKey{
-  const key=Object.hasOwn(values,field)?values[field]:null
-  if(key==null||typeof key==='boolean')return key
-  if(typeof key==='string'&&!key.includes('\0'))return key.trim()?key:null
-  if(typeof key==='number'&&Number.isFinite(key)&&(!Number.isInteger(key)||Number.isSafeInteger(key)))return key
-  throw Error('기준 열에 지원하지 않는 값이 있습니다. 숫자·문자·논리값 열을 선택하세요.')
 }
 
 export function dissolveLayer(input:Input,field:string|null,limits:Limits={}){

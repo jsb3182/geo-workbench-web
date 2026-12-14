@@ -1,10 +1,13 @@
 import {bandLabel,validDistances,type BandStats} from './distanceBands'
 import {bufferSpec,webBudget} from './snap'
-import {workbook} from './tableReport'
+import {workbook,type WorkbookSheet} from './tableReport'
+import {verifyGroups,type BandGrouping} from './bandGroups'
 
 const share=(amount:number,total:number)=>({percent:total?Math.min(100,amount*100/total):0})
 
-export function bandWorkbook({bands,rows,checked,sources,multiple,overlap}:BandStats){
+export function bandWorkbook(stats:BandStats,grouping?:BandGrouping){
+  const {bands,rows,checked,sources,multiple,overlap}=stats
+  if(grouping)verifyGroups(stats,grouping)
   if(!rows.length||rows.length>webBudget.features||!validDistances(bands.map(b=>b.to)))
     throw Error('거리 구간과 필지 수를 확인하세요.')
   const labels=bands.map(bandLabel)
@@ -14,7 +17,7 @@ export function bandWorkbook({bands,rows,checked,sources,multiple,overlap}:BandS
     const total=hits.reduce((sum,v)=>sum+v,0)
     return [row,area,total,share(total,area),hits.filter(v=>v>0).length,...hits.flatMap(v=>[v,share(v,area)])]
   })
-  return workbook([{
+  const sheets:WorkbookSheet[]=[{
     title:'구간별 통계',widths:[20,15,15,23,15,22,19,20,25],filter:true,
     rows:[
       ['거리 구간','시작(m)','끝(m)','구간 면적(㎡)','필지 수','교차 면적(㎡)','교차 면적 비중','필지 수 증감','교차 면적 증감(㎡)'],
@@ -35,5 +38,16 @@ export function bandWorkbook({bands,rows,checked,sources,multiple,overlap}:BandS
       ['증감','현재 구간에서 직전 구간 값을 뺀 차이'],['교차 면적 비중','구간 교차 면적 ÷ 모든 구간의 교차 면적 합계'],
       ['필지별 비율','해당 행의 교차 면적 ÷ 필지 전체 면적']
     ]
-  }])
+  }]
+  if(grouping){
+    sheets[2].rows.push(['대상 속성 열',grouping.field],['빈 값','누락, 빈 문자열과 공백을 함께 집계'])
+    sheets.push({
+      title:'속성별 집계',widths:[32,14,16,22,...labels.flatMap(()=>[23,26])],filter:true,
+      rows:[
+        ['속성값','자료형','고유 필지 수','교차 합계(㎡)',...labels.flatMap(l=>[l+' 필지 수',l+' 교차(㎡)'])],
+        ...grouping.groups.map(g=>[g.value,g.kind,g.count,g.overlap,...g.bands.flatMap(m=>[m.count,m.overlap])])
+      ]
+    })
+  }
+  return workbook(sheets)
 }
