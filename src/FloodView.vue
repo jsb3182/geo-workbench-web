@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import {computed,onBeforeUnmount,onMounted,ref,shallowRef,watch,watchEffect} from 'vue'
-import {ArrowLeft,Building2,ChevronDown,ChevronUp,CloudRain,MapPinned,Pause,Play,RotateCcw} from 'lucide-vue-next'
+import {ArrowLeft,Building2,ChevronDown,ChevronUp,Clock3,CloudRain,MapPinned,Pause,Play,RotateCcw} from 'lucide-vue-next'
 import {changeLabels,wetChange,type Conditions,type District,type Result,type FloodLayer} from './floodModel'
+import {floodTiming,timingBands,type TimingMode} from './floodTiming'
+import FloodTiming from './FloodTiming.vue'
 import FloodCompare from './FloodCompare.vue'
 import FloodSave from './FloodSave.vue'
 import {floodScene,hues} from './floodScene'
@@ -13,6 +15,20 @@ const a=ref<Conditions>({rain:80,duration:60,loss:10}),b=ref<Conditions>({rain:8
 const compared=ref(false),layer=ref<FloodLayer>('a')
 const plans=computed(()=>compared.value?[a.value,b.value]:[a.value])
 const result=shallowRef<Result>()
+const timeMode=ref<TimingMode>(),timeB=ref(false),onlyEnd=ref(false)
+const timeFrames=computed(()=>timeMode.value?(timeB.value?result.value?.comparison:result.value?.frames):undefined)
+const timing=computed(()=>timeFrames.value&&floodTiming(timeFrames.value))
+const bands=computed(()=>timing.value&&timeMode.value?timingBands(timing.value,timeMode.value):undefined)
+const timeMap=computed(()=>bands.value&&timeMode.value?{
+  mode:timeMode.value,cells:bands.value.cells,endWet:onlyEnd.value?timing.value?.endWet:undefined
+}:undefined)
+function toggleTime(){
+  stop()
+  if(timeMode.value){timeMode.value=undefined;return}
+  timeB.value=layer.value==='b'
+  onlyEnd.value=false
+  timeMode.value='first'
+}
 const measures=[
   {key:'rain',label:'강우 강도',values:[0,20,40,60,80,100,150,200],unit:' mm/h'},
   {key:'duration',label:'지속 시간',values:[30,60,120],unit:'분'},
@@ -25,13 +41,19 @@ const expanded=ref(!compact.matches)
 function layout(){expanded.value=!compact.matches}
 const current=computed(()=>layer.value==='b'?result.value?.comparison?.[index.value]:result.value?.frames[index.value])
 const end=computed(()=>(result.value?.frames.length??1)-1)
-const selected=computed(()=>layer.value==='b'?b.value:a.value)
+const selected=computed(()=>(timeMode.value?timeB.value:layer.value==='b')?b.value:a.value)
 const status=computed(()=>!current.value?'':!selected.value.rain?'무강우':index.value*2<selected.value.duration?'강우 중':'강우 종료')
 const range=(Math.max(...props.district.heights)-Math.min(...props.district.heights)).toFixed(1)
 const picked=computed(()=>{
   if(cell.value<0)return ''
   if(props.district.field.blocked[cell.value])return '건물 영역'
   if(!result.value)return ''
+  if(timing.value){
+    const t=timing.value,k=cell.value
+    if(t.first[k]<0)return '침수 기록 없음 · 전체 시간 1cm 미만'
+    const tail=t.endWet[k]?'종료 시 침수':onlyEnd.value?'필터 제외':'종료 시 1cm 미만'
+    return '첫 침수 '+t.first[k]+'분 · 누적 '+t.duration[k]+'분 · '+t.events[k]+'회 · '+tail
+  }
   const depth=(v:number)=>(v*100).toFixed(1)+' cm'
   const av=result.value.frames[index.value].depth[cell.value]
   const bv=result.value.comparison?.[index.value].depth[cell.value]
@@ -44,7 +66,7 @@ const picked=computed(()=>{
 let scene:ReturnType<typeof floodScene>|undefined,worker:Worker|undefined
 function stop(){playing.value=false}
 function reset(){
-  stop();result.value=undefined;layer.value='a';index.value=0;warning.value=''
+  stop();timeMode.value=undefined;result.value=undefined;layer.value='a';index.value=0;warning.value=''
   worker?.terminate();worker=undefined;busy.value=false
   scene?.show()
 }
@@ -93,8 +115,8 @@ watchEffect(cleanup=>{
   },340/speed.value)
   cleanup(()=>clearInterval(timer))
 })
-watch([current,layer],([frame,mode])=>{
-  scene?.show(frame,mode==='change'?result.value?.comparison?.[index.value]:undefined)
+watch([current,layer,timeMap],([frame,mode,map])=>{
+  scene?.show(frame,!map&&mode==='change'?result.value?.comparison?.[index.value]:undefined,map)
 })
 function hidden(){if(document.hidden)stop()}
 onMounted(()=>{
@@ -139,20 +161,23 @@ onBeforeUnmount(()=>{
           <p>{{district.source==='practice'?'수림동 합성 지형':'브이월드 지형 L'+district.level}}<br>표고차 {{range}} m / 4 m 계산 격자<br>건물 외곽 {{district.buildings.length.toLocaleString('ko-KR')}}개</p>
           <p v-if="district.buildings.length">층당 3.2m로 높이를 추정합니다. 화면에서 건물을 숨겨도 빗물은 외곽을 따라 흐릅니다.</p>
           <p v-else>조회된 건물이 없어 지형만으로 계산했습니다.</p>
-          <a href="./guides/spatial-analysis/#rainfall" target="_blank" rel="noopener">계산 방법과 한계</a>
+          <a :href="timeMode?'./guides/spatial-analysis/#rain-time':'./guides/spatial-analysis/#rainfall'" target="_blank" rel="noopener">계산 방법과 한계</a>
         </div>
       </div>
       <div class="controls-box" :class="{covered:expanded}">
+        <button v-if="result" class="time-map" :aria-pressed="!!timeMode" @click="toggleTime"><Clock3/>시간 지도</button>
         <button aria-label="건물 표시" :aria-pressed="visible" @click="visible=!visible;scene?.buildings(visible)"><Building2/>건물</button>
         <button @click="scene?.reset(true)">평면</button>
         <button @click="scene?.reset(false)"><RotateCcw/>3D</button>
       </div>
-      <div class="probe">{{picked||'지면을 눌러 수심 확인'}}</div>
-      <div v-if="!compared" class="north"><span>320 m × 320 m</span></div>
+      <div class="probe">{{picked||(timeMode?'지면을 눌러 침수 시간 확인':'지면을 눌러 수심 확인')}}</div>
+      <div v-if="!compared&&!timeMode" class="north"><span>320 m × 320 m</span></div>
     </div>
     <div class="deck">
       <div v-if="warning" role="alert">{{warning}}</div>
       <div v-else-if="!current" role="status">{{busy?'빗물의 흐름을 계산하고 있습니다.':compared?'같은 지형에서 비교하려면 두 조건 계산을 누르세요.':'조건이 바뀌었습니다. 다시 계산을 누르세요.'}}</div>
+      <FloodTiming v-else-if="timeMode&&timing&&bands" :timing="timing" :bands="bands" :paired="compared"
+        v-model:mode="timeMode" v-model:plan-b="timeB" v-model:only-end="onlyEnd" @close="toggleTime"/>
       <template v-else>
         <FloodCompare v-if="result?.comparison" v-model="layer" :result="result" :index="index"/>
         <div v-if="layer!=='change'" class="reads" :class="{paired:compared}">
@@ -176,8 +201,8 @@ onBeforeUnmount(()=>{
         </div>
       </template>
       <div class="notice-row">
-        <span v-if="layer==='change'">B − A · 공통 침수 구역은 수심 차이 1cm 기준입니다.</span>
-        <span v-else>강우 {{selected.rain}} mm/h ({{selected.duration}}분), 배수·침투 {{selected.loss}} mm/h{{compared?'':', 이후 60분 관찰'}}</span>
+        <span v-if="!timeMode&&layer==='change'">B − A · 공통 침수 구역은 수심 차이 1cm 기준입니다.</span>
+        <span v-else>강우 {{selected.rain}} mm/h ({{selected.duration}}분), 배수·침투 {{selected.loss}} mm/h{{compared||timeMode?'':', 이후 60분 관찰'}}</span>
         <strong>가상 실험입니다. 재난 예보나 대피 판단에 쓰지 마세요.</strong>
       </div>
     </div>
@@ -213,6 +238,8 @@ button,select{padding:8px 12px;gap:4px;min-height:36px;font-size:14px;margin:0;w
 .primary{width:100%}
 .controls-box{right:16px;top:16px;padding:4px;gap:4px}
 .controls-box button{border:0}
+.controls-box .time-map{color:var(--action);font-weight:700}
+.controls-box .time-map[aria-pressed=true]{background:var(--action);color:var(--paper)}
 .controls-box button[aria-pressed=true]{background:var(--selected);color:var(--action)}
 .probe,.north{bottom:12px;padding:8px 12px;font-size:13px}
 .north{left:16px}
@@ -265,6 +292,11 @@ button,select{padding:8px 12px;gap:4px;min-height:36px;font-size:14px;margin:0;w
   .covered{display:none}
 }
 @media(max-width:355px){.paired .legend-row{width:100%;flex:auto}}
+@media(max-width:355px),(min-width:540px) and (max-width:680px) and (max-height:540px){
+  .title svg:first-child{display:none}
+  .controls-box{gap:0}
+  .controls-box button,.title{padding:4px}
+}
 @media(max-height:510px){
   .top{padding:4px 8px}.deck{padding:8px 12px}
   .north,.notice-row span,.paired .legend-row{display:none}
