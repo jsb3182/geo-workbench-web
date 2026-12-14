@@ -36,7 +36,8 @@ export function restoreGroups(layer:Layer):SavedGroups{
     clip=clip&&near(size,amount)
     // 좌표를 미터 단위 소수점 여섯 자리로 변환할 때 생기는 경계 오차를 허용한다.
     const geometry=faces[i]
-    if(!(full||clip)||Math.abs(geometry.getArea()-size)>Math.max(1e-6,geometry.getLength()*1e-6,size*1e-9))
+    const measured=geometry.getArea(),length=geometry.getLength()
+    if(!(full||clip)||!Number.isFinite(measured+length)||Math.abs(measured-size)>Math.max(1e-6,length*1e-6,size*1e-9))
       throw Error('원본 '+row+'행의 도형과 저장 면적이 다릅니다.')
     const {group_value:label,value_type:kind}=v
     if((label!==undefined||kind!==undefined)&&(typeof label!=='string'||typeof kind!=='string'||

@@ -76,3 +76,16 @@ test('수식·매크로·과도한 행과 손상된 비교 문서는 일치로 �
     await expect(checkGroupBook(saved,file)).rejects.toThrow()
   }
 })
+test('2만 건 비교 엑셀도 행 순서와 무관하게 대조하며 오류 목록의 화면 크기를 제한한다',async()=>{
+  test.setTimeout(60000)
+  const rows=Array.from({length:20000},(_,i)=>({row:i+1,area:4,overlap:2}))
+  const group={slot:0,field:'지목',kind:'문자',value:'대',from:2,to:4,all:false,rows,count:20000,overlap:40000}
+  const bytes=comparisonWorkbook({groups:[group],count:group.count,overlap:group.overlap})
+  const saved={from:2,to:4,count:20000,area:80000,overlap:40000,groups:[{no:1,count:20000,area:80000,overlap:40000}],
+    records:rows.map(r=>({no:1,row:r.row,source:r.area,overlap:r.overlap})).reverse()}
+  expect(await checkGroupBook(saved,bytes)).toEqual({count:0,issues:[]})
+  const small=fixture()
+  const mismatch=await checkGroupBook(saved,small.bytes)
+  expect(mismatch.count).toBeGreaterThan(19990)
+  expect(mismatch.issues).toHaveLength(10)
+})
