@@ -2,6 +2,7 @@ import {expect,test} from '@playwright/test'
 
 test('입체 거리에서 전경과 보행 높이를 전환하고 움직임을 멈추고 재개한다',async({page})=>{
   test.setTimeout(80000)
+  await page.setViewportSize({width:880,height:560})
   const errors:string[]=[],sent:string[]=[]
   page.on('pageerror',e=>errors.push(e.name))
   page.on('request',r=>{if(r.method()!=='GET'||r.url().includes('/req/data'))sent.push(r.method())})
