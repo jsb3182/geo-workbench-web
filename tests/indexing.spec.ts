@@ -14,12 +14,17 @@ const guides=[
 test.describe('검색 로봇과 스크립트를 끈 방문자',()=>{
   test.use({javaScriptEnabled:false})
 
-  test('작업실과 모든 사용법에 고유한 제목, 설명, 대표 주소와 일반 링크가 있다',async({page})=>{
+  test('작업실과 모든 사용법에 고유한 제목, 설명, 대표 주소와 일반 링크가 있다',async({page,request})=>{
     const seen=new Set<string>()
+    const icon=await request.get('./favicon.svg')
+    expect(icon.status()).toBe(200)
+    expect(icon.headers()['content-type']).toMatch(/^image\/svg\+xml\b/i)
     for(const [slug,title,keyword,tool] of [['','지오 워크벤치','공간정보',''],...guides]){
       const path=slug?'guides/'+slug+'/':''
       const response=await page.goto('./'+path)
       expect(response?.status()).toBe(200)
+      // GitHub Pages의 저장소 경로와 운영 도메인 양쪽에서 같은 아이콘을 사용한다.
+      await expect(page.locator('link[rel="icon"]')).toHaveAttribute('href',slug?'../../favicon.svg':'./favicon.svg')
       expect(response?.headers()['x-robots-tag']||'').not.toMatch(/noindex/i)
       await expect(page.locator('html')).toHaveAttribute('lang','ko')
       await expect(page.locator('meta[name=robots][content*="noindex" i]')).toHaveCount(0)
