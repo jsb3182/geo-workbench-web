@@ -11,13 +11,13 @@ function column(n:number):string{
 export function excel(rows:string[][],title:'검수'|'연계 결과'='연계 결과'){
   return workbook([{title,rows}])
 }
-type Sheet={
-  title:'검수'|'연계 결과'|'영향권 필지'|'선별 기준'|'구간별 통계'|'필지별 비교'|'집계 기준'
+export type WorkbookSheet={
+  title:'검수'|'연계 결과'|'영향권 필지'|'선별 기준'|'구간별 통계'|'필지별 비교'|'집계 기준'|'속성별 집계'
   rows:(string|number|{percent:number})[][]
   widths?:number[]
   filter?:boolean
 }
-function worksheet({rows,widths,filter}:Sheet,main:string){
+function worksheet({rows,widths,filter}:WorkbookSheet,main:string){
   const layout=widths?'<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>'+
     widths.map((width,j)=>`<col min="${j+1}" max="${j+1}" width="${width}" customWidth="1"/>`).join('')+'</cols>':''
   const cells=rows.map((row,i)=>{
@@ -52,7 +52,7 @@ function styles(main:string){
     <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
   </styleSheet>`)
 }
-export function workbook(sheets:Sheet[]){
+export function workbook(sheets:WorkbookSheet[]){
   const ns='http://schemas.openxmlformats.org/'
   const rel=ns+'officeDocument/2006/relationships'
   const main=ns+'spreadsheetml/2006/main'

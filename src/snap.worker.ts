@@ -59,7 +59,7 @@ self.onmessage=async({data:t}:MessageEvent<Task>)=>{
     }else if(t.action==='display'){
       self.postMessage({maps:[display(t.layer)],slot:t.index})
     }else if(t.action==='impactExcel'||t.action==='bandExcel'){
-      const bytes=t.action==='impactExcel'?impactWorkbook(t.rows,t.filter,t.merge):bandWorkbook(t.stats)
+      const bytes=t.action==='impactExcel'?impactWorkbook(t.rows,t.filter,t.merge):bandWorkbook(t.stats,t.grouping)
       self.postMessage({bytes,format:'xlsx',reportType:t.action})
     }else if(t.action==='export'){
       const bytes=t.format==='gpkg'?await reviewPackage(t.layers):

@@ -37,9 +37,11 @@ export function streetScene(host:HTMLElement,buildings:Building[]|null,select:(b
     }`
   }))
   scene.add(sky)
-  let dirty=true,playing=false,seconds=0,last=0,raf=0
+  let playing=false,seconds=0,last=0,raf=0,closed=false,lost=false
   let view:View='거리 상세'
-  const invalidate=()=>{dirty=true}
+  function invalidate(){
+    if(!closed&&!lost&&!document.hidden&&!raf)raf=requestAnimationFrame(draw)
+  }
   const at=surface?.terrain?groundAt(surface.terrain.heights):flat
   const ground=surface?streetMap(scene,surface,at,invalidate):undefined
   const group=new T.Group()
@@ -132,8 +134,7 @@ export function streetScene(host:HTMLElement,buildings:Building[]|null,select:(b
     camera.updateProjectionMatrix();invalidate()
   }
   function draw(now:number){
-    raf=requestAnimationFrame(draw)
-    if(!playing&&!dirty)return
+    raf=0
     if(playing){
       const elapsed=last?Math.min(.1,(now-last)/1000):0
       seconds+=elapsed
@@ -144,12 +145,17 @@ export function streetScene(host:HTMLElement,buildings:Building[]|null,select:(b
     if(ground&&controls.enabled)camera.position.y=Math.max(camera.position.y,at(camera.position.x,camera.position.z)+1.65)
     sky.position.copy(camera.position)
     renderer.render(scene,camera)
-    dirty=false
+    if(playing)invalidate()
   }
   function visibility(){
-    if(document.hidden){cancelAnimationFrame(raf);raf=0;last=0}
-    else if(!raf)raf=requestAnimationFrame(draw)
+    if(document.hidden||lost){cancelAnimationFrame(raf);raf=0;last=0}
+    else invalidate()
   }
+  // 복원 직후에는 재생을 멈춘 장면도 한 번 그린다.
+  function suspend(){lost=true;visibility()}
+  function restore(){lost=false;visibility()}
+  canvas.addEventListener('webglcontextlost',suspend)
+  canvas.addEventListener('webglcontextrestored',restore)
   canvas.addEventListener('pointerdown',start)
   canvas.addEventListener('pointerup',end)
   controls.addEventListener('change',invalidate)
@@ -164,7 +170,11 @@ export function streetScene(host:HTMLElement,buildings:Building[]|null,select:(b
     view(next:View){clear();preset(next);resize()},
     play(on:boolean){playing=on;last=0;invalidate()},
     dispose(){
+      closed=true
       cancelAnimationFrame(raf)
+      canvas.removeEventListener('webglcontextlost',suspend)
+      canvas.removeEventListener('webglcontextrestored',restore)
+      controls.removeEventListener('change',invalidate)
       observer.disconnect();controls.dispose()
       document.removeEventListener('visibilitychange',visibility)
       canvas.removeEventListener('pointerdown',start)

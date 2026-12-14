@@ -52,7 +52,7 @@ export function tableKeys(rows:SourceRow[]){
 }
 export type Task=
   |{action:'bands',a:import('./layerIntersection').Input,b:import('./layerIntersection').Input,edges:number[]}
-  |{action:'bandExcel',stats:import('./distanceBands').BandStats}
+  |{action:'bandExcel',stats:import('./distanceBands').BandStats,grouping?:import('./bandGroups').BandGrouping}
   |{action:'impactExcel',rows:SourceRow[],filter:import('./impactFilter').ImpactCriteria,merge:boolean}
   |{action:'impacts',target:import('./layerIntersection').Input,region:Layer}
   |{action:'buffer',a:import('./layerIntersection').Input,distance:number,merge:boolean}

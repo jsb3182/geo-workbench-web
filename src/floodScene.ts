@@ -220,6 +220,7 @@ export function floodScene(host:HTMLElement,d:District,pick:(i:number)=>void,pla
   }
   host.appendChild(canvas)
   controls.addEventListener('change',updateView)
+  canvas.addEventListener('webglcontextrestored',updateView)
   canvas.addEventListener('pointerdown',start);canvas.addEventListener('pointerup',end)
   const observer=new ResizeObserver(()=>syncView())
   observer.observe(host);syncView()
@@ -229,6 +230,7 @@ export function floodScene(host:HTMLElement,d:District,pick:(i:number)=>void,pla
       observer.disconnect()
       canvas.removeEventListener('pointerdown',start);canvas.removeEventListener('pointerup',end)
       controls.removeEventListener('change',updateView)
+      canvas.removeEventListener('webglcontextrestored',updateView)
       controls.dispose();sun.shadow.dispose();wall?.dispose()
       scene.traverse(o=>{if(o instanceof T.Mesh){o.geometry.dispose();o.material.dispose()}})
       renderer.dispose();renderer.forceContextLoss();canvas.remove()
