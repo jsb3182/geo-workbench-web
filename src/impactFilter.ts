@@ -21,9 +21,10 @@ export function filterSheet(sheet:AnalysisSheet,{minArea,minRatio,any}:ImpactCri
   let area=0
   const either=any&&minArea!==null&&minRatio!==null
   for(const {face,values:v} of sheet.layer.rows!){
-    const a=Number(v.overlap_m2)>=(minArea??0)
-    const r=minRatio===100?v.coverage==='covered':Number(v.ratio_pct)>=(minRatio??0)
-    if(either?!a&&!r:!a||!r)continue
+    const areaMatches=Number(v.overlap_m2)>=(minArea??0)
+    const ratioMatches=minRatio===100?v.coverage==='covered':Number(v.ratio_pct)>=(minRatio??0)
+    const matches=either?areaMatches||ratioMatches:areaMatches&&ratioMatches
+    if(!matches)continue
     const id=rows.length,geometry=sheet.layer.faces[face!]
     layer.rows.push({face:id,values:v})
     layer.faces.push(geometry)

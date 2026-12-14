@@ -64,3 +64,26 @@ test('엑셀은 행 번호순의 숫자·백분율과 선별 기준만 저장하
   expect(()=>impactWorkbook([],criteria(),true)).toThrow(/필지/)
   expect(()=>impactWorkbook([{values:{...rows[0].values,area_m2:'=12'}}],criteria(),true)).toThrow(/필지/)
 })
+
+test('두 조건 중 하나만 쓰거나 100%에 근접한 부분 포함 행을 거를 때 빈 조건과 표시 오차를 구분한다',()=>{
+  expect(selected(criteria('29','',true))).toEqual([2,9])
+  const partial=row(12,100,99.999999,0)
+  partial.values.ratio_pct=100
+  const near={...sheet,layer:{...sheet.layer,rows:[partial]}}
+  expect(filterSheet(near,criteria('','100'))).toBeUndefined()
+  expect(filterSheet(near,criteria('','99.99'))?.layer.rows![0].values.row_b).toBe(12)
+  const single=unzipSync(impactWorkbook([rows[0]],criteria('','29',true),false))
+  expect(strFromU8(single['xl/worksheets/sheet2.xml'])).toContain('입력한 조건만')
+  expect(strFromU8(single['xl/worksheets/sheet1.xml'])).toContain('필지별')
+})
+
+test('웹 한도인 2만 행까지 원본 행 순서와 엑셀의 필터 범위를 유지한다',()=>{
+  const input=Array.from({length:20000},(_,i)=>row(20000-i,100,29,i))
+  const bytes=impactWorkbook(input,criteria('50','29',true),true)
+  const files=unzipSync(bytes)
+  const xml=strFromU8(files['xl/worksheets/sheet1.xml'])
+  expect(xml).toContain('autoFilter ref="A1:H20001"')
+  expect(xml).toContain('r="A20001" s="0"><v>20000</v>')
+  expect(strFromU8(files['xl/worksheets/sheet2.xml'])).toContain('하나 이상')
+  expect(()=>impactWorkbook([...input,rows[0]],criteria(),true)).toThrow(/필지/)
+})
