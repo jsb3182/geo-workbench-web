@@ -78,10 +78,12 @@ const history=shallowRef<Edit[][]>([])
 const canApply=computed(()=>!busy.value&&preview.value?.changed&&!example.value&&history.value.length<50)
 type Pending={layers:Layer[],undo:boolean,restore:Edit[],entry:string[]}
 let pending:Pending|undefined
-function resetSession(){
+function resetSession(keepBuffer=false){
   closeTable()
-  selections.value={}
-  overlays.value=[]
+  if(!keepBuffer){
+    selections.value={}
+    overlays.value=[]
+  }
   pending=undefined
   initial.value=undefined
   actions.value=[]
@@ -228,7 +230,8 @@ function receive({data}:MessageEvent<{maps?:Feature[][],slot?:number,overlayMode
       for(let i=2;names.has(l.name);i++)l.name=base+' ('+i+')'
       names.add(l.name)
     }
-    resetSession()
+    // 파일을 뒤에 추가할 때 이미 계산된 영향권과 그 기준이 된 선택은 유지한다.
+    resetSession(overlays.value.some(s=>s.mode==='buffer'||s.mode==='ring'))
     for(const [i,rows] of data.maps.entries())stack.value.push(makeSheet(layers.value.length+i,markRaw(rows),stack.value))
     layers.value=[...layers.value,...data.layers]
     cancel()

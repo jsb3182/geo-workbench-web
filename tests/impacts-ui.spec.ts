@@ -1,0 +1,125 @@
+import {test,expect,type Page} from '@playwright/test'
+import {readFile,writeFile} from 'node:fs/promises'
+import init from 'sql.js'
+
+const rect=(x:number,w:number,y=2,h=4)=>[[x,y],[x+w,y],[x+w,y+h],[x,y+h],[x,y]].map(([a,b])=>[200000+a,600000+b])
+function file(name:string,rows:(number[][][]|null)[]){
+  return {name:name+'.geojson',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({
+    type:'FeatureCollection',crs:{type:'name',properties:{name:'EPSG:5186'}},
+    features:rows.map((rings,i)=>({type:'Feature',properties:{행:i+1,비공개:'원본값제외'},
+      geometry:rings?{type:'MultiPolygon',coordinates:rings.map(r=>[r])}:null}))
+  }))}
+}
+const a=file('사업',[[rect(0,10,0,10)],[rect(8,10,0,10)]])
+const b=file('토지',[null,[rect(-2,2)],[rect(-3,2)],[rect(1,3)],[rect(6,6)],[rect(20,2)],[rect(18,4)],[rect(30,1)],[rect(-2,1),rect(30,1)]])
+const btn=(p:Page,name:string)=>p.getByRole('button',{name,exact:true})
+const layer=(p:Page,name:string)=>p.getByRole('region',{name:name+' 결과',exact:true})
+const find=(p:Page)=>btn(p,'영향권 필지 찾기')
+async function start(p:Page,files=[a,b]){
+  await p.goto('./#snap')
+  await btn(p,'예제').click()
+  await expect(p.locator('.map')).toHaveAttribute('data-ready','true')
+  await p.getByLabel('경계 파일').setInputFiles(files)
+  await expect(p.getByLabel('레이어 수')).toHaveText(files.length+' / 8')
+  await btn(p,'버퍼').click()
+  await p.getByLabel('버퍼 거리(m)').fill('2')
+  await btn(p,'버퍼 계산').click()
+  await expect(layer(p,'바깥 띠')).toBeVisible()
+}
+test('계산한 영향권을 재사용하고 원본 속성 없이 분류별 필지 전체를 저장한다',async({page})=>{
+  test.setTimeout(70000)
+  const issues:string[]=[]
+  page.on('pageerror',e=>issues.push(e.name))
+  await start(page)
+  await expect(find(page)).toBeVisible({timeout:4000})
+  await expect(page.getByLabel('대상 입력 레이어').locator('option')).toHaveCount(1)
+  page.on('request',r=>{
+    if(r.method()!=='GET'||r.url().includes(encodeURIComponent('원본값제외'))||
+      (['xhr','fetch','websocket','ping'].includes(r.resourceType())&&!new URL(r.url()).pathname.endsWith('.wasm')))issues.push(r.resourceType())
+  })
+  const SQL=await init()
+  for(const zone of ['ring','buffer']){
+    if(zone==='buffer'){
+      await btn(page,'버퍼 영역').click()
+      await expect(layer(page,'부분 포함')).toHaveCount(0)
+      await expect(layer(page,'버퍼')).toBeVisible()
+    }
+    await find(page).click()
+    await expect(page.locator('.cross')).toContainText(zone==='buffer'?'교차 면적 합계 60 m²':'교차 면적 합계 24 m²')
+    await expect(layer(page,'부분 포함')).toContainText('50%')
+    await expect(layer(page,'부분 포함')).toContainText('필지 전체 32 m²')
+    await expect(layer(page,'부분 포함')).toContainText('교차 면적 16 m²')
+    await btn(page,'3행 필지 확대').click()
+    await expect(btn(page,'3행 필지 확대')).toHaveAttribute('aria-pressed','true')
+    await btn(page,'2행 필지 확대').click()
+    await expect(btn(page,'3행 필지 확대')).toHaveAttribute('aria-pressed','false')
+    for(const [kind,title] of [['covered','완전 포함'],['partial','부분 포함']]){
+      const [download]=await Promise.all([page.waitForEvent('download'),btn(page,title+' 결과 GeoPackage').click()])
+      expect(download.suggestedFilename()).toBe(title+'.gpkg')
+      const bytes=await readFile(await download.path())
+      expect(bytes.includes('원본값제외')).toBe(false)
+      const db=new SQL.Database(bytes)
+      try{
+        const rows=kind==='partial'?[[3,8,4,50],[7,16,8,50],[9,8,4,50]]:
+          zone==='buffer'?[[2,8,8,100],[4,12,12,100],[5,24,24,100]]:[[2,8,8,100]]
+        expect(db.exec('select row_b,area_m2,overlap_m2,ratio_pct,zone,coverage,distance_m from layer_1 order by fid')[0].values)
+          .toEqual(rows.map(r=>[...r,zone,kind,2]))
+      }finally{db.close()}
+      if(process.env.CHECK_QGIS==='1')await writeFile('build/p23-'+zone+'-'+kind+'.gpkg',bytes)
+    }
+  }
+  if(process.env.CHECK_QGIS==='1')for(const [key,input] of [['a',a],['b',b]] as const)
+    await writeFile('build/p23-'+key+'.geojson',input.buffer)
+  expect(issues).toEqual([])
+})
+
+test('버퍼 계산 후 필지를 추가하고 선택 변경·점선 접촉·거리 변경을 구분한다',async({page})=>{
+  await start(page,[a])
+  await page.getByLabel('경계 파일').setInputFiles(b)
+  await expect(find(page)).toBeEnabled({timeout:4000})
+  await page.getByLabel('대상 범위').selectOption('selected')
+  await expect(find(page)).toBeDisabled()
+  await btn(page,'대상 속성표 열기').click()
+  await page.getByLabel('6행 선택').check()
+  await btn(page,'속성표 닫기').click()
+  await find(page).click()
+  await expect(page.locator('.cross')).toContainText('면적으로 겹치는 필지가 없습니다')
+  await btn(page,'대상 속성표 열기').click()
+  await page.getByLabel('3행 선택').check()
+  await btn(page,'속성표 닫기').click()
+  await find(page).click()
+  await expect(layer(page,'부분 포함')).toContainText('1건')
+  await expect(layer(page,'완전 포함')).toHaveCount(0)
+  await btn(page,'대상 속성표 열기').click()
+  await page.getByLabel('3행 선택').uncheck()
+  await btn(page,'속성표 닫기').click()
+  await expect(layer(page,'부분 포함')).toHaveCount(0)
+  await expect(layer(page,'바깥 띠')).toBeVisible()
+  await page.getByLabel('버퍼 거리(m)').fill('11')
+  await expect(find(page)).toHaveCount(0)
+  await expect(layer(page,'바깥 띠')).toHaveCount(0)
+})
+
+test('여덟 레이어와 좁은 화면에서 페이지 이동, 대상 교체와 기준 삭제를 처리한다',async({page})=>{
+  const extra=Array.from({length:6},(_,i)=>file('추가'+i,Array.from({length:13},()=>[rect(-2,2)])))
+  await start(page,[a,b,...extra])
+  await expect(find(page)).toBeEnabled({timeout:4000})
+  await page.getByLabel('대상 입력 레이어').selectOption('7')
+  await find(page).click()
+  await expect(layer(page,'완전 포함')).toContainText('13건')
+  for(const width of [320,390,760,1270]){
+    await page.setViewportSize({width,height:740})
+    if(!await page.locator('.side').isVisible())await btn(page,'작업 패널 열기 또는 닫기').click()
+    expect(await page.locator('.cross').evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThan(2)
+  }
+  await btn(page,'다음 필지 목록').click()
+  await expect(btn(page,'13행 필지 확대')).toBeVisible()
+  await page.getByLabel('대상 입력 레이어').selectOption('1')
+  await expect(layer(page,'완전 포함')).toHaveCount(0)
+  await find(page).click()
+  await expect(layer(page,'부분 포함')).toBeVisible()
+  await btn(page,'바깥 띠 결과 삭제').click()
+  await expect(layer(page,'부분 포함')).toHaveCount(0)
+  await expect(layer(page,'버퍼')).toBeVisible()
+  await expect(page.getByLabel('레이어 수')).toHaveText('8 / 8')
+})

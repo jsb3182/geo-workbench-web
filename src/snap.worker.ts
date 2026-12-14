@@ -2,7 +2,7 @@ import {reviewPackage} from './snapArchive'
 import {exportFile} from './snapReport'
 import {readLayers} from './snapFiles'
 import {inspect} from './snapEngine'
-import {intersectLayers,partitionLayers,dissolveLayer,bufferLayer,type Output} from './layerIntersection'
+import {intersectLayers,partitionLayers,dissolveLayer,bufferLayer,impactedParcels,type Output} from './layerIntersection'
 import {webBudget,type Task,type Layer} from './snap'
 import proj4 from 'proj4'
 
@@ -38,6 +38,9 @@ self.onmessage=async({data:t}:MessageEvent<Task>)=>{
     if(t.action==='read'){
       const layers=await readLayers(t.files,t.remaining,t.available,t.used)
       self.postMessage({layers,maps:layers.map(display)})
+    }else if(t.action==='impacts'){
+      const {covered,partial,checked,overlap}=impactedParcels(t.target,t.region)
+      self.postMessage({covered:mapped(covered),partial:mapped(partial),checked,overlap})
     }else if(t.action==='buffer'){
       const {buffer,ring,sourceArea}=bufferLayer(t.a,t.distance,t.merge)
       self.postMessage({buffer:mapped(buffer),ring:mapped(ring),sourceArea})
