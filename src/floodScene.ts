@@ -1,7 +1,7 @@
 import * as T from 'three'
 import {OrbitControls} from 'three/examples/jsm/controls/OrbitControls.js'
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import {side,spacing,half,type District,type DepthFrame} from './floodModel'
+import {side,spacing,half,wetDepth,type District,type DepthFrame} from './floodModel'
 
 export const hues=['#77def3','#209be6','#1458ca','#322082']
 const waterColors=hues.map(c=>new T.Color(c))
@@ -112,7 +112,7 @@ export function floodScene(host:HTMLElement,d:District,pick:(i:number)=>void){
     let count=0
     if(frame)for(let i=0;i<frame.depth.length;i++){
       const depth=frame.depth[i]
-      if(depth<.01)continue
+      if(depth<wetDepth)continue
       const c=waterColors[depth<.1?0:depth<.3?1:depth<.5?2:3]
       const p=i+Math.floor(i/side)
       function vertex(k:number,h:number,shade=1){
@@ -122,7 +122,7 @@ export function floodScene(host:HTMLElement,d:District,pick:(i:number)=>void){
       for(const k of offsets)vertex(k,depth)
       // 높이 차가 있는 인접 수면과 지형 가장자리 사이를 잇는다.
       const join=(a:number,b:number,other:number)=>{
-        const min=other<.01?0:other
+        const min=other<wetDepth?0:other
         if(min>=depth)return
         vertex(a,depth,.83);vertex(a,min,.68);vertex(b,depth,.83)
         vertex(b,depth,.83);vertex(a,min,.68);vertex(b,min,.68)
