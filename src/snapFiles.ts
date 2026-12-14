@@ -146,6 +146,7 @@ async function gpkg(bytes:Uint8Array,name:string,source:{size:number},remaining:
       const result=layer(name+' / '+table,items,system,source,labels,originals)
       if(skipped)result.warning='면 이외의 도형 '+skipped+'건은 제외됩니다.'
       result.xyOnly=xy
+      result.groupPackage=['group_no','row_b','overlap_m2'].every(field=>cols.some(([name])=>name===field))
       layers.push(result)
     }
     if(!layers.length)throw Error('GeoPackage에 검사할 면 레이어가 없습니다.')

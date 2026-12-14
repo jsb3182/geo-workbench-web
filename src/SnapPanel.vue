@@ -2,10 +2,12 @@
 import {computed,ref,shallowRef,onBeforeUnmount,nextTick,markRaw} from 'vue'
 import {FileUp,X,ScanLine,TriangleAlert,ChevronRight,Check,LocateFixed,Eye,EyeOff,ArrowUp,ArrowDown,GripVertical,ScanSearch,Table2} from 'lucide-vue-next'
 import SnapCompare from './SnapCompare.vue'
-import {originalFace} from './bandSelection'
+import {originalFace,groupColors} from './bandSelection'
+import SavedGroupsPanel from './SavedGroupsPanel.vue'
+import type {SavedGroups} from './savedGroups'
 import SnapTable from './SnapTable.vue'
 import SnapIntersection from './SnapIntersection.vue'
-import {makeSheet,type Sheet,type AnalysisSheet} from './snapLayers'
+import {makeSheet,visibleRows,type Sheet,type AnalysisSheet} from './snapLayers'
 import {feature,shape} from './geo'
 import type {Feature} from 'geojson'
 import {overlayNames,type OverlayMode,codes,maxLayers,webLimit,webBudget,type Layer,type Preview,type Review,type Scope,type Task,type Index,type Edit,type Format} from './snap'
@@ -30,7 +32,10 @@ const display=computed(()=>{
   const sheets=stack.value.map(v=>{
     let selected=table.value===-1&&focus?.index===v.index?focus.ids:undefined
     if(table.value===v.index)selected=jump.value===undefined?chosen.value:[originalFace(layers.value[v.index].rows,jump.value.row)]
-    return {...v,selected,outlines:table.value===-1&&focus?.index===v.index?focus.outlines:undefined}
+    const rows=visibleRows(v)
+    const saved=v.saved
+    if(selected&&saved?.hidden.length)selected=selected.filter(id=>!saved.hidden.includes(saved.stats.records[id].no))
+    return {...v,rows,selected,outlines:table.value===-1&&focus?.index===v.index?focus.outlines:undefined}
   })
   return [...overlays.value.map(s=>({...s,selected:table.value===-1?s.selected:undefined})),...sheets]
 })
@@ -77,9 +82,10 @@ function move(from:number,to:number){
 function locate(s:Sheet){
   s.shown=true
   if(s.transparency===100)s.transparency=20
-  emit('fit',s.rows,true)
+  const rows=visibleRows(s)
+  if(rows.length)emit('fit',rows,true)
 }
-function fitVisible(){emit('fit',stack.value.filter(s=>s.shown&&s.transparency<100).flatMap(s=>s.rows))}
+function fitVisible(){emit('fit',stack.value.filter(s=>s.shown&&s.transparency<100).flatMap(visibleRows))}
 const detail=ref<HTMLElement>()
 const picker=ref<HTMLInputElement>(),results=ref<HTMLElement>(),alert=ref<HTMLElement>()
 const scope=ref<Scope>('all'),sync=ref(false),example=ref(false)
@@ -148,6 +154,8 @@ function finishChange(){
   for(const [index,l] of next.entries()){
     if(restore.some(e=>e.layer===index)){
       const sheet=stack.value.find(s=>s.index===index)!
+      sheet.saved=undefined
+      sheet.palette=undefined
       sheet.rows=markRaw(report.value!.overview.slice(start,start+l.faces.length).map((g,id)=>({...feature(shape(g)),id})))
     }
     start+=l.faces.length
@@ -229,7 +237,7 @@ function changeFilter(){
   if(visible.value.length)focusIssue(visible.value[0].i)
   else overview()
 }
-function receive({data}:MessageEvent<{maps?:Feature[][],slot?:number,overlayMode?:OverlayMode,selection?:boolean,reportType?:keyof typeof reportNames,bytes?:Uint8Array,format?:Format,edits?:Edit[],layers?:Layer[],report?:Review,preview?:Preview,index?:number,error?:string,done?:number,total?:number}>){
+function receive({data}:MessageEvent<{saved?:(SavedGroups|undefined)[],book?:File,maps?:Feature[][],slot?:number,overlayMode?:OverlayMode,selection?:boolean,reportType?:keyof typeof reportNames,bytes?:Uint8Array,format?:Format,edits?:Edit[],layers?:Layer[],report?:Review,preview?:Preview,index?:number,error?:string,done?:number,total?:number}>){
   if(data.done!==undefined){busy.value=data.done+' / '+data.total+'개 면 검사 중';return}
   window.clearTimeout(deadline)
   busy.value=''
@@ -251,7 +259,16 @@ function receive({data}:MessageEvent<{maps?:Feature[][],slot?:number,overlayMode
     }
     // 파일을 뒤에 추가할 때 이미 계산된 영향권과 그 기준이 된 선택은 유지한다.
     resetSession(overlays.value.some(s=>s.mode==='buffer'||s.mode==='ring'))
-    for(const [i,rows] of data.maps.entries())stack.value.push(makeSheet(layers.value.length+i,markRaw(rows),stack.value))
+    for(const [i,rows] of data.maps.entries()){
+      const entry=makeSheet(layers.value.length+i,markRaw(rows),stack.value)
+      const saved=data.saved?.[i]
+      if(saved){
+        entry.transparency=0
+        entry.saved={stats:markRaw(saved),hidden:[],book:data.book}
+        entry.palette=markRaw(saved.records.map(r=>groupColors[r.no-1]))
+      }
+      stack.value.push(entry)
+    }
     layers.value=[...layers.value,...data.layers]
     cancel()
     fitVisible()
@@ -318,7 +335,10 @@ function changeCrs(index:number,e:Event){
   const crs=(e.target as HTMLSelectElement).value
   layers.value=layers.value.map((l,i)=>i===index?{...l,crs}:l)
   cancel()
-  stack.value.find(s=>s.index===index)!.rows=markRaw([])
+  const sheet=stack.value.find(s=>s.index===index)!
+  sheet.saved=undefined
+  sheet.palette=undefined
+  sheet.rows=markRaw([])
   send({action:'display',layer:layers.value[index],index})
 }
 function runInspection(input:Layer[]){
@@ -355,8 +375,9 @@ defineExpose({demo,restore,display,pickFace,joinSources})
     <button class="drop" :class="{drag}" :disabled="!!busy" @click="picker?.click()" @dragover.prevent="drag=true" @dragleave="drag=false" @drop.prevent="add($event.dataTransfer?.files||null)">
       <FileUp/><strong>레이어 추가</strong><span>GeoJSON, SHP, ZIP, GeoPackage</span>
     </button>
-    <input hidden ref="picker" type="file" aria-label="경계 파일" multiple accept=".json,.geojson,.shp,.shx,.dbf,.prj,.qpj,.cpg,.sbn,.sbx,.qix,.xml,.zip,.gpkg" @change="add(picker?.files||null)">
+    <input hidden ref="picker" type="file" aria-label="경계 파일" multiple accept=".json,.geojson,.shp,.shx,.dbf,.prj,.qpj,.cpg,.sbn,.sbx,.qix,.xml,.zip,.gpkg,.xlsx" @change="add(picker?.files||null)">
     <p v-if="!layers.length&&!example" class="help">면 레이어를 최대 8개까지 선택하거나 끌어 놓으세요. .shp와 같은 이름의 .prj를 함께 선택하면 좌표계를 읽습니다.</p>
+    <p v-if="!layers.length&&!example" class="help">저장한 그룹 GeoPackage를 열면 통계를 복원합니다. 비교 엑셀(.xlsx)도 함께 선택할 수 있습니다.</p>
     <p class="help">파일은 브라우저에서만 처리합니다.{{local?'':' 압축 해제 후 합계 20MB, 면 2만 건, 정점 40만 개까지 지원합니다.'}}</p>
     <p ref="alert" role="alert" v-if="error">{{error}}</p>
     <div v-if="example" class="demo-note">
@@ -378,7 +399,7 @@ defineExpose({demo,restore,display,pickFace,joinSources})
           <div class="layer-title">
             <span draggable="true" @dragstart="moving=pos" @dragend="moving=-1" title="끌어서 순서 변경"><GripVertical/></span>
             <button :aria-label="layers[s.index].name+' 표시'" :aria-pressed="s.shown" title="지도 표시 전환" @click="s.shown=!s.shown"><Eye v-if="s.shown"/><EyeOff v-else/></button>
-            <i :style="{backgroundColor:s.color}"></i>
+            <i v-if="!s.saved" :style="{backgroundColor:s.color}"></i>
             <strong :title="layers[s.index].name">{{layers[s.index].name}}</strong>
             <span v-if="anchor===s.index" class="anchor">기준</span>
             <button :aria-label="layers[s.index].name+' 삭제'" title="목록에서 삭제" :disabled="!!busy" @click="remove(s.index)"><X/></button>
@@ -400,6 +421,11 @@ defineExpose({demo,restore,display,pickFace,joinSources})
           <span v-if="layers[s.index].crs&&!s.rows.length&&!busy">지도에 표시할 수 없습니다. 좌표계를 확인하세요.</span>
         </div>
       </div>
+      <template v-for="s in stack" :key="layers[s.index].name">
+        <SavedGroupsPanel v-if="s.saved" v-model="s.saved.hidden" :name="layers[s.index].name"
+          :saved="s.saved.stats" :book="s.saved.book" :visible="s.shown&&s.transparency<100"
+          @consumed="s.saved.book=undefined" @zoom="locate(s)"/>
+      </template>
       <p class="help">위쪽 레이어를 앞에 그립니다. 숨긴 면도 검사와 전체 저장에 포함됩니다.</p>
       <p class="help" v-if="layers.some(l=>!l.crs)">좌표계 정보가 없는 레이어의 좌표계 코드를 선택하세요.</p>
       <SnapIntersection v-if="layers.length" v-model="overlays" :layers="layers" :stack="stack"

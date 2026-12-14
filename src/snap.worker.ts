@@ -1,3 +1,4 @@
+import {restoreGroups} from './savedGroups'
 import {reviewPackage} from './snapArchive'
 import {comparisonWorkbook,parcelWorkbook} from './bandSelection'
 import {bandWorkbook} from './bandWorkbook'
@@ -39,8 +40,21 @@ let result:ReturnType<typeof inspect>|undefined
 self.onmessage=async({data:t}:MessageEvent<Task>)=>{
   try{
     if(t.action==='read'){
-      const layers=await readLayers(t.files,t.remaining,t.available,t.used)
-      self.postMessage({layers,maps:layers.map(display)})
+      const books=t.files.filter(f=>/\.xlsx$/i.test(f.name))
+      const files=t.files.filter(f=>!/\.xlsx$/i.test(f.name))
+      if(books.length&&(books.length!==1||files.length!==1||!/\.gpkg$/i.test(files[0].name)))
+        throw Error('비교 엑셀은 그룹 GeoPackage 한 개와 함께 선택하세요.')
+      const layers=await readLayers(files,t.remaining,t.available,t.used)
+      const saved=layers.map(layer=>{
+        if(!layer.groupPackage)return
+        try{return restoreGroups(layer)}
+        catch(e){layer.warning='그룹 통계 복원 중단 · '+(e instanceof Error?e.message:'저장 파일을 확인하세요.')}
+      })
+      if(books.length&&saved.filter(Boolean).length!==1){
+        layers[0].warning=layers[0].warning||'대조할 그룹 레이어가 하나인 GeoPackage를 선택하세요.'
+        books.length=0
+      }
+      self.postMessage({layers,maps:layers.map(display),saved,book:books[0]})
     }else if(t.action==='bands'){
       const {bands,stats}=distanceBands(t.a,t.b,t.edges)
       self.postMessage({bands:mapped(bands),stats})
