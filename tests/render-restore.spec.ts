@@ -43,7 +43,11 @@ for(const street of [true,false]){
     if(street){
       await page.goto('./#street')
       const stage=page.getByRole('dialog',{name:'3D 거리 상세'})
-      await expect(stage.getByRole('button',{name:'동작 재생'})).toBeVisible({timeout:30000})
+      const virtual=stage.getByRole('button',{name:'가상 거리 보기'})
+      const paused=stage.getByRole('button',{name:'동작 재생'})
+      await expect(virtual.or(paused)).toBeVisible({timeout:30000})
+      if(await virtual.isVisible())await virtual.click()
+      await expect(paused).toBeVisible({timeout:30000})
       await restore(stage.locator('canvas'))
       await expect(stage.getByRole('button',{name:'동작 재생'})).toBeVisible()
     }else{
