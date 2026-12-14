@@ -1,5 +1,40 @@
 import {test,expect} from '@playwright/test'
 
+test('지점 번호를 처음 그린 순간부터 지도와 캔버스가 같은 크기다',async({page})=>{
+  await page.emulateMedia({reducedMotion:'reduce'})
+  await page.goto('./#flood')
+  await page.getByRole('button',{name:'합성 지형으로 연습'}).click()
+  const stage=page.getByRole('region',{name:'지형 침수 시뮬레이션'})
+  const button=(name:string)=>stage.getByRole('button',{name,exact:true})
+  await expect(stage.getByLabel('침수 경과 시간')).toBeEnabled({timeout:15000})
+  await button('비교 조건 추가').click()
+  await button('두 조건 계산').click()
+  await expect(stage.getByLabel('침수 경과 시간')).toBeEnabled({timeout:15000})
+  await button('강우 조건').click()
+  await button('평면').click()
+  const ground=stage.locator('.world canvas')
+  await ground.click()
+  await button('수심 그래프').click()
+  // 첫 번호가 DOM에 생긴 시점에 읽는다. 다음 화면 갱신을 기다리면 이전 캔버스 크기가 가려진다.
+  const size=await button('지점 비교').evaluate(button=>new Promise<number[]>(resolve=>{
+    const root=button.closest('.basin')!
+    const observer=new MutationObserver(()=>{
+      if(!root.querySelector('.pins text'))return
+      observer.disconnect()
+      const world=root.querySelector('.world')!
+      const canvas=world.querySelector('canvas')!
+      resolve([world.clientWidth-canvas.clientWidth,world.clientHeight-canvas.clientHeight])
+    })
+    observer.observe(root,{subtree:true,childList:true})
+    if(button instanceof HTMLButtonElement)button.click()
+  }))
+  expect(size).toEqual([0,0])
+  const {width,height}=(await ground.boundingBox())!
+  await ground.click({position:{x:width/2+height*.115,y:height*.615}})
+  await expect(stage.locator('.probe')).toContainText('건물')
+  await expect(stage.locator('.pins text')).toHaveText(['1'])
+})
+
 test('세 지점의 수심 비교, 번호 유지, 강우 전환과 초기화를 한 탭에서 처리한다',async({page})=>{
   test.setTimeout(85000)
   page.setDefaultTimeout(16000)

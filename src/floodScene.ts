@@ -184,13 +184,20 @@ export function floodScene(host:HTMLElement,d:District,pick:(i:number)=>void,pla
     marker.visible=cell>=0&&!points.length
     if(marker.visible)marker.position.copy(center(cell))
     if(!points.length)place([])
-    updateView()
+    syncView(true)
   }
-  function resize(){
+  let width=0,height=0
+  function syncView(markersChanged=false){
     const w=Math.max(1,host.clientWidth),h=Math.max(1,host.clientHeight)
-    renderer.setSize(w,h)
-    camera.aspect=w/h;camera.updateProjectionMatrix()
-    updateView()
+    const widthChanged=w!==width
+    if(widthChanged||h!==height){
+      width=w;height=h
+      renderer.setSize(w,h)
+      camera.aspect=w/h;camera.updateProjectionMatrix()
+    }else if(!markersChanged)return
+    // 높이만 변할 때는 시점을 유지한다. 뒤늦은 크기 알림은 같은 화면을 다시 그리지 않는다.
+    if(widthChanged)reset(overhead)
+    else updateView()
   }
   function reset(plan=false){
     overhead=plan
@@ -214,13 +221,8 @@ export function floodScene(host:HTMLElement,d:District,pick:(i:number)=>void,pla
   host.appendChild(canvas)
   controls.addEventListener('change',updateView)
   canvas.addEventListener('pointerdown',start);canvas.addEventListener('pointerup',end)
-  // 범례 높이가 바뀌어도 사용자가 돌리거나 당긴 시점을 보존한다.
-  let width=host.clientWidth
-  const observer=new ResizeObserver(()=>{
-    resize()
-    if(width!==host.clientWidth){width=host.clientWidth;reset(overhead)}
-  })
-  observer.observe(host);resize();reset()
+  const observer=new ResizeObserver(()=>syncView())
+  observer.observe(host);syncView()
   return {show,reset,mark,
     buildings(on:boolean){if(buildings)buildings.visible=on;render()},
     dispose(){

@@ -79,7 +79,8 @@ function removePoint(id:number){
   }else if(!points.value.some(p=>p.cell===cell.value))cell.value=points.value[0].cell
 }
 watch(chart,open=>{if(!open)points.value=[]})
-watch([cell,points],([i,list])=>scene?.mark(i,list))
+// 그래프 전환에 따른 높이 변경을 반영한 뒤 지도 번호를 투영한다.
+watch([cell,points,chart],([i,list])=>scene?.mark(i,list),{flush:'post'})
 const compact=matchMedia('(max-width: 820px), (max-height: 640px)')
 const expanded=ref(!compact.matches)
 function layout(){expanded.value=!compact.matches&&!points.value.length}
