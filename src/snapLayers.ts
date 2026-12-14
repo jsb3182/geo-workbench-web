@@ -21,7 +21,8 @@ export function layerPainter(map:GLMap){
     const filter=['!in','sheet',...hidden] as const
     map.setFilter('lines',hidden.length?[...filter]:null)
     map.setFilter('fill',hidden.length?['all',['==','$type','Polygon'],[...filter]]:['==','$type','Polygon'])
-    for(let i=0;i<maxLayers;i++){
+    // 마지막 번호는 입력 슬롯을 사용하지 않는 교차 결과 전용이다.
+    for(let i=0;i<=maxLayers;i++){
       if(stack.some(s=>s.index===i&&s.rows.length))continue
       const id='sheet-'+i
       prior.delete(i)

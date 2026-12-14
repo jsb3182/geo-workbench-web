@@ -191,7 +191,7 @@ a{color:var(--action)}
 .snap .help,.snap p[role=alert]{font-size:13px;line-height:1.5;margin:8px 0 12px}
 .snap p[role=alert]{color:var(--ink);border:1px solid var(--error);border-radius:4px;padding:8px}
 .snap .link{border:none;font-size:13px;color:var(--action);padding:4px;gap:4px}
-.snap .demo-note button{margin-top:8px;width:100%}
+.back-to-layers{margin-top:8px;width:100%;background:transparent;border-color:var(--field)}
 .snap .layer-list,.snap .issue-list{max-height:220px;overflow:auto;border-block:1px solid var(--edge);margin-bottom:16px}
 .snap .layer-list{max-height:clamp(260px,35vh,430px);margin-bottom:4px}
 .snap .layer{padding:8px 0}

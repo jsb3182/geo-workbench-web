@@ -36,9 +36,10 @@ export type Preview={
 }
 export type Edit=Index&{geometry:Surface}
 export type Task=
+  |{action:'intersect',a:import('./layerIntersection').Input,b:import('./layerIntersection').Input}
   |{action:'read',files:File[],remaining:number,available:number,used:Usage}
   |{action:'display',layer:Layer,index:number}
   |{action:'inspect',layers:Layer[],scope:Scope,sync:boolean,local:boolean,tolerance:number,anchor:number}
   |{action:'preview',index:number}
   |{action:'apply',index:number}
-  |{action:'export',selection?:boolean,format:Format,layers:Layer[],log:string[][]}
+  |{action:'export',intersection?:boolean,selection?:boolean,format:Format,layers:Layer[],log:string[][]}
