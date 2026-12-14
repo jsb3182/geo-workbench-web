@@ -13,7 +13,9 @@ export function depthTrace(frames:DepthFrame[],cell:number){
     if(!i||values[i-1]<wetDepth)wet.push([i,i])
     wet[wet.length-1][1]=Math.min(i+1,values.length-1)
   }
-  return {values,wet,peak}
+  const first=wet.length?wet[0][0]:null
+  const duration=wet.reduce((minutes,[start,end])=>minutes+(end-start)*2,0)
+  return {values,wet,peak,first,duration}
 }
 
 // 소수 한 자리 표시에서 미침수 지점이 1cm처럼 표시되는 것을 막는다.
