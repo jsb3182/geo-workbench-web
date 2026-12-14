@@ -1,4 +1,5 @@
 import {reviewPackage} from './snapArchive'
+import {impactWorkbook} from './impactWorkbook'
 import {exportFile} from './snapReport'
 import {readLayers} from './snapFiles'
 import {inspect} from './snapEngine'
@@ -53,6 +54,9 @@ self.onmessage=async({data:t}:MessageEvent<Task>)=>{
       }else self.postMessage({intersection:mapped(intersectLayers(t.a,t.b))})
     }else if(t.action==='display'){
       self.postMessage({maps:[display(t.layer)],slot:t.index})
+    }else if(t.action==='impactExcel'){
+      const bytes=impactWorkbook(t.rows,t.filter,t.merge)
+      self.postMessage({bytes,format:'xlsx',impactExcel:true})
     }else if(t.action==='export'){
       const bytes=t.format==='gpkg'?await reviewPackage(t.layers):
         exportFile(t.format,t.layers,t.log)

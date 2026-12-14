@@ -151,11 +151,11 @@ function download(format:Format){
   }
   send({action:'export',format,layers:format==='csv'||format==='xlsx'?[]:layers.value,log})
 }
-function saveFile(bytes:Uint8Array,format:Format,selection=false,overlayMode?:OverlayMode){
+function saveFile(bytes:Uint8Array,format:Format,selection=false,overlayMode?:OverlayMode,impactExcel=false){
   const link=document.createElement('a')
   link.href=URL.createObjectURL(new Blob([new Uint8Array(bytes)]))
   const name=overlayMode==='intersection'?'교차영역':overlayMode&&overlayNames[overlayMode]
-  link.download=name?name+'.gpkg':'경계검수-'+(selection?'선택객체':history.value.length?'보정본':'검토본')+'.'+(format==='shp'?'zip':format)
+  link.download=impactExcel?'영향권-필지.xlsx':name?name+'.gpkg':'경계검수-'+(selection?'선택객체':history.value.length?'보정본':'검토본')+'.'+(format==='shp'?'zip':format)
   link.click()
   window.setTimeout(()=>URL.revokeObjectURL(link.href),30000)
 }
@@ -210,11 +210,11 @@ function changeFilter(){
   if(visible.value.length)focusIssue(visible.value[0].i)
   else overview()
 }
-function receive({data}:MessageEvent<{maps?:Feature[][],slot?:number,overlayMode?:OverlayMode,selection?:boolean,bytes?:Uint8Array,format?:Format,edits?:Edit[],layers?:Layer[],report?:Review,preview?:Preview,index?:number,error?:string,done?:number,total?:number}>){
+function receive({data}:MessageEvent<{maps?:Feature[][],slot?:number,overlayMode?:OverlayMode,selection?:boolean,impactExcel?:boolean,bytes?:Uint8Array,format?:Format,edits?:Edit[],layers?:Layer[],report?:Review,preview?:Preview,index?:number,error?:string,done?:number,total?:number}>){
   if(data.done!==undefined){busy.value=data.done+' / '+data.total+'개 면 검사 중';return}
   window.clearTimeout(deadline)
   busy.value=''
-  if(data.bytes&&data.format){saveFile(data.bytes,data.format,data.selection,data.overlayMode);return}
+  if(data.bytes&&data.format){saveFile(data.bytes,data.format,data.selection,data.overlayMode,data.impactExcel);return}
   if(data.edits){apply(data.edits);return}
   if(data.error){pending=undefined;error.value=data.error;nextTick(()=>alert.value?.scrollIntoView({block:'nearest'}));return}
   if(data.slot!==undefined&&data.maps){
@@ -256,7 +256,7 @@ function receive({data}:MessageEvent<{maps?:Feature[][],slot?:number,overlayMode
 function send(task:Task){
   if(busy.value)return
   error.value=''
-  busy.value=task.action==='display'?'좌표 변환 중':task.action==='export'?'결과 저장 중':task.action==='read'?'파일 읽는 중':task.action==='preview'?'보정 계산 중':'경계 검사 중'
+  busy.value=task.action==='display'?'좌표 변환 중':(task.action==='export'||task.action==='impactExcel')?'결과 저장 중':task.action==='read'?'파일 읽는 중':task.action==='preview'?'보정 계산 중':'경계 검사 중'
   function failed(){cancel();error.value='검수 모듈을 열 수 없습니다. 새로고침 후 다시 시도하세요.'}
   try{
     if(!worker){
@@ -385,7 +385,7 @@ defineExpose({demo,restore,display,pickFace,joinSources})
       <p class="help" v-if="layers.some(l=>!l.crs)">좌표계 정보가 없는 레이어의 좌표계 코드를 선택하세요.</p>
       <SnapIntersection v-if="layers.length" v-model="overlays" :layers="layers" :stack="stack"
         :selections="selections" :busy="!!busy" @fit="locate" @extent="rows=>emit('fit',rows,true)" @table="openTable"
-        @save="(layer,overlayMode)=>send({action:'export',format:'gpkg',overlayMode,layers:[layer],log:[]})"/>
+        @excel="send" @save="(layer,overlayMode)=>send({action:'export',format:'gpkg',overlayMode,layers:[layer],log:[]})"/>
       <label>검사 범위<select v-model="scope" @change="clearResult" :disabled="!!busy">
         <option value="all">전체 면 비교</option>
         <option value="within">레이어별로 따로</option>

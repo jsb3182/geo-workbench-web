@@ -51,6 +51,7 @@ export function tableKeys(rows:SourceRow[]){
   return [...names]
 }
 export type Task=
+  |{action:'impactExcel',rows:SourceRow[],filter:import('./impactFilter').ImpactCriteria,merge:boolean}
   |{action:'impacts',target:import('./layerIntersection').Input,region:Layer}
   |{action:'buffer',a:import('./layerIntersection').Input,distance:number,merge:boolean}
   |{action:'dissolve',a:import('./layerIntersection').Input,field:string|null}

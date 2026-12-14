@@ -178,7 +178,7 @@ export function impactedParcels(input:Input,region:Layer,limits:Limits={}){
     const overlap_m2=Math.min(size,amount)
     append(full?covered:partial,g,{
       row_b:rows[i],zone,distance_m,coverage:full?'covered':'partial',
-      overlap_m2,ratio_pct:overlap_m2/size*100
+      overlap_m2,ratio_pct:full?100:Math.min(100,overlap_m2*100/size)
     })
     overlap+=overlap_m2
   }

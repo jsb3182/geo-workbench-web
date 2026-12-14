@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import {computed,markRaw,onBeforeUnmount,ref,watch} from 'vue'
+import {computed,markRaw,onBeforeUnmount,ref,shallowRef,watch} from 'vue'
 import {Blend,Combine,Radius,Download,Eye,EyeOff,ScanSearch,X} from 'lucide-vue-next'
 import type {Feature} from 'geojson'
+import ImpactFilter from './ImpactFilter.vue'
+import {impactFilter,filterSheet} from './impactFilter'
 import ImpactTable from './ImpactTable.vue'
 import SnapOperand from './SnapOperand.vue'
 import DissolveGroups from './DissolveGroups.vue'
@@ -9,7 +11,7 @@ import {tableKeys,maxLayers,bufferSpec,validDistance,overlayNames,type OverlayMo
 import type {Sheet,AnalysisSheet} from './snapLayers'
 
 const props=defineProps<{layers:Layer[],stack:Sheet[],selections:Record<number,number[]>,busy:boolean}>()
-const emit=defineEmits<{fit:[sheet:Sheet],extent:[rows:Feature[]],table:[sheet:Sheet],save:[layer:Layer,mode:OverlayMode]}>()
+const emit=defineEmits<{fit:[sheet:Sheet],extent:[rows:Feature[]],table:[sheet:Sheet],save:[layer:Layer,mode:OverlayMode],excel:[task:Extract<Task,{action:'impactExcel'}>]}>()
 const overlays=defineModel<AnalysisSheet[]>({required:true})
 type Method=Exclude<OverlayMode,'ring'|'covered'|'partial'>
 const mode=ref<Method>(props.layers.length===1?'dissolve':'intersection')
@@ -35,9 +37,47 @@ const choices=ref([{name:'A',index:0,scope:'all'},{name:'B',index:1,scope:'all'}
 const target=ref({name:'대상',index:1,scope:'all'})
 const zones=['ring','buffer'] as const
 const zone=ref<typeof zones[number]>('ring')
-const impact=ref<{checked:number,covered:number,partial:number,overlap:number}>()
+const originals=shallowRef<{checked:number,sheets:AnalysisSheet[]}>()
+const minArea=ref(''),minRatio=ref(''),any=ref(false)
+const criteria=computed(()=>impactFilter(minArea.value,minRatio.value,any.value))
 const impactError=ref('')
 const isImpact=(s:AnalysisSheet)=>s.mode==='covered'||s.mode==='partial'
+const impact=computed(()=>{
+  if(!originals.value)return
+  const {checked,sheets}=originals.value
+  const results=overlays.value.filter(isImpact)
+  const rows=results.flatMap(s=>s.layer.rows!)
+  return {
+    checked,total:sheets.reduce((n,s)=>n+s.rows.length,0),rows,
+    covered:results.find(s=>s.mode==='covered')?.rows.length??0,
+    partial:results.find(s=>s.mode==='partial')?.rows.length??0,
+    overlap:rows.reduce((n,r)=>n+Number(r.values.overlap_m2),0)
+  }
+})
+watch(criteria,({filter})=>{
+  if(!originals.value)return
+  const matches:AnalysisSheet[]=[]
+  for(const sheet of originals.value.sheets){
+    // 한 분류가 잠시 0건이 되어도 숨김과 투명도를 유지한다.
+    const current=overlays.value.find(s=>s.index===sheet.index)
+    if(current){
+      sheet.shown=current.shown
+      sheet.transparency=current.transparency
+    }
+    if(!filter)continue
+    const result=filterSheet(sheet,filter)
+    if(result){
+      markRaw(result.rows)
+      markRaw(result.layer)
+      matches.push(result)
+    }
+  }
+  overlays.value=[...matches,...overlays.value.filter(s=>!isImpact(s))]
+})
+function saveExcel(){
+  const filter=criteria.value.filter,rows=impact.value?.rows
+  if(!props.busy&&filter&&rows?.length)emit('excel',{action:'impactExcel',rows,filter,merge:merge.value})
+}
 const region=computed(()=>overlays.value.find(s=>s.mode===zone.value))
 const inputs=computed(()=>single.value?choices.value.slice(0,1):choices.value)
 const keys=computed(()=>mode.value==='dissolve'&&open.value?tableKeys(props.layers[choices.value[0].index]?.rows??[]):[])
@@ -68,7 +108,10 @@ function stop(){
 }
 function clearImpacts(){
   if(running.value==='impacts')stop()
-  impact.value=undefined
+  originals.value=undefined
+  minArea.value=''
+  minRatio.value=''
+  any.value=false
   impactError.value=''
   if(overlays.value.some(isImpact))overlays.value=overlays.value.filter(s=>!isImpact(s))
 }
@@ -95,7 +138,10 @@ function remove(i:number){
     zone.value=removed.mode==='ring'?'buffer':'ring'
     if(region.value)region.value.shown=true
   }
-  if(isImpact(removed)&&!overlays.value.some(isImpact))impact.value=undefined
+  if(isImpact(removed)&&originals.value){
+    const sheets=originals.value.sheets.filter(s=>s.index!==removed.index)
+    originals.value=sheets.length?{...originals.value,sheets}:undefined
+  }
   if(!overlays.value.length)clear()
 }
 function zoomGroup(sheet:AnalysisSheet,index:number){
@@ -109,7 +155,6 @@ function show(data:Exclude<Response,{error:string}>){
   const entries:[OverlayMode,Output][]=[]
   const comparing='covered' in data
   if(comparing){
-    impact.value={checked:data.checked,covered:data.covered.map.length,partial:data.partial.map.length,overlap:data.overlap}
     entries.push(['covered',data.covered],['partial',data.partial])
   }else if('buffer' in data){
     zone.value='ring'
@@ -136,6 +181,7 @@ function show(data:Exclude<Response,{error:string}>){
     index:maxLayers+(comparing?2:0)+i,rows:markRaw(map),color:colors[key],shown:key!=='buffer',transparency:0,
     mode:key,title:overlayNames[key]+' 결과',layer:markRaw(layer),area
   }))
+  if(comparing)originals.value={checked:data.checked,sheets}
   overlays.value=comparing?[...sheets,...overlays.value]:sheets
   if(sheets.length)emit('extent',sheets.flatMap(s=>s.rows))
 }
@@ -279,16 +325,24 @@ function run(task:Task){
         <button v-if="running==='impacts'" class="primary" @click="clearImpacts">필지 분석 중 · 취소</button>
         <button v-else class="primary" :disabled="busy||!!targetProblem||!region" @click="findParcels"><ScanSearch/>영향권 필지 찾기</button>
         <p v-if="impactError" role="status">{{impactError}}</p>
-        <div v-if="impact" class="counts" role="status">
+        <ImpactFilter v-if="impact?.total" v-model:area="minArea" v-model:ratio="minRatio" v-model:any="any" :error="criteria.error"/>
+        <div v-if="impact&&!criteria.error" class="counts" role="status">
           <strong>{{overlayNames[zone]}} 기준 · 검사 {{impact.checked.toLocaleString()}}건</strong>
-          <b :style="{color:colors.covered}">완전 포함 {{impact.covered}}건</b>
-          <b :style="{color:colors.partial}">부분 포함 {{impact.partial}}건</b>
-          <p v-if="!impact.covered&&!impact.partial">면적으로 겹치는 필지가 없습니다.</p>
+          <p v-if="!impact.total">면적으로 겹치는 필지가 없습니다.</p>
           <template v-else>
-            <strong>교차 면적 합계 {{impact.overlap<.001?'0.001 미만':area.format(impact.overlap)}} m²</strong>
-            <p>대상 행별 합계입니다. 표에서 행 번호를 누르면 필지 전체를 확대합니다.</p>
+            <strong>선별 {{impact.rows.length.toLocaleString()}} / {{impact.total.toLocaleString()}}건</strong>
+            <b :style="{color:colors.covered}">완전 포함 {{impact.covered}}건</b>
+            <b :style="{color:colors.partial}">부분 포함 {{impact.partial}}건</b>
+            <p v-if="!impact.rows.length">조건에 맞는 필지가 없습니다. 기준을 낮추거나 초기화하세요.</p>
+            <template v-else>
+              <strong>교차 면적 합계 {{impact.overlap<.001?'0.001 미만':area.format(impact.overlap)}} m²</strong>
+              <p>표의 행 번호로 필지를 확대합니다. 숨긴 결과도 합계와 엑셀에 포함됩니다.</p>
+            </template>
           </template>
         </div>
+        <button v-if="impact?.total" :disabled="busy||!impact.rows.length||!!criteria.error" @click="saveExcel">
+          <Download/>선별 필지 엑셀 저장
+        </button>
       </template>
     </section>
     <div v-if="balance" class="balance" role="status">

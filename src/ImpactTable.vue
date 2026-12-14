@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import {computed,ref} from 'vue'
+import {computed,ref,watch} from 'vue'
 import {ChevronLeft,ChevronRight,ScanSearch} from 'lucide-vue-next'
 import type {SourceRow} from './snap'
 
 const props=defineProps<{rows:SourceRow[],active?:number}>()
 defineEmits<{zoom:[index:number]}>()
 const page=ref(0),size=10
+watch(()=>props.rows,()=>page.value=0)
 const overlap=computed(()=>props.rows.reduce((sum,row)=>sum+Number(row.values.overlap_m2),0))
 const pages=computed(()=>Math.ceil(props.rows.length/size))
 const visible=computed(()=>props.rows.slice(page.value*size,(page.value+1)*size))
