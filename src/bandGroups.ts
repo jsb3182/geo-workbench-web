@@ -3,7 +3,7 @@ import type {BandStats} from './distanceBands'
 import type {SourceRow} from './snap'
 
 type Metric={count:number,overlap:number}
-type BandGroup=Metric&{value:string,kind:string,bands:Metric[]}
+type BandGroup=Metric&{value:string,kind:string,bands:Metric[],members:number[]}
 export type BandGrouping={field:string,groups:BandGroup[]}
 
 function text(value:string){
@@ -41,15 +41,16 @@ export function verifyGroups(stats:BandStats,report:BandGrouping){
 export function groupBands(stats:BandStats,source:SourceRow[],field:string):BandGrouping{
   if(!source.some(r=>Object.hasOwn(r.values,field)))throw Error('대상 레이어의 기준 열을 확인하세요.')
   const groups=new Map<GroupKey,BandGroup>()
-  for(const {row,hits} of stats.rows){
+  for(const [i,{row,hits}] of stats.rows.entries()){
     const original=source[row-1]
     if(!original)throw Error('필지의 원본 행을 확인하세요.')
     const key=groupKey(original.values,field)
     let group=groups.get(key)
     if(!group){
-      group={...label(key),...empty(),bands:stats.bands.map(empty)}
+      group={...label(key),...empty(),bands:stats.bands.map(empty),members:[]}
       groups.set(key,group)
     }
+    group.members.push(i)
     group.count++
     for(const [i,amount] of hits.entries()){
       if(amount===0)continue
