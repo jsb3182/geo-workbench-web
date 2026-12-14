@@ -20,6 +20,10 @@ export const codes=['4326','5186','5179','5181','5185','5187','5188','3857']
 export const maxLayers=8
 export const webBudget={features:20000,vertices:400000,pairs:100000,entries:512,timeout:60000}
 export type Usage={features:number,vertices:number}
+export const bufferSpec={min:0.1,max:50000,segments:12}
+export function validDistance(value:unknown):value is number{
+  return typeof value==='number'&&Number.isFinite(value)&&value>=bufferSpec.min&&value<=bufferSpec.max
+}
 export const webLimit=20*1024*1024
 export type Scope='all'|'within'|'between'
 export type Index={layer:number,row:number}
@@ -35,7 +39,7 @@ export type Preview={
   beforeArea:number,afterArea:number,vertexDiff:number,matchPercent:number
 }
 export type Edit=Index&{geometry:Surface}
-export const overlayNames={intersection:'교차',clip:'잘라내기',difference:'차집합',dissolve:'디졸브'} as const
+export const overlayNames={intersection:'교차',clip:'잘라내기',difference:'차집합',dissolve:'디졸브',buffer:'버퍼',ring:'바깥 띠'} as const
 export type OverlayMode=keyof typeof overlayNames
 // 표와 디졸브의 기준 열 목록을 같은 순서로 제한한다. 한 열 더 읽어 잘림을 알린다.
 export function tableKeys(rows:SourceRow[]){
@@ -47,6 +51,7 @@ export function tableKeys(rows:SourceRow[]){
   return [...names]
 }
 export type Task=
+  |{action:'buffer',a:import('./layerIntersection').Input,distance:number,merge:boolean}
   |{action:'dissolve',a:import('./layerIntersection').Input,field:string|null}
   |{action:'overlay',split:boolean,a:import('./layerIntersection').Input,b:import('./layerIntersection').Input}
   |{action:'read',files:File[],remaining:number,available:number,used:Usage}

@@ -7,7 +7,8 @@ import ArrayList from 'jsts/java/util/ArrayList.js'
 import type JtsGeometry from 'jsts/org/locationtech/jts/geom/Geometry.js'
 import IsValidOp from 'jsts/org/locationtech/jts/operation/valid/IsValidOp.js'
 import {project} from './snapEngine'
-import {webBudget,type Layer,type Attributes} from './snap'
+import BufferOp from 'jsts/org/locationtech/jts/operation/buffer/BufferOp.js'
+import {bufferSpec,validDistance,webBudget,type Layer,type Attributes} from './snap'
 
 export type Input={layer:Layer,ids?:number[]}
 
@@ -102,6 +103,38 @@ export function dissolveLayer(input:Input,field:string|null,limits:Limits={}){
     })
   }
   return out
+}
+
+// 개별 원본을 완충한 뒤 합친다. 합친 띠에서는 다른 입력 필지 안쪽도 남기지 않는다.
+export function bufferLayer(input:Input,distance:number,merge:boolean,limits:Limits={}){
+  if(!validDistance(distance))throw Error('버퍼 거리는 0.1~50,000m로 입력하세요.')
+  const {faces,rows}=prepare(input)
+  const budget={...webBudget,...limits},append=writerFor(budget)
+  const buffer=result('버퍼'),ring=result('바깥 띠')
+  const expanded:Face[]=[]
+  let sourceArea=0,points=0
+  function record(source:Face,full:Face,row_a:number|null){
+    const source_m2=source.getArea()
+    const attrs={row_a,n_source:merge?faces.length:1,distance_m:distance,segments:bufferSpec.segments,source_m2}
+    const total=append(buffer,full,{...attrs,zone:'buffer'})
+    const outside=append(ring,OverlayOp.difference(full,source),{...attrs,zone:'ring'})
+    if(!outside||Math.abs(total-source_m2-outside)>Math.max(1e-6,total*1e-9))
+      throw Error('원본과 바깥 띠의 면적 합계가 버퍼와 일치하지 않아 결과를 폐기했습니다.')
+    sourceArea+=source_m2
+  }
+  for(const [i,g] of faces.entries()){
+    const full:Face=BufferOp.bufferOp(g,distance,bufferSpec.segments)
+    if(!full||full.isEmpty()||!IsValidOp.isValid(full))throw Error('버퍼의 경계를 확인하세요.')
+    if(!merge){
+      record(g,full,rows[i])
+      continue
+    }
+    points+=full.getNumPoints()
+    if(points>budget.vertices)throw Error('합치기 전 버퍼 정점 수가 한도를 넘었습니다. 면을 더 적게 선택하세요.')
+    expanded.push(full)
+  }
+  if(merge)record(mergeFaces(faces),mergeFaces(expanded),null)
+  return {buffer,ring,sourceArea}
 }
 
 // 교차는 각 쌍을 유지한다. 자를 때는 해당 A에 닿을 수 있는 B들만 먼저 합친다.

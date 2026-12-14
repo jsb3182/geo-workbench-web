@@ -1,21 +1,25 @@
 <script setup lang="ts">
 import {computed,markRaw,onBeforeUnmount,ref,watch} from 'vue'
-import {Blend,Combine,Download,Eye,EyeOff,ScanSearch,Table2,X} from 'lucide-vue-next'
+import {Blend,Combine,Radius,Download,Eye,EyeOff,ScanSearch,Table2,X} from 'lucide-vue-next'
 import type {Feature} from 'geojson'
 import DissolveGroups from './DissolveGroups.vue'
-import {tableKeys,maxLayers,overlayNames,type OverlayMode,webBudget,type Layer,type Task} from './snap'
+import {tableKeys,maxLayers,bufferSpec,validDistance,overlayNames,type OverlayMode,webBudget,type Layer,type Task} from './snap'
 import type {Sheet,AnalysisSheet} from './snapLayers'
 
 const props=defineProps<{layers:Layer[],stack:Sheet[],selections:Record<number,number[]>,busy:boolean}>()
 const emit=defineEmits<{fit:[sheet:Sheet],extent:[rows:Feature[]],table:[sheet:Sheet],save:[layer:Layer,mode:OverlayMode]}>()
 const overlays=defineModel<AnalysisSheet[]>({required:true})
-const mode=ref<OverlayMode>(props.layers.length===1?'dissolve':'intersection')
-const methods=computed<OverlayMode[]>(()=>props.layers.length===1?['dissolve']:['intersection','clip','difference','dissolve'])
-const single=computed(()=>mode.value==='dissolve')
+type Method=Exclude<OverlayMode,'ring'>
+const mode=ref<Method>(props.layers.length===1?'dissolve':'intersection')
+const methods=computed<Method[]>(()=>props.layers.length===1?['dissolve','buffer']:['intersection','clip','difference','dissolve','buffer'])
+const single=computed(()=>mode.value==='dissolve'||mode.value==='buffer')
+const distance=ref<number|''>(50),merge=ref(true)
+const footprint=ref<{source:number,ring:number,full:number}>()
 const field=ref(-1)
-const titles={intersection:'교차 영역 추출',clip:'잘라내기',difference:'차집합',dissolve:'디졸브'}
-const colors={intersection:'#8625ac',clip:'#006d67',difference:'#ae3970',dissolve:'#156344'}
+const titles={intersection:'교차 영역 추출',clip:'잘라내기',difference:'차집합',dissolve:'디졸브',buffer:'버퍼'}
+const colors={intersection:'#8625ac',clip:'#006d67',difference:'#ae3970',dissolve:'#156344',buffer:'#1761af',ring:'#ab4909'}
 const help={
+  buffer:'필지에서 지정한 거리까지 넓힌 범위와 원본을 뺀 바깥 띠를 만듭니다.',
   dissolve:'같은 값의 면을 합치고 그룹 안의 중복 면적을 뺍니다.',
   intersection:'A와 B가 겹치는 부분을 면 쌍별로 만듭니다.',
   clip:'A 중 B 안에 들어가는 부분을 남깁니다.',
@@ -23,15 +27,16 @@ const help={
 }
 const open=ref(false),running=ref(false),message=ref('')
 type Output={layer:Layer,area:number,map:Feature[]}
-type Response={error:string}|{intersection:Output}|{dissolve:Output}|{clip:Output,difference:Output,checked:number,inputArea:number}
+type Response={error:string}|{buffer:Output,ring:Output,sourceArea:number}|{intersection:Output}|{dissolve:Output}|{clip:Output,difference:Output,checked:number,inputArea:number}
 const balance=ref<{source:string,inside:number,outside:number,percent:number}>()
 const choices=ref([{name:'A',index:0,scope:'all'},{name:'B',index:1,scope:'all'}])
 const inputs=computed(()=>single.value?choices.value.slice(0,1):choices.value)
-const keys=computed(()=>single.value&&open.value?tableKeys(props.layers[choices.value[0].index]?.rows??[]):[])
+const keys=computed(()=>mode.value==='dissolve'&&open.value?tableKeys(props.layers[choices.value[0].index]?.rows??[]):[])
 const selected=(i:number)=>props.selections[i]??[]
 const sheet=(i:number)=>props.stack.find(s=>s.index===i)!
 const area=new Intl.NumberFormat('ko-KR',{maximumFractionDigits:3})
 const problem=computed(()=>{
+  if(mode.value==='buffer'&&!validDistance(distance.value))return '버퍼 거리는 0.1~50,000m로 입력하세요.'
   if(!single.value&&choices.value[0].index===choices.value[1].index)return '서로 다른 두 레이어를 선택하세요.'
   for(const {name,index,scope} of inputs.value){
     if(!props.layers[index]?.crs||!sheet(index)?.rows.length)return name+' 레이어의 좌표계를 확인하세요.'
@@ -52,9 +57,10 @@ function clear(){
   stop()
   overlays.value=[]
   balance.value=undefined
+  footprint.value=undefined
   message.value=''
 }
-function choose(next:OverlayMode){
+function choose(next:Method){
   if(next!==mode.value){
     clear()
     mode.value=next
@@ -74,7 +80,10 @@ function zoomGroup(sheet:AnalysisSheet,index:number){
 function show(data:Response){
   if('error' in data){message.value=data.error;return}
   const entries:[OverlayMode,Output][]=[]
-  if('dissolve' in data){
+  if('buffer' in data){
+    footprint.value={source:data.sourceArea,ring:data.ring.area,full:data.buffer.area}
+    entries.push(['ring',data.ring],['buffer',data.buffer])
+  }else if('dissolve' in data){
     entries.push(['dissolve',data.dissolve])
   }else if('intersection' in data){
     entries.push(['intersection',data.intersection])
@@ -91,7 +100,7 @@ function show(data:Response){
   }
   const visible=entries.filter(([,v])=>v.map.length)
   const sheets=visible.map(([key,{map,layer,area}],i)=>({
-    index:maxLayers+i,rows:markRaw(map),color:colors[key],shown:true,transparency:0,
+    index:maxLayers+i,rows:markRaw(map),color:colors[key],shown:key!=='buffer',transparency:0,
     mode:key,title:overlayNames[key]+' 결과',layer:markRaw(layer),area
   }))
   overlays.value=sheets
@@ -108,7 +117,7 @@ watch(()=>props.layers,()=>{
   if(choices.value.some(c=>!props.layers[c.index]))choices.value.forEach((c,i)=>c.index=i)
 })
 watch(()=>choices.value[0].index,()=>field.value=-1)
-watch(field,clear)
+watch([field,distance,merge],clear)
 watch(choices,clear,{deep:true})
 watch(()=>props.selections,(now,before)=>{
   if(inputs.value.some(c=>c.scope==='selected'&&now[c.index]!==before[c.index]))clear()
@@ -119,6 +128,12 @@ function calculate(){
   const [a,b]=inputs.value.map(({index,scope})=>({
     layer:props.layers[index],ids:scope==='selected'?[...selected(index)]:undefined
   }))
+  let task:Task
+  if(mode.value==='buffer'){
+    if(!validDistance(distance.value))return
+    task={action:'buffer',a,distance:distance.value,merge:merge.value}
+  }else if(mode.value==='dissolve')task={action:'dissolve',a,field:field.value<0?null:keys.value[field.value]}
+  else task={action:'overlay',split:mode.value!=='intersection',a,b}
   const failed=()=>{stop();message.value='면 분석에 실패했습니다. 경계와 좌표계를 확인하세요.'}
   try{
     const job=new Worker(new URL('./snap.worker.ts',import.meta.url),{type:'module'})
@@ -131,8 +146,6 @@ function calculate(){
     }
     job.onerror=()=>{if(worker===job)failed()}
     deadline=window.setTimeout(()=>{stop();message.value='60초가 지나 중단했습니다. 선택 범위를 줄여 주세요.'},webBudget.timeout)
-    const task:Task=single.value?{action:'dissolve',a,field:field.value<0?null:keys.value[field.value]}:
-      {action:'overlay',split:mode.value!=='intersection',a,b}
     job.postMessage(task)
   }catch{failed()}
 }
@@ -141,16 +154,17 @@ function calculate(){
 <template>
   <section class="cross" :aria-label="titles[mode]">
     <h2>면 분석</h2>
-    <div class="methods" :class="{alone:layers.length===1}" role="group" aria-label="분석 도구">
+    <div class="methods" role="group" aria-label="분석 도구">
       <button v-for="key in methods" :key="key" :aria-label="titles[key]" :aria-expanded="open&&mode===key"
         :style="{'--tint':colors[key]}" @click="choose(key)">
         <Combine v-if="key==='dissolve'"/>
+        <Radius v-else-if="key==='buffer'"/>
         <svg v-else viewBox="0 0 44 28" aria-hidden="true">
           <path :d="key==='difference'?'M2 2H28V9H16V19H2Z':'M16 9H28V19H16Z'" fill="var(--tint)"/>
           <path v-if="key==='intersection'" d="M22 9V19" stroke="var(--paper)" stroke-width="2"/>
           <path d="M2 2H28V19H2Z M16 9H42V26H16Z" fill="none" stroke="currentColor" stroke-width="1.5"/>
         </svg>
-        {{overlayNames[key]}}<span v-if="layers.length===1">속성값별 경계 합치기</span>
+        {{overlayNames[key]}}
       </button>
     </div>
     <div v-if="open" class="inputs">
@@ -170,7 +184,21 @@ function calculate(){
           </select>
         </div>
       </div>
-      <template v-if="single">
+      <template v-if="mode==='buffer'">
+        <label class="group-field">버퍼 거리(m)
+          <input type="number" inputmode="decimal" aria-label="버퍼 거리(m)" :min="bufferSpec.min"
+            :max="bufferSpec.max" step="any" v-model.number="distance">
+        </label>
+        <div class="presets" role="group" aria-label="자주 쓰는 거리">
+          <button v-for="m in [10,50,100,500]" :key="m" :aria-pressed="distance===m" @click="distance=m">{{m}} m</button>
+        </div>
+        <div class="presets" role="group" aria-label="버퍼 계산 방식">
+          <button :aria-pressed="merge" @click="merge=true">하나로 합치기</button>
+          <button :aria-pressed="!merge" @click="merge=false">필지별</button>
+        </div>
+        <p>{{merge?'겹치는 면적은 한 번만 셉니다.':'각 필지에서 따로 계산해 겹치는 부분도 여러 번 셉니다.'}} 둥근 모서리는 90도당 {{bufferSpec.segments}}개 선분으로 그립니다.</p>
+      </template>
+      <template v-if="mode==='dissolve'">
         <label class="group-field">기준 열
           <select v-model.number="field" aria-label="디졸브 기준 열">
             <option :value="-1">전체를 한 그룹으로</option>
@@ -185,6 +213,16 @@ function calculate(){
       <button v-if="running" class="primary" @click="clear">{{overlayNames[mode]}} 계산 중 · 취소</button>
       <button v-else class="primary" :disabled="!!problem||busy" @click="calculate"><Blend/>{{overlayNames[mode]}} 계산</button>
       <p role="status" v-if="message">{{message}}</p>
+    </div>
+    <div v-if="footprint" class="balance" role="status">
+      <strong>{{merge?'합친 범위':'필지별 합계'}} · {{distance}} m</strong>
+      <span>버퍼 {{area.format(footprint.full)}} m²</span>
+      <div class="bar" aria-hidden="true" :style="{background:colors.ring}">
+        <i :style="{background:colors.buffer,width:footprint.source/footprint.full*100+'%'}"/>
+      </div>
+      <b :style="{color:colors.buffer}">원본 {{area.format(footprint.source)}} m²</b>
+      <b :style="{color:colors.ring}">바깥 띠 {{area.format(footprint.ring)}} m²</b>
+      <p>{{merge?'바깥 띠에서 입력한 원본 전체를 뺐습니다.':'각 띠에서 해당 필지만 뺐습니다. 다른 필지 안까지 포함될 수 있습니다.'}}</p>
     </div>
     <div v-if="balance" class="balance" role="status">
       <strong>{{balance.source}}</strong><span>행별 면적 일치</span>
@@ -219,11 +257,13 @@ function calculate(){
 <style scoped>
 .cross{border-block:1px solid var(--edge);margin-bottom:16px}
 .cross h2{font-size:15px;margin:12px 0 8px}
-.methods{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) repeat(2,minmax(0,1.12fr));gap:4px;margin-bottom:8px}
-.methods button{flex-direction:column;gap:4px;font-size:13px;padding:8px 1px;min-width:0}
-.methods.alone{grid-template-columns:1fr}
-.methods.alone button{flex-direction:row;justify-content:flex-start;padding:8px;gap:8px;font-size:14px}
-.methods.alone span{font-size:13px;font-weight:400;color:var(--secondary)}
+.methods{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px;margin-bottom:8px}
+.methods button{grid-column:span 2;flex-direction:column;gap:4px;font-size:13px;padding:8px 0;min-width:0}
+.methods button:nth-last-child(-n+2){grid-column:span 3;flex-direction:row;gap:8px;font-size:14px}
+.presets{display:flex;gap:4px}
+.presets button{flex:1;min-width:0;padding:8px 0;font-size:13px}
+.presets [aria-pressed=true]{background:var(--selected);color:var(--action);border-color:var(--action)}
+.group-field input{flex:1;margin:0;min-width:0;width:0;font:14px var(--number);text-align:right}
 .group-field{display:flex;align-items:center;gap:8px;font-size:14px}
 .group-field select{flex:1;width:0;margin:0;font-size:14px}
 .methods button[aria-expanded=true]{border-color:var(--action);background:var(--selected);color:var(--action)}
