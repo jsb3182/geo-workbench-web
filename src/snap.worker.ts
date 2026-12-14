@@ -1,5 +1,5 @@
 import {reviewPackage} from './snapArchive'
-import {parcelWorkbook} from './bandSelection'
+import {comparisonWorkbook,parcelWorkbook} from './bandSelection'
 import {bandWorkbook} from './bandWorkbook'
 import {impactWorkbook} from './impactWorkbook'
 import {exportFile} from './snapReport'
@@ -59,6 +59,8 @@ self.onmessage=async({data:t}:MessageEvent<Task>)=>{
       }else self.postMessage({intersection:mapped(intersectLayers(t.a,t.b))})
     }else if(t.action==='display'){
       self.postMessage({maps:[display(t.layer)],slot:t.index})
+    }else if(t.action==='comparisonExcel'){
+      self.postMessage({bytes:comparisonWorkbook(t.pick),format:'xlsx',reportType:t.action})
     }else if(t.action==='parcelExport'){
       const bytes=t.format==='xlsx'?parcelWorkbook(t.pick):await reviewPackage([t.layer])
       self.postMessage({bytes,format:t.format,reportType:t.action})

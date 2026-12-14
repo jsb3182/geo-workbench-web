@@ -56,6 +56,35 @@ def compare():
     book.close()
     print("QGIS 원본 3·29행 경계, 2~4m 교차 합계 12㎡, 엑셀 두 시트 일치")
 
+    targets = read("p28-target.geojson")
+    labels = {"=2+2": 1, "대": 2}
+    expected_rows = {}
+    for f in targets.getFeatures():
+        if f.hasGeometry() and f["지목"] in labels:
+            shape = f.geometry()
+            amount = shape.intersection(mask).area()
+            if amount > 0:
+                key = (labels[f["지목"]], int(f["행"]))
+                expected_rows[key] = (shape.area(), amount, amount / shape.area())
+    assert sorted(expected_rows) == [(1, 2), (2, 3)]
+    book = load_workbook(root / "p28-compare.xlsx")
+    assert book.sheetnames == ["그룹 비교", "선택 필지", "선택 기준"]
+    summary, detail, settings = book.worksheets
+    assert all(c.data_type != "f" and not c.hyperlink for sheet in book for row in sheet for c in row)
+    assert summary["B2"].data_type == "s" and summary["B2"].value == "=2+2"
+    assert list(summary.values)[1:] == [
+        (1, "=2+2", "문자", 1, 4), (2, "대", "문자", 1, 8), ("선택 합계", "", "", 2, 12)
+    ]
+    assert detail.auto_filter.ref == "A1:E3"
+    for number, row, area, amount, ratio in list(detail.values)[1:]:
+        assert (area, amount, ratio) == expected_rows.pop((number, row))
+    assert not expected_rows
+    meta = dict(settings.values)
+    assert meta["선택 범위"] == "2~4 m" and meta["선택 그룹 수"] == 2
+    assert meta["고유 필지 수"] == 2 and meta["교차 면적 합계(㎡)"] == 12
+    book.close()
+    print("QGIS 두 그룹의 2·3행 경계에서 계산한 교차 면적 4㎡·8㎡와 엑셀 세 시트 일치")
+
 
 app = QgsApplication([], False)
 app.initQgis()
