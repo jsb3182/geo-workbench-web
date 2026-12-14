@@ -1,6 +1,6 @@
 import {test,expect} from '@playwright/test'
 import proj4 from 'proj4'
-import {intersectLayers} from '../src/layerIntersection'
+import {intersectLayers,partitionLayers} from '../src/layerIntersection'
 import type {Layer,Surface} from '../src/snap'
 
 function box(x:number,y=0,w=10,h=10){
@@ -52,4 +52,69 @@ test('잘못된 선택을 전체로 확대하지 않고 좌표계 누락·자기
   for(const budget of [{pairs:1},{vertices:4},{features:1}]){
     expect(()=>intersectLayers({layer:a},{layer:b},budget)).toThrow(/한도/)
   }
+})
+
+test('잘라내기와 차집합은 중복 B를 한 번만 반영하고 A 원본 행별 면적을 보존한다',()=>{
+  const a=layer(box(0),box(20),box(40),box(60))
+  const b=layer(box(2,0,4),box(4,0,4),box(2,0,4),box(20),box(50),box(70,10))
+  const original=structuredClone([a,b])
+  const {inside,outside,inputArea,checked}=partitionLayers({layer:a},{layer:b})
+  expect(checked).toBe(4)
+  expect(inputArea).toBe(400)
+  expect(inside.area).toBe(160)
+  expect(outside.area).toBe(240)
+  expect(inside.layer.rows?.map(r=>r.values)).toEqual([
+    {row_a:2,area_m2:60,source_m2:100},{row_a:3,area_m2:100,source_m2:100}
+  ])
+  expect(outside.layer.rows?.map(r=>r.values.row_a)).toEqual([2,4,5])
+  expect(outside.layer.faces[0].coordinates).toHaveLength(2)
+  expect(intersectLayers({layer:a},{layer:b}).area).toBe(220)
+  expect([a,b]).toEqual(original)
+})
+test('B의 구멍과 중복 섬, A의 다중 면을 보존하고 선택 범위만 처리한다',()=>{
+  const donut=box(0)
+  donut.coordinates.push(box(2,2,6,6).coordinates[0].reverse())
+  const a=layer(box(-30),{type:'MultiPolygon',coordinates:[box(0).coordinates,box(20).coordinates]})
+  const b=layer(donut,box(3,3,2,2),box(20))
+  const r=partitionLayers({layer:a,ids:[1]},{layer:b,ids:[1,0]})
+  expect(r.inputArea).toBe(200)
+  expect(r.inside.area).toBe(68)
+  expect(r.outside.area).toBe(132)
+  expect(r.inside.layer.rows?.[0].values.row_a).toBe(3)
+  expect(r.inside.layer.faces[0].coordinates).toHaveLength(2)
+  expect(r.outside.layer.faces[0].coordinates).toHaveLength(2)
+  expect(r.inside.layer.crs).toBe('5186')
+  expect(r.outside.layer.crs).toBe('5186')
+})
+test('떨어진 면, 경계 접촉과 완전 포함을 빈 결과로 구별하고 입력 순서를 반영한다',()=>{
+  const a=layer(box(0)),b=layer(box(-1,-1,12,12))
+  const cover=partitionLayers({layer:a},{layer:b})
+  expect(cover.outside.layer.faces).toHaveLength(0)
+  expect(partitionLayers({layer:b},{layer:a}).outside.area).toBe(44)
+  for(const other of [box(10),box(10,10),box(20)]){
+    const r=partitionLayers({layer:a},{layer:layer(other)})
+    expect(r.inside.layer.faces).toHaveLength(0)
+    expect(r.outside.area).toBe(100)
+  }
+})
+test('겹치는 A도 행마다 따로 계산하고 입력과 결과 한도를 적용한다',()=>{
+  // 한도 경계는 두 B의 끝이 어긋나 중간 정점이 추가되지 않도록 완전히 일치하는 면을 쓴다.
+  const a=layer(box(0),box(1)),b=layer(box(3),box(3))
+  const r=partitionLayers({layer:a},{layer:b},{pairs:4,features:2,vertices:20})
+  expect(r.inside.area).toBe(150)
+  expect(r.outside.area).toBe(50)
+  expect(()=>partitionLayers({layer:a,ids:[]},{layer:b})).toThrow(/선택/)
+  for(const limits of [{pairs:3},{features:1},{vertices:19}]){
+    expect(()=>partitionLayers({layer:a},{layer:b},limits)).toThrow(/한도/)
+  }
+})
+test('서로 다른 좌표계와 비스듬한 경계에서 A의 면적이 보존된다',()=>{
+  const a=layer(box(0))
+  const b=layer({type:'Polygon',coordinates:[[[199998,599999],[200003,600011],[200013,600006],[199998,599999]]
+    .map(p=>proj4('EPSG:5186','EPSG:4326',p))]})
+  b.crs='4326'
+  const r=partitionLayers({layer:a},{layer:b})
+  expect(r.inside.area).toBeGreaterThan(0)
+  expect(r.outside.area).toBeGreaterThan(0)
+  expect(r.inside.area+r.outside.area).toBeCloseTo(100,6)
 })
