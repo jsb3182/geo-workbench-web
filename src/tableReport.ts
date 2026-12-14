@@ -12,7 +12,7 @@ export function excel(rows:string[][],title:'검수'|'연계 결과'='연계 결
   return workbook([{title,rows}])
 }
 export type WorkbookSheet={
-  title:'검수'|'연계 결과'|'영향권 필지'|'선별 기준'|'구간별 통계'|'필지별 비교'|'집계 기준'|'속성별 집계'|'선택 필지'|'선택 기준'|'그룹 비교'
+  title:'검수'|'연계 결과'|'영향권 필지'|'선별 기준'|'구간별 통계'|'필지별 비교'|'집계 기준'|'속성별 집계'|'선택 필지'|'선택 기준'|'그룹 비교'|'대조 오류'
   rows:(string|number|{percent:number})[][]
   widths?:number[]
   filter?:boolean

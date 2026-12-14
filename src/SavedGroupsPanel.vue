@@ -94,8 +94,8 @@ onBeforeUnmount(stop)
     <template v-else-if="result">
       <p>그룹 번호와 원본 행, 면적과 비율을 대조했습니다.</p>
       <strong role="status">{{result.count?'불일치 '+result.count.toLocaleString()+'건':saved.count.toLocaleString()+'필지 일치'}}</strong>
-      <ul v-if="result.count"><li v-for="(issue,i) in result.issues" :key="i">{{issue}}</li></ul>
-      <p v-if="result.count>result.issues.length">처음 {{result.issues.length}}건만 표시합니다.</p>
+      <ul v-if="result.count"><li v-for="(issue,i) in result.issues.slice(0,10)" :key="i">{{issue.row?'원본 '+issue.row+'행 · ':''}}{{issue.kind}}</li></ul>
+      <p v-if="result.count>10">처음 10건만 표시합니다.</p>
     </template>
   </section>
 </template>

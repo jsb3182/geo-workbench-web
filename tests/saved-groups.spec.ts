@@ -2,7 +2,8 @@ import {test,expect} from '@playwright/test'
 import {unzipSync,zipSync,strFromU8,strToU8} from 'fflate'
 import {comparisonWorkbook,type BandComparison} from '../src/bandSelection'
 import {restoreGroups} from '../src/savedGroups'
-import {checkGroupBook} from '../src/groupCheck'
+import {checkGroupBook,issueWorkbook} from '../src/groupCheck'
+import readXlsxFile from 'read-excel-file/universal-single-thread'
 import type {Layer,Surface} from '../src/snap'
 
 function fixture(labels=false,clip=false){
@@ -65,7 +66,7 @@ test('엑셀의 누락·중복·다른 그룹·면적·비율·거리 차이를 
   ] as const){
     const result=await checkGroupBook(saved,change(bytes,before,after,n))
     expect(result.count).toBeGreaterThan(0)
-    expect(result.issues.join(' ')).toContain(reason)
+    expect(result.issues.map(i=>i.kind).join(' ')).toContain(reason)
   }
 })
 test('수식·매크로·과도한 행과 손상된 비교 문서는 일치로 표시할 수 없다',async()=>{
@@ -76,7 +77,7 @@ test('수식·매크로·과도한 행과 손상된 비교 문서는 일치로 �
     await expect(checkGroupBook(saved,file)).rejects.toThrow()
   }
 })
-test('2만 건 비교 엑셀도 행 순서와 무관하게 대조하며 오류 목록의 화면 크기를 제한한다',async()=>{
+test('2만 건 비교 엑셀도 행 순서와 무관하게 대조하며 오류 전체를 저장한다',async()=>{
   test.setTimeout(60000)
   const rows=Array.from({length:20000},(_,i)=>({row:i+1,area:4,overlap:2}))
   const group={slot:0,field:'지목',kind:'문자',value:'대',from:2,to:4,all:false,rows,count:20000,overlap:40000}
@@ -87,5 +88,43 @@ test('2만 건 비교 엑셀도 행 순서와 무관하게 대조하며 오류 �
   const small=fixture()
   const mismatch=await checkGroupBook(saved,small.bytes)
   expect(mismatch.count).toBeGreaterThan(19990)
-  expect(mismatch.issues).toHaveLength(10)
+  expect(mismatch.issues).toHaveLength(mismatch.count)
+  const xml=strFromU8(unzipSync(issueWorkbook(mismatch.issues))['xl/worksheets/sheet1.xml'])
+  expect(xml.match(/<row /g)).toHaveLength(mismatch.count+1)
+  expect(xml).toContain('<v>20000</v>')
+})
+
+test('누락 방향에 따라 엑셀 위치와 원본 행에 연결된 도형을 구별해 검토표로 저장한다',async()=>{
+  const {layer,bytes}=fixture(true)
+  const saved=restoreGroups(layer)
+  // 원본 9행은 지도 파일의 첫 도형이지만 엑셀에서는 네 번째 행이다.
+  const changed=change(bytes,'<v>9</v>','<v>99</v>')
+  const {issues}=await checkGroupBook(saved,changed)
+  expect(issues).toEqual([
+    {kind:'공간자료 누락',sheet:'선택 필지',excelRow:4,row:99,group:3},
+    {kind:'엑셀 누락',sheet:'선택 필지',row:9,group:3,face:0}
+  ])
+  const output=issueWorkbook(issues)
+  const file=unzipSync(output)
+  const xml=strFromU8(file['xl/worksheets/sheet1.xml'])
+  expect(xml).toContain('<autoFilter ref="A1:F3"/>')
+  expect(Object.values(file).map(p=>strFromU8(p)).join('')).not.toMatch(/=2\+2|선택만|지목|200000|600000|<f\b|hyperlink/i)
+  const [sheet]=await readXlsxFile(output)
+  expect(sheet.sheet).toBe('대조 오류')
+  expect(sheet.data[0]).toEqual(['오류 유형','비교 시트','엑셀 행','원본 행','그룹 번호','지도 이동'])
+  expect(sheet.data.slice(1).map(r=>r.map(v=>v??''))).toEqual([
+    ['공간자료 누락','선택 필지',4,99,3,'불가'],['엑셀 누락','선택 필지','',9,3,'가능']
+  ])
+})
+test('중복과 잘못된 그룹도 지도 도형이 있으면 원본 행으로 연결하고 합계 오류는 연결하지 않는다',async()=>{
+  const {layer,bytes}=fixture()
+  const saved=restoreGroups(layer)
+  const duplicate=await checkGroupBook(saved,change(bytes,'<v>9</v>','<v>5</v>'))
+  expect(duplicate.issues[0]).toMatchObject({kind:'엑셀 중복',row:5,excelRow:4,face:2})
+  const badGroup=await checkGroupBook(saved,change(bytes,'r="A2" s="0"><v>1','r="A2" s="0"><v>99'))
+  expect(badGroup.issues).toEqual([{kind:'그룹 번호 오류',row:2,excelRow:2,face:1,group:1,sheet:'선택 필지'}])
+  const total=await checkGroupBook(saved,change(bytes,'<v>20</v>','<v>21</v>',1))
+  expect(total.issues).toEqual([{kind:'선택 합계 다름',sheet:'그룹 비교',excelRow:5}])
+  const range=await checkGroupBook(saved,change(bytes,'<v>4</v>','<v>6</v>',3))
+  expect(range.issues).toEqual([{kind:'거리 구간 다름',sheet:'선택 기준',excelRow:5}])
 })
