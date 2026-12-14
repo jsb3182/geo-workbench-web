@@ -116,6 +116,16 @@ test('누락 방향에 따라 엑셀 위치와 원본 행에 연결된 도형을
     ['공간자료 누락','선택 필지',4,99,3,'불가'],['엑셀 누락','선택 필지','',9,3,'가능']
   ])
 })
+test('원본 행 번호가 길어도 검토표에서 유지하고 임의의 기준 항목 이름은 제외한다',async()=>{
+  const {layer,bytes}=fixture()
+  const id='1234567890123456'
+  const changed=change(change(bytes,'<v>9</v>','<v>'+id+'</v>'),'시작(m)','@임의항목',3)
+  const {issues}=await checkGroupBook(restoreGroups(layer),changed)
+  expect(issues).toHaveLength(3)
+  const [report]=await readXlsxFile(issueWorkbook(issues))
+  expect(report.data[2][3]).toBe(id)
+  expect(JSON.stringify(report.data)).not.toContain('@임의항목')
+})
 test('중복과 잘못된 그룹도 지도 도형이 있으면 원본 행으로 연결하고 합계 오류는 연결하지 않는다',async()=>{
   const {layer,bytes}=fixture()
   const saved=restoreGroups(layer)
