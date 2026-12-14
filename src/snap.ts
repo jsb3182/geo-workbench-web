@@ -7,6 +7,7 @@ export type Format='gpkg'|'shp'|'csv'|'xlsx'
 export type Layer={
   rows?:SourceRow[]
   warning?:string
+  groupPackage?:boolean
   xyOnly?:boolean
   name:string
   crs:string

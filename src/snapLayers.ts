@@ -2,14 +2,23 @@ import type {Feature} from 'geojson'
 import type {Map as GLMap,GeoJSONSource,ExpressionSpecification} from 'maplibre-gl'
 import {collection} from './geo'
 import type {Layer,OverlayMode} from './snap'
+import type {SavedGroups} from './savedGroups'
 
 type GroupOutline={ids:number[],color:string}
-export type Sheet={index:number,color:string,palette?:string[],shown:boolean,transparency:number,rows:Feature[],selected?:number[],outlines?:GroupOutline[]}
+export type Sheet={index:number,color:string,palette?:string[],saved?:{stats:SavedGroups,hidden:number[],book?:File},shown:boolean,transparency:number,rows:Feature[],selected?:number[],outlines?:GroupOutline[]}
 export type AnalysisSheet=Sheet&{mode:OverlayMode,title:string,area:number,layer:Layer,parcelFocus?:{index:number,ids:number[],outlines?:GroupOutline[]}}
 const palette=['#145bcc','#b2500d','#047567','#a32356','#287b26','#78532c','#24637a','#96352e']
 export function makeSheet(index:number,rows:Feature[],existing:Sheet[]):Sheet{
   const color=palette.find(c=>!existing.some(v=>v.color===c))!
   return {index,rows,color,shown:true,transparency:20}
+}
+
+// 필터링 후에도 피처의 원래 번호를 유지해 속성표와 지도 선택을 연결한다.
+export function visibleRows(sheet:Sheet){
+  const {saved,rows}=sheet
+  if(!saved?.hidden.length)return rows
+  const hidden=new Set(saved.hidden)
+  return rows.filter((_,i)=>!hidden.has(saved.stats.records[i].no))
 }
 
 // 순서는 렌더링에만 적용한다. 소스 이름과 피처 번호는 파일의 속성을 사용하지 않는다.
@@ -33,7 +42,7 @@ export function layerPainter(map:GLMap){
       map.removeLayer(id)
       map.removeSource(id)
     }
-    for(const {index,rows,color,palette,shown,transparency} of [...stack].reverse()){
+    for(const {index,rows,color,palette,saved,shown,transparency} of [...stack].reverse()){
       if(!rows.length)continue
       const id='sheet-'+index,line=id+'-line'
       const source=map.getSource(id) as GeoJSONSource|undefined
@@ -52,6 +61,7 @@ export function layerPainter(map:GLMap){
       map.setPaintProperty(id,'fill-color',paint)
       map.setPaintProperty(id,'fill-opacity',opacity*.4)
       map.setPaintProperty(line,'line-color',paint)
+      map.setPaintProperty(line,'line-width',saved?3:2)
       map.setPaintProperty(line,'line-opacity',opacity)
     }
     const active=stack.find(s=>s.rows.length&&s.shown&&s.transparency<100&&s.selected?.length)

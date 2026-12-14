@@ -658,3 +658,106 @@ test('비교 그룹의 전체 경계와 교차 부분을 저장하고 그룹 값
   await expect(save).toHaveCount(0)
   expect(issues).toEqual([])
 })
+
+test('저장한 그룹을 다시 열어 색과 합계를 복원하고 엑셀의 누락·중복을 구분한다',async({page})=>{
+  test.setTimeout(75000)
+  const errors:string[]=[]
+  page.on('pageerror',e=>errors.push(e.name))
+  await upload(page,[a,groupInput()])
+  await btn(page,'거리 구간별 필지 통계').click()
+  await page.getByLabel('구간 끝 거리(m)').fill('2,4,8')
+  await btn(page,'거리 구간 계산').click()
+  await page.getByLabel('속성별 집계 기준 열').selectOption({label:'지목'})
+  await page.getByLabel('속성 통계의 거리 구간').selectOption({label:'2~4 m'})
+  await page.getByRole('checkbox',{name:'여러 그룹 비교'}).check()
+  await btn(page,'=2+2 문자 비교').click()
+  await btn(page,'대 문자 비교').click()
+  async function download(button:string){
+    const [d]=await Promise.all([page.waitForEvent('download'),btn(page,button).click()])
+    return {name:d.suggestedFilename(),mimeType:'application/octet-stream',buffer:await readFile(await d.path())}
+  }
+  const book=await download('선택 그룹 엑셀 저장')
+  const full=await download('선택 그룹 GeoPackage 저장')
+  await page.getByLabel('선택 그룹 저장 경계').selectOption('clip')
+  await page.getByRole('checkbox',{name:'그룹 값과 자료형 포함'}).check()
+  const clip=await download('선택 그룹 GeoPackage 저장')
+  await btn(page,'전체 삭제').click()
+  const input=page.getByLabel('경계 파일')
+  page.on('request',r=>{
+    if(r.method()!=='GET'||r.url().includes(encodeURIComponent('원본값제외'))||
+      (['xhr','fetch','websocket','ping'].includes(r.resourceType())&&!new URL(r.url()).pathname.endsWith('.wasm')))errors.push(r.resourceType())
+  })
+  await input.setInputFiles([book,full])
+  const panel=page.getByRole('region',{name:'저장 그룹 복원'})
+  await expect(panel).toBeVisible({timeout:5500})
+  await expect(panel).toContainText('2~4 m')
+  await expect(panel).toContainText('저장 면적 24')
+  await expect(panel).not.toContainText('=2+2')
+  await expect(panel).toContainText('2필지 일치',{timeout:15000})
+  const sum=panel.locator('tfoot td')
+  await expect(sum).toHaveText(['2','12'])
+  const toggle=btn(page,'1번 그룹 표시')
+  await expect(toggle).toHaveAttribute('aria-pressed','true')
+  const first=panel.locator('tbody .swatch').first()
+  const rgb=await first.evaluate(el=>getComputedStyle(el).backgroundColor)
+  async function hasColor(){
+    const png=await page.locator('.map canvas.maplibregl-canvas').screenshot()
+    return page.evaluate(async({rgb,data})=>{
+      const bytes=Uint8Array.from(atob(data),c=>c.charCodeAt(0))
+      const bitmap=await createImageBitmap(new Blob([bytes],{type:'image/png'}))
+      const ctx=new OffscreenCanvas(bitmap.width,bitmap.height).getContext('2d')!
+      ctx.drawImage(bitmap,0,0)
+      const pixels=ctx.getImageData(0,0,bitmap.width,bitmap.height).data
+      bitmap.close()
+      const [r,g,b]=rgb.match(/\d+/g)!.map(Number)
+      let count=0
+      for(let i=0;i<pixels.length;i+=4){
+        if(Math.abs(pixels[i]-r)+Math.abs(pixels[i+1]-g)+Math.abs(pixels[i+2]-b)<10&&++count>=35)return true
+      }
+      return false
+    },{rgb,data:png.toString('base64')})
+  }
+  await expect.poll(hasColor,{timeout:10000}).toBe(true)
+  await toggle.click()
+  await expect(toggle).toHaveAttribute('aria-pressed','false')
+  await expect(panel).toContainText('표시 1필지 · 8')
+  await expect(sum).toHaveText(['2','12'])
+  await expect.poll(hasColor,{timeout:10000}).toBe(false)
+  await btn(page,'2번 그룹 표시').click()
+  await expect(panel).toContainText('표시 0필지')
+  await expect(btn(page,'표시 그룹 확대')).toBeDisabled()
+  await btn(page,'모든 그룹 표시').click()
+  await expect.poll(hasColor,{timeout:10000}).toBe(true)
+  const {unzipSync,strFromU8,strToU8,zipSync}=await import('fflate')
+  const parts=unzipSync(book.buffer),key='xl/worksheets/sheet2.xml'
+  parts[key]=strToU8(strFromU8(parts[key]).replace('r="B3" s="0"><v>3</v>','r="B3" s="0"><v>2</v>'))
+  const pick=panel.getByLabel('그룹 비교 엑셀 파일')
+  await pick.setInputFiles({...book,buffer:Buffer.from(zipSync(parts))})
+  await expect(panel).toContainText('엑셀 중복')
+  await expect(panel).toContainText('엑셀 누락')
+  await expect(panel).not.toContainText('필지 일치')
+  await pick.setInputFiles({...book,buffer:Buffer.from([1,2,3])})
+  await expect(panel).toContainText('엑셀을 확인하세요')
+  await expect(panel).not.toContainText('엑셀 중복')
+  await btn(page,'전체 삭제').click()
+  await input.setInputFiles(clip)
+  await expect(panel).toContainText('=2+2')
+  await expect(panel).toContainText('저장 면적 12')
+  await expect(panel).not.toContainText('필지 일치')
+  await pick.setInputFiles(book)
+  await expect(panel).toContainText('2필지 일치')
+  await page.setViewportSize({width:320,height:740})
+  if(!await page.locator('.side').isVisible())await btn(page,'작업 패널 열기 또는 닫기').click()
+  expect(await panel.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThan(2)
+  await btn(page,'전체 삭제').click()
+  await expect(panel).toHaveCount(0)
+  const SQL=await init(),db=new SQL.Database(full.buffer)
+  db.run('UPDATE layer_1 SET row_b=2')
+  const invalid={...full,buffer:Buffer.from(db.export())}
+  db.close()
+  await input.setInputFiles(invalid)
+  await expect(page.getByText(/원본 2행이 중복됩니다/)).toBeVisible()
+  await expect(panel).toHaveCount(0)
+  await expect(page.getByLabel('레이어 수')).toHaveText('1 / 8')
+  expect(errors).toEqual([])
+})
