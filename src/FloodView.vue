@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {computed,onBeforeUnmount,onMounted,ref,shallowRef,watch,watchEffect} from 'vue'
 import {ArrowLeft,Building2,ChevronDown,ChevronUp,CloudRain,MapPinned,Pause,Play,RotateCcw} from 'lucide-vue-next'
-import type {Conditions,District,Result} from './floodModel'
+import {changeLabels,wetChange,type Conditions,type District,type Result,type FloodLayer} from './floodModel'
 import FloodCompare from './FloodCompare.vue'
 import FloodSave from './FloodSave.vue'
 import {floodScene,hues} from './floodScene'
@@ -10,7 +10,7 @@ const props=defineProps<{district:District,label:string}>()
 const emit=defineEmits<{close:[],choose:[]}>()
 const host=ref<HTMLElement>()
 const a=ref<Conditions>({rain:80,duration:60,loss:10}),b=ref<Conditions>({rain:80,duration:60,loss:30})
-const compared=ref(false),showB=ref(false)
+const compared=ref(false),layer=ref<FloodLayer>('a')
 const plans=computed(()=>compared.value?[a.value,b.value]:[a.value])
 const result=shallowRef<Result>()
 const measures=[
@@ -23,9 +23,9 @@ const warning=ref(''),visible=ref(true),cell=ref(-1)
 const compact=matchMedia('(max-width: 820px), (max-height: 640px)')
 const expanded=ref(!compact.matches)
 function layout(){expanded.value=!compact.matches}
-const current=computed(()=>showB.value?result.value?.comparison?.[index.value]:result.value?.frames[index.value])
+const current=computed(()=>layer.value==='b'?result.value?.comparison?.[index.value]:result.value?.frames[index.value])
 const end=computed(()=>(result.value?.frames.length??1)-1)
-const selected=computed(()=>showB.value?b.value:a.value)
+const selected=computed(()=>layer.value==='b'?b.value:a.value)
 const status=computed(()=>!current.value?'':!selected.value.rain?'무강우':index.value*2<selected.value.duration?'강우 중':'강우 종료')
 const range=(Math.max(...props.district.heights)-Math.min(...props.district.heights)).toFixed(1)
 const picked=computed(()=>{
@@ -33,14 +33,18 @@ const picked=computed(()=>{
   if(props.district.field.blocked[cell.value])return '건물 영역'
   if(!result.value)return ''
   const depth=(v:number)=>(v*100).toFixed(1)+' cm'
-  const av=depth(result.value.frames[index.value].depth[cell.value])
-  const other=result.value.comparison?.[index.value]
-  return other?'A '+av+' / B '+depth(other.depth[cell.value]):'선택 지점 '+av
+  const av=result.value.frames[index.value].depth[cell.value]
+  const bv=result.value.comparison?.[index.value].depth[cell.value]
+  if(bv===undefined)return '선택 지점 '+depth(av)
+  const pair='A '+depth(av)+' / B '+depth(bv)
+  if(layer.value!=='change')return pair
+  const diff=Number(((bv-av)*100).toFixed(1))
+  return changeLabels[wetChange(av,bv)]+' · '+pair+' · B − A '+(diff>0?'+':'')+diff.toFixed(1)+' cm'
 })
 let scene:ReturnType<typeof floodScene>|undefined,worker:Worker|undefined
 function stop(){playing.value=false}
 function reset(){
-  stop();result.value=undefined;showB.value=false;index.value=0;warning.value=''
+  stop();result.value=undefined;layer.value='a';index.value=0;warning.value=''
   worker?.terminate();worker=undefined;busy.value=false
   scene?.show()
 }
@@ -89,7 +93,9 @@ watchEffect(cleanup=>{
   },340/speed.value)
   cleanup(()=>clearInterval(timer))
 })
-watch(current,frame=>scene?.show(frame))
+watch([current,layer],([frame,mode])=>{
+  scene?.show(frame,mode==='change'?result.value?.comparison?.[index.value]:undefined)
+})
 function hidden(){if(document.hidden)stop()}
 onMounted(()=>{
   try{scene=floodScene(host.value!,props.district,i=>cell.value=i)}
@@ -148,9 +154,9 @@ onBeforeUnmount(()=>{
       <div v-if="warning" role="alert">{{warning}}</div>
       <div v-else-if="!current" role="status">{{busy?'빗물의 흐름을 계산하고 있습니다.':compared?'같은 지형에서 비교하려면 두 조건 계산을 누르세요.':'조건이 바뀌었습니다. 다시 계산을 누르세요.'}}</div>
       <template v-else>
-        <FloodCompare v-if="result?.comparison" v-model="showB" :result="result" :index="index"/>
-        <div class="reads" :class="{paired:compared}">
-          <b>{{compared?(showB?'B 비교 / ':'A 기준 / '):''}}{{status}}</b>
+        <FloodCompare v-if="result?.comparison" v-model="layer" :result="result" :index="index"/>
+        <div v-if="layer!=='change'" class="reads" :class="{paired:compared}">
+          <b>{{compared?(layer==='b'?'B 비교 / ':'A 기준 / '):''}}{{status}}</b>
           <template v-if="!compared">
           <span>1cm 이상 <strong data-testid="wet">{{current.area.toLocaleString('ko-KR')}} m²</strong></span>
           <span>최대 수심 <strong>{{(current.max*100).toFixed(1)}} cm</strong></span>
@@ -170,8 +176,9 @@ onBeforeUnmount(()=>{
         </div>
       </template>
       <div class="notice-row">
-        <span>강우 {{selected.rain}} mm/h ({{selected.duration}}분), 배수·침투 {{selected.loss}} mm/h{{compared?'':', 이후 60분 관찰'}}</span>
-        <strong>가상 강우 실험입니다. 재난 예보나 대피 판단에 사용하지 마세요.</strong>
+        <span v-if="layer==='change'">B − A · 공통 침수 구역은 수심 차이 1cm 기준입니다.</span>
+        <span v-else>강우 {{selected.rain}} mm/h ({{selected.duration}}분), 배수·침투 {{selected.loss}} mm/h{{compared?'':', 이후 60분 관찰'}}</span>
+        <strong>가상 실험입니다. 재난 예보나 대피 판단에 쓰지 마세요.</strong>
       </div>
     </div>
   </section>
@@ -209,7 +216,7 @@ button,select{padding:8px 12px;gap:4px;min-height:36px;font-size:14px;margin:0;w
 .controls-box button[aria-pressed=true]{background:var(--selected);color:var(--action)}
 .probe,.north{bottom:12px;padding:8px 12px;font-size:13px}
 .north{left:16px}
-.probe{right:16px}
+.probe{right:16px;pointer-events:none;max-width:calc(100% - 32px);line-height:1.4}
 .deck{background:var(--scene-panel);color:var(--scene-white);padding:16px max(20px,calc(50% - 520px)) 20px}
 .reads,.notice-row{justify-content:space-between;flex-wrap:wrap}
 .reads b{color:var(--scene-water)}
@@ -263,10 +270,10 @@ button,select{padding:8px 12px;gap:4px;min-height:36px;font-size:14px;margin:0;w
   .north,.notice-row span,.paired .legend-row{display:none}
   .scrub{margin:4px 0}
 }
-@media(min-width:680px) and (max-height:510px){
-  .basin{grid-template-columns:minmax(0,1fr) 348px}
+@media(min-width:540px) and (max-height:540px){
+  .basin{grid-template-columns:minmax(0,1fr) clamp(300px,50vw,348px)}
   .top{grid-column:1/-1}
-  .deck{display:flex;flex-direction:column;justify-content:center;gap:8px;overflow:auto;padding:8px 12px}
+  .deck{display:flex;flex-direction:column;justify-content:safe center;gap:8px;overflow:auto;padding:8px 12px}
   .notice-row,.reads{font-size:12px;gap:4px}
   .scrub{gap:4px}
   .scrub time{font-size:12px;min-width:80px}
@@ -276,5 +283,15 @@ button,select{padding:8px 12px;gap:4px;min-height:36px;font-size:14px;margin:0;w
   .inputs select{font-size:12px}
   .controls-box button svg,.covered{display:none}
   .controls-box button,.title{padding:4px;font-size:12px}
+  .settings-box{left:8px;top:8px;max-width:calc(100% - 16px);max-height:calc(100% - 16px)}
+  .controls-box{right:8px;top:8px;padding:0}
+  .probe{font-size:12px;padding:4px 8px;right:8px;max-width:calc(100% - 16px)}
+  .notice-row span{display:none}
+  .dual .inputs select{font-size:12px;padding:2px}
+}
+@media(min-width:540px) and (max-height:350px){
+  .deck{gap:0;padding:4px 8px}
+  .notice-row{margin:0;font-size:11px}
+  .scrub{margin:4px 0}
 }
 </style>
