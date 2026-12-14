@@ -6,8 +6,11 @@ import {streets} from './sceneTime'
 import {addressLookup,dataLookup,placeLookup} from './vworld'
 import {streetBox,toBuildings,type Building} from './streetData'
 import {streetScene,type View} from './streetScene'
+import {basin,terrainPoints,type District,type Terrain} from './floodModel'
+import FloodView from './FloodView.vue'
 
-const props=defineProps<{center:XY,token:string,real:boolean}>()
+const props=defineProps<{center:XY,token:string,real:boolean,flood:boolean,terrainReady:boolean,terrain:(points:XY[])=>Promise<Terrain>}>()
+const district=shallowRef<District>()
 const emit=defineEmits<{close:[],target:[point:XY]}>()
 const dialog=ref<HTMLDialogElement>(),host=ref<HTMLElement>()
 const views=[['도시 전경',Landmark],['거리 상세',Building2],['보행 시점',Footprints]] as const
@@ -56,6 +59,7 @@ async function find(){
   }finally{busy.value=false}
 }
 function chooseAgain(){
+  district.value=undefined
   model?.dispose();model=undefined
   available.value=night.value=false
   active.value='거리 상세'
@@ -63,11 +67,27 @@ function chooseAgain(){
   region.value='';query.value=''
   switchMode(false)
 }
-async function load(){
+async function load(simulation=false){
   const place=target.value
   if(!place||busy.value)return
   busy.value=true;warning.value=''
   try{
+    if(simulation){
+      const points=terrainPoints(place.point)
+      const xs=points.map(p=>p[0]),ys=points.map(p=>p[1])
+      const geomFilter='BOX('+[Math.min(...xs),Math.min(...ys),Math.max(...xs),Math.max(...ys)].map(v=>v.toFixed(7)).join(',')+')'
+      const [rows,terrain]=await Promise.all([
+        dataLookup(props.token,'LT_C_SPBD',{geomFilter},1000),props.terrain(points)
+      ])
+      if(closed)return
+      if(rows.length>=1000)throw Error('건물 수가 조회 한도에 도달했습니다. 위치를 조금 옮겨 주세요.')
+      const buildings=rows.length?toBuildings(rows,place.point):[]
+      const field=basin(terrain.heights,buildings)
+      current.value=place
+      district.value={...terrain,buildings,field}
+      emit('target',place.point)
+      return
+    }
     const rows=await dataLookup(props.token,'LT_C_SPBD',{geomFilter:streetBox(place.point)},500)
     if(closed)return
     open(toBuildings(rows,place.point))
@@ -76,12 +96,15 @@ async function load(){
       emit('target',place.point)
     }
   }catch(e){
-    warning.value=e instanceof Error&&/^(주변에|도형의|국내 지도|브이월드)/.test(e.message)?e.message:'건물 정보를 읽지 못했습니다. 다른 지점을 선택하세요.'
+    warning.value=e instanceof Error&&/^(주변에|도형의|국내 지도|브이월드|건물 수가|지형 높이)/.test(e.message)?e.message:'건물 정보를 읽지 못했습니다. 다른 지점을 선택하세요.'
   }finally{busy.value=false}
 }
 onMounted(()=>{
   dialog.value!.showModal()
-  if(!props.real)open(null)
+  if(!props.real){
+    if(props.flood)warning.value='지형 침수 실험은 브이월드 지도가 필요합니다. 지도에 연결한 뒤 3D의 침수 메뉴를 여세요.'
+    else open(null)
+  }
 })
 onBeforeUnmount(()=>{closed=true;model?.dispose();dialog.value?.close()})
 </script>
@@ -89,6 +112,8 @@ onBeforeUnmount(()=>{closed=true;model?.dispose();dialog.value?.close()})
 <template>
   <Teleport to="body">
     <dialog ref="dialog" class="street-dialog" aria-label="3D 거리 상세" @cancel.prevent="emit('close')">
+      <FloodView v-if="district" :district="district" :label="current.label" @choose="chooseAgain" @close="emit('close')"/>
+      <template v-else>
       <div ref="host" class="viewport"></div>
       <div class="street-head">
         <div class="back">
@@ -103,7 +128,7 @@ onBeforeUnmount(()=>{closed=true;model?.dispose();dialog.value?.close()})
         </div>
       </div>
       <div v-if="!available" class="panel prompt">
-        <h2><MapPinned/>전국 3D 거리 찾기</h2>
+        <h2><MapPinned/>{{flood?'전국 3D 침수 시뮬레이션':'전국 3D 거리 찾기'}}</h2>
         <template v-if="real">
           <div class="pick-mode">
             <button :aria-pressed="!searching" :disabled="busy" @click="switchMode(false)">지역 선택</button>
@@ -132,13 +157,15 @@ onBeforeUnmount(()=>{closed=true;model?.dispose();dialog.value?.close()})
             </div>
             <p v-if="chosen" role="status">선택한 위치 <strong>{{chosen.label}}</strong></p>
           </form>
-          <p class="caption">{{searching?'검색어는 검색할 때 브이월드로 보냅니다. ':''}}건물을 불러올 때 선택 위치 주변 약 320m × 320m 범위를 브이월드에 보내 최대 500건을 조회합니다.</p>
-          <p class="caption">층수가 없으면 바닥 윤곽만 표시합니다. 외벽과 보행자는 가상 표현입니다.</p>
+          <p class="caption">{{searching?'검색어는 검색할 때 브이월드로 보냅니다. ':''}}선택한 곳 주변 약 320m × 320m 범위를 브이월드에 보내 건물을 조회합니다. 침수 실험은 지형 높이도 함께 읽습니다.</p>
+          <p v-if="flood" class="caption">가상 강우와 배수 조건으로 빗물이 모이는 곳을 살펴봅니다. 실제 재난 예보나 대피 판단에 사용할 수 없습니다.</p>
+          <p v-else class="caption">층수가 없으면 바닥 윤곽만 표시합니다. 외벽과 보행자는 가상 표현입니다.</p>
         </template>
         <p v-if="warning" role="alert">{{warning}}</p>
         <div v-if="real" class="choices">
-          <button class="primary" :disabled="busy||!target" @click="load">{{busy?'조회 중…':'브이월드 건물 불러오기'}}</button>
-          <button class="preview" :disabled="busy" @click="open(null)">가상 거리 보기</button>
+          <button v-if="!flood" class="primary" :disabled="busy||!target" @click="load()">{{busy?'조회 중…':'브이월드 건물 불러오기'}}</button>
+          <button :class="flood?'primary':'preview'" :disabled="busy||!target||!terrainReady" @click="load(true)">{{busy?'자료 조회 중…':terrainReady?'침수 시뮬레이션 시작':'지형 준비 중…'}}</button>
+          <button v-if="!flood" class="preview" :disabled="busy" @click="open(null)">가상 거리 보기</button>
         </div>
       </div>
       <template v-else>
@@ -165,6 +192,7 @@ onBeforeUnmount(()=>{closed=true;model?.dispose();dialog.value?.close()})
           <span class="tip">{{active==='보행 시점'?'보행 눈높이 1.65m':'드래그로 회전하고 휠로 확대'}}<span>건물을 눌러 층수 확인</span></span>
         </div>
       </template>
+      </template>
     </dialog>
   </Teleport>
 </template>
@@ -177,6 +205,7 @@ onBeforeUnmount(()=>{closed=true;model?.dispose();dialog.value?.close()})
 .street-head,.info,.choices,.actions,.view-modes,.time-modes,h2{display:flex;align-items:center;gap:8px}
 .street-head{position:absolute;top:16px;left:16px;right:16px;justify-content:space-between;align-items:flex-start;pointer-events:none}
 .street-head button{pointer-events:auto}
+.street-head button:focus-visible{outline:3px solid var(--scene-focus);outline-offset:2px}
 .source{padding:8px 12px;text-align:right}
 .panel span{display:block;color:var(--secondary);font-size:13px;margin-top:4px}
 .prompt{width:min(500px,calc(100% - 32px));padding:24px;max-height:calc(100% - 104px);overflow:auto}
