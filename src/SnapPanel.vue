@@ -25,7 +25,7 @@ const sheet=computed(()=>stack.value.find(v=>v.index===table.value))
 const display=computed(()=>{
   if(example.value)return []
   const sheets=stack.value.map(v=>({...v,selected:table.value===v.index?chosen.value:undefined}))
-  return [...overlays.value.map(s=>({...s})),...sheets]
+  return [...overlays.value.map(s=>({...s,selected:table.value===-1?s.selected:undefined})),...sheets]
 })
 function closeTable(){table.value=-1}
 function openTable(s:Sheet){
@@ -380,7 +380,7 @@ defineExpose({demo,restore,display,pickFace,joinSources})
       </div>
       <p class="help">위쪽 레이어를 앞에 그립니다. 숨긴 면도 검사와 전체 저장에 포함됩니다.</p>
       <p class="help" v-if="layers.some(l=>!l.crs)">좌표계 정보가 없는 레이어의 좌표계 코드를 선택하세요.</p>
-      <SnapIntersection v-if="layers.length>1" v-model="overlays" :layers="layers" :stack="stack"
+      <SnapIntersection v-if="layers.length" v-model="overlays" :layers="layers" :stack="stack"
         :selections="selections" :busy="!!busy" @fit="locate" @extent="rows=>emit('fit',rows,true)" @table="openTable"
         @save="(layer,overlayMode)=>send({action:'export',format:'gpkg',overlayMode,layers:[layer],log:[]})"/>
       <label>검사 범위<select v-model="scope" @change="clearResult" :disabled="!!busy">

@@ -1,21 +1,14 @@
 <script setup lang="ts">
 import {computed,ref,watch} from 'vue'
 import {ChevronLeft,ChevronRight,X,ScanSearch,Table2} from 'lucide-vue-next'
-import type {Layer,SourceRow} from './snap'
+import {tableKeys,type Layer,type SourceRow} from './snap'
 
 const props=defineProps<{layer:Layer,selected:number[],busy:string,error:string,available:boolean,projected:boolean}>()
 const emit=defineEmits<{close:[],select:[ids:number[]],zoom:[],save:[format:'gpkg'|'shp']}>()
 const query=ref(''),field=ref(-1),page=ref(0),only=ref(false)
 const size=25
 const all=computed(()=>props.layer.rows||[])
-const keys=computed(()=>{
-  const names=new Set<string>()
-  for(const row of all.value)for(const key of Object.keys(row.values)){
-    names.add(key)
-    if(names.size>256)return [...names]
-  }
-  return [...names]
-})
+const keys=computed(()=>tableKeys(all.value))
 const fields=computed(()=>keys.value.slice(0,256))
 const chosen=computed(()=>new Set(props.selected))
 function text(value:unknown):string{

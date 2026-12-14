@@ -100,6 +100,9 @@ test('작은 화면에서도 두 결과를 구별하고 입력 삭제 뒤에는 
     expect(await page.locator('.cross').evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThan(2)
   }
   await button(page,'사업.geojson 삭제').click()
-  await expect(page.locator('.cross')).toHaveCount(0)
+  await expect(button(page,'차집합')).toHaveCount(0)
+  await expect(result(page,'차집합')).toHaveCount(0)
+  await expect(result(page,'잘라내기')).toHaveCount(0)
+  await expect(button(page,'디졸브')).toBeVisible()
   await expect(page.locator('.connection')).toContainText('4개 객체')
 })
