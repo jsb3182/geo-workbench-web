@@ -6,27 +6,49 @@ import {streets} from './sceneTime'
 import {addressLookup,dataLookup,placeLookup} from './vworld'
 import {streetBox,toBuildings,type Building} from './streetData'
 import {streetScene,type View} from './streetScene'
+import {buildingPoint} from './streetGround'
+import type {StreetSurface,Backdrop} from './streetMap'
 import {basin,terrainPoints,type District,type Terrain} from './floodModel'
 import FloodView from './FloodView.vue'
 
 const props=defineProps<{center:XY,token:string,real:boolean,flood:boolean,terrainReady:boolean,terrain:(points:XY[])=>Promise<Terrain>}>()
 const district=shallowRef<District>()
-const emit=defineEmits<{close:[],target:[point:XY]}>()
+const emit=defineEmits<{close:[],target:[point:XY],original:[point:XY]}>()
 const dialog=ref<HTMLDialogElement>(),host=ref<HTMLElement>()
 const views=[['도시 전경',Landmark],['거리 상세',Building2],['보행 시점',Footprints]] as const
 const active=ref<View>('거리 상세'),night=ref(false),available=ref(false),walking=ref(false)
 const playing=ref(!matchMedia('(prefers-reduced-motion: reduce)').matches)
 const selected=shallowRef<Building>(),source=ref(''),busy=ref(false),warning=ref('')
-let model:ReturnType<typeof streetScene>|undefined,closed=false
+const backdrops:Backdrop[]=['위성영상','기본지도','지형']
+const background=ref<Backdrop>('지형'),visible=ref(true),terrainLabel=ref(''),mapNotice=ref('')
+let model:ReturnType<typeof streetScene>|undefined,closed=false,revision=0
+async function changeMap(name:Backdrop){
+  if(!model?.layer)return
+  const id=++revision
+  mapNotice.value=name==='지형'?'':name+' 불러오는 중…'
+  const ok=await model.layer(name)
+  if(closed||id!==revision)return
+  background.value=ok?name:'지형'
+  mapNotice.value=ok?'':name+' 불러오기 실패 · '+(model?.hasTerrain?'지형':'평면')+' 표시'
+}
+function original(){
+  const p=selected.value?buildingPoint(current.value.point,selected.value):current.value.point
+  emit('original',p)
+  emit('close')
+}
 function view(next:View){
   selected.value=undefined
   active.value=next;model?.view(next)
 }
-function open(rows:Building[]|null){
+function open(rows:Building[]|null,surface?:StreetSurface){
   warning.value=''
   try{
-    model=streetScene(host.value!,rows,b=>selected.value=b)
-    source.value=rows?'브이월드 건물 '+rows.length+'개 중 '+rows.filter(b=>b.floors).length+'개 층수 확인':''
+    model=streetScene(host.value!,rows,b=>selected.value=b,surface)
+    if(surface){
+      terrainLabel.value=surface.terrain?'브이월드 지형 L'+surface.terrain.level:'지형 미수신 (평면 표시)'
+      void changeMap('위성영상')
+    }
+    source.value=rows?'브이월드 건물 '+rows.length+'개 · 층수 확인 '+rows.filter(b=>b.floors).length+'개':''
     walking.value=model.canWalk;available.value=true
     model.play(playing.value)
   }catch{warning.value='3D 거리를 그릴 수 없습니다. 브라우저의 WebGL 2 지원과 그래픽 가속 설정을 확인하세요.'}
@@ -60,6 +82,8 @@ async function find(){
 }
 function chooseAgain(){
   district.value=undefined
+  revision++
+  visible.value=true;terrainLabel.value=mapNotice.value='';background.value='지형'
   model?.dispose();model=undefined
   available.value=night.value=false
   active.value='거리 상세'
@@ -72,25 +96,24 @@ async function load(simulation=false){
   if(!place||busy.value)return
   busy.value=true;warning.value=''
   try{
+    const points=terrainPoints(place.point)
+    const [rows,terrain]=await Promise.all([
+      dataLookup(props.token,'LT_C_SPBD',{geomFilter:streetBox(place.point)},1000),
+      props.terrain(points).catch(error=>{if(simulation)throw error;return undefined})
+    ])
+    if(closed)return
+    if(rows.length>=1000)throw Error('건물 수가 조회 한도에 도달했습니다. 위치를 조금 옮겨 주세요.')
+    const buildings=rows.length?toBuildings(rows,place.point):[]
     if(simulation){
-      const points=terrainPoints(place.point)
-      const xs=points.map(p=>p[0]),ys=points.map(p=>p[1])
-      const geomFilter='BOX('+[Math.min(...xs),Math.min(...ys),Math.max(...xs),Math.max(...ys)].map(v=>v.toFixed(7)).join(',')+')'
-      const [rows,terrain]=await Promise.all([
-        dataLookup(props.token,'LT_C_SPBD',{geomFilter},1000),props.terrain(points)
-      ])
-      if(closed)return
-      if(rows.length>=1000)throw Error('건물 수가 조회 한도에 도달했습니다. 위치를 조금 옮겨 주세요.')
-      const buildings=rows.length?toBuildings(rows,place.point):[]
+      if(!terrain)throw Error('지형 높이를 확인할 수 없습니다.')
       const field=basin(terrain.heights,buildings)
       current.value=place
       district.value={...terrain,buildings,field}
       emit('target',place.point)
       return
     }
-    const rows=await dataLookup(props.token,'LT_C_SPBD',{geomFilter:streetBox(place.point)},500)
-    if(closed)return
-    open(toBuildings(rows,place.point))
+    if(!terrain&&!buildings.length)throw Error('주변에 표시할 지형과 건물이 없습니다. 다른 지점을 선택하세요.')
+    open(buildings,{points,terrain,token:props.token})
     if(available.value){
       current.value=place
       emit('target',place.point)
@@ -119,13 +142,23 @@ onBeforeUnmount(()=>{closed=true;model?.dispose();dialog.value?.close()})
         <div class="back">
           <button class="panel" @click="emit('close')"><ArrowLeft/>지도 복귀</button>
           <button v-if="real&&available" class="panel" @click="chooseAgain"><MapPinned/>다른 지역</button>
+          <button v-if="available&&source" class="panel" @click="original" title="선택한 건물 또는 구역을 원본 3D 지도에서 열기"><Building2/>브이월드 원본 3D</button>
         </div>
         <div v-if="available" class="panel source">
           <strong>{{source?current.label:'수림동 가상 거리'}}</strong>
           <span v-if="source">{{source}}</span>
-          <span v-if="source">층당 3.2m로 추정한 높이와 예시 외벽</span>
+          <span v-if="source">{{terrainLabel}}</span>
+          <span v-if="source">층당 3.2m 추정 · 가상 외벽</span>
           <span>{{walking?'가상 보행':'보행 공간 부족'}}</span>
         </div>
+      </div>
+      <div v-if="available&&source" class="cartography">
+        <div class="panel base-options" role="group" aria-label="거리 배경">
+          <button v-for="layer in backdrops" :key="layer" :aria-pressed="background===layer" @click="changeMap(layer)">{{layer}}</button>
+          <button :disabled="!model?.hasBuildings" aria-label="건물 표시" :aria-pressed="visible&&model?.hasBuildings" @click="visible=!visible;model?.buildings(visible)"><Building2/>건물</button>
+        </div>
+        <small>국토교통부 브이월드</small>
+        <span v-if="mapNotice" class="panel notice-text" role="status">{{mapNotice}}</span>
       </div>
       <div v-if="!available" class="panel prompt">
         <h2><MapPinned/>{{flood?'전국 3D 침수 시뮬레이션':'전국 3D 거리 찾기'}}</h2>
@@ -157,13 +190,13 @@ onBeforeUnmount(()=>{closed=true;model?.dispose();dialog.value?.close()})
             </div>
             <p v-if="chosen" role="status">선택한 위치 <strong>{{chosen.label}}</strong></p>
           </form>
-          <p class="caption">{{searching?'검색어는 검색할 때 브이월드로 보냅니다. ':''}}선택한 곳 주변 약 320m × 320m 범위를 브이월드에 보내 건물을 조회합니다. 침수 실험은 지형 높이도 함께 읽습니다.</p>
+          <p class="caption">{{searching?'검색어는 검색할 때 브이월드로 보냅니다. ':''}}선택한 곳 주변 약 320m × 320m의 건물과 지형을 브이월드에서 직접 읽습니다. 거리 상세에는 위성영상이 함께 표시됩니다.</p>
           <p v-if="flood" class="caption">가상 강우와 배수 조건으로 빗물이 모이는 곳을 살펴봅니다. 실제 재난 예보나 대피 판단에 사용할 수 없습니다.</p>
-          <p v-else class="caption">층수가 없으면 바닥 윤곽만 표시합니다. 외벽과 보행자는 가상 표현입니다.</p>
+          <p v-else class="caption">층수가 없는 건물은 윤곽만 표시합니다. 외벽과 보행은 가상 표현이며 실제 보행 경로와 다릅니다.</p>
         </template>
         <p v-if="warning" role="alert">{{warning}}</p>
         <div v-if="real" class="choices">
-          <button v-if="!flood" class="primary" :disabled="busy||!target" @click="load()">{{busy?'조회 중…':'브이월드 건물 불러오기'}}</button>
+          <button v-if="!flood" class="primary" :disabled="busy||!target||!terrainReady" @click="load()">{{busy?'조회 중…':'브이월드 건물 불러오기'}}</button>
           <button :class="flood?'primary':'preview'" :disabled="busy||!target||!terrainReady" @click="load(true)">{{busy?'자료 조회 중…':terrainReady?'침수 시뮬레이션 시작':'지형 준비 중…'}}</button>
           <button v-if="!flood" class="preview" :disabled="busy" @click="open(null)">가상 거리 보기</button>
         </div>
@@ -172,10 +205,11 @@ onBeforeUnmount(()=>{closed=true;model?.dispose();dialog.value?.close()})
         <div v-if="selected" class="panel info" role="status">
           <div>
             <strong>{{selected.name||'이름 미등록 건물'}}</strong>
+            <span v-if="selected.road">{{selected.road}}</span>
             <span v-if="selected.floors">지상 {{selected.floors}}층 ({{source?'높이 추정':'예제 높이'}} {{selected.height?.toFixed(1)}}m)</span>
             <span v-else>층수가 없어 바닥 윤곽만 표시합니다.</span>
           </div>
-          <button aria-label="건물 정보 닫기" @click="selected=undefined"><X/></button>
+          <button aria-label="건물 정보 닫기" @click="model?.clear()"><X/></button>
         </div>
         <div class="dock">
           <div class="panel actions">
@@ -189,7 +223,7 @@ onBeforeUnmount(()=>{closed=true;model?.dispose();dialog.value?.close()})
               <button v-if="walking" @click="playing=!playing;model?.play(playing)"><Pause v-if="playing"/><Play v-else/>{{playing?'동작 멈춤':'동작 재생'}}</button>
             </div>
           </div>
-          <span class="tip">{{active==='보행 시점'?'보행 눈높이 1.65m':'드래그로 회전하고 휠로 확대'}}<span>건물을 눌러 층수 확인</span></span>
+          <span class="tip">{{active==='보행 시점'?'보행 눈높이 1.65m':'드래그로 회전하고 휠로 확대'}}<span v-if="visible&&(!source||model?.hasBuildings)">건물을 눌러 층수 확인</span></span>
         </div>
       </template>
       </template>
@@ -258,5 +292,33 @@ button{font-size:14px;padding:8px 12px}
   .street-head .back{flex-direction:column;gap:4px}
   .source{max-width:calc(100% - 112px)}
   .info{top:136px}
+}
+.cartography{position:absolute;left:16px;top:72px;display:grid;justify-items:start;gap:8px}
+.base-options{display:flex;padding:4px;gap:4px}
+.base-options button{border:0;background:transparent;font-size:13px;padding:8px}
+.base-options button[aria-pressed=true]{color:var(--paper);background:var(--action)}
+.cartography small{background:var(--scene-panel);padding:4px 8px;border-radius:4px;color:var(--scene-white);font-size:12px}
+.notice-text{font-size:13px;padding:8px;max-width:calc(100vw - 32px)}
+@media(max-width:800px){
+  .street-head .back{flex-direction:column;gap:4px}
+  .source{max-width:calc(100% - 136px);padding:8px}
+  .cartography{top:144px;left:8px;gap:4px}
+  .info{top:236px;max-height:28vh;overflow:auto}
+  .base-options button{font-size:12px;padding:4px 8px;min-height:32px}
+}
+@media(max-height:530px){
+  .source span:nth-of-type(n+3),.tip{display:none}
+  .cartography{top:56px;left:8px}
+  .street-head .back{flex-direction:row;flex-shrink:1}
+  .base-options button{min-height:28px;padding:4px}
+  .info{top:144px;max-height:24vh;overflow:auto}
+}
+@media(max-width:620px) and (max-height:530px){
+  .street-head .back{flex-direction:column}
+  .street-head .back button{min-height:28px;padding:4px}
+  .cartography{top:112px}
+  .info{top:104px;z-index:1;max-height:22vh}
+  .actions{gap:0;padding:2px}
+  .actions button{padding:4px;min-height:30px}
 }
 </style>

@@ -1,11 +1,14 @@
 import * as T from 'three'
 import {OrbitControls} from 'three/examples/jsm/controls/OrbitControls.js'
 import {town} from './town'
+import {flat,groundAt} from './streetGround'
+import {streetMap,type StreetSurface} from './streetMap'
+import {half} from './floodModel'
 import {walkers} from './walkers'
 import {poseAt,type Building} from './streetData'
 
 export type View='거리 상세'|'도시 전경'|'보행 시점'
-export function streetScene(host:HTMLElement,buildings:Building[]|null,select:(b?:Building)=>void){
+export function streetScene(host:HTMLElement,buildings:Building[]|null,select:(b?:Building)=>void,surface?:StreetSurface){
   const renderer=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance'})
   const canvas=renderer.domElement
   renderer.setPixelRatio(Math.min(1.5,window.devicePixelRatio))
@@ -37,8 +40,30 @@ export function streetScene(host:HTMLElement,buildings:Building[]|null,select:(b
   let dirty=true,playing=false,seconds=0,last=0,raf=0
   let view:View='거리 상세'
   const invalidate=()=>{dirty=true}
-  const city=town(scene,buildings)
-  const step=walkers(scene,city.paths,!buildings)
+  const at=surface?.terrain?groundAt(surface.terrain.heights):flat
+  const ground=surface?streetMap(scene,surface,at,invalidate):undefined
+  const group=new T.Group()
+  scene.add(group)
+  const city=town(group,buildings,at)
+  const step=walkers(scene,city.paths,!buildings,at)
+  const clip=[new T.Plane(new T.Vector3(1,0,0),half),new T.Plane(new T.Vector3(-1,0,0),half),
+    new T.Plane(new T.Vector3(0,0,1),half),new T.Plane(new T.Vector3(0,0,-1),half)]
+  if(ground){
+    renderer.localClippingEnabled=true
+    group.traverse(obj=>{
+      if(obj instanceof T.Mesh){
+        obj.material.clippingPlanes=clip
+        obj.material.clipShadows=true
+      }
+    })
+  }
+  const highlight=new T.MeshBasicMaterial({color:'#ffc535',transparent:true,opacity:.55,
+    polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2,clippingPlanes:ground?clip:null})
+  let mark:T.Mesh|undefined
+  function clear(){
+    if(mark)group.remove(mark)
+    mark=undefined;select();invalidate()
+  }
   const trail=buildings?city.paths[0]:{x:8.52,z:31,dx:0,dz:-75}
   const ray=new T.Raycaster(),down=new T.Vector2()
   function start(e:PointerEvent){down.set(e.clientX,e.clientY)}
@@ -46,15 +71,24 @@ export function streetScene(host:HTMLElement,buildings:Building[]|null,select:(b
     if(Math.hypot(e.clientX-down.x,e.clientY-down.y)>4)return
     const r=canvas.getBoundingClientRect()
     ray.setFromCamera(new T.Vector2((e.clientX-r.left)/r.width*2-1,1-(e.clientY-r.top)/r.height*2),camera)
-    const hit=ray.intersectObjects(city.footprints.map(f=>f.mesh),false)[0]
-    select(city.footprints.find(f=>f.mesh===hit?.object)?.data)
+    clear()
+    if(!group.visible)return
+    const limit=ground?ray.intersectObject(ground.ground,false)[0]?.distance??Infinity:Infinity
+    const hit=ray.intersectObjects(city.footprints.map(f=>f.mesh),false).find(h=>
+      h.distance<=limit&&(!ground||Math.max(Math.abs(h.point.x),Math.abs(h.point.z))<=half))
+    const item=city.footprints.find(f=>f.mesh===hit?.object)
+    if(item){
+      mark=new T.Mesh(item.mesh.geometry,highlight)
+      group.add(mark);select(item.data)
+    }
   }
   let distance=0
   function walk(){
     const {x,z,angle}=poseAt(trail,distance)
     const curb=!buildings&&Math.abs(z)>5.5?.13:0
-    camera.position.set(x,1.65+curb+.023*Math.sin(distance*9),z)
-    camera.lookAt(x+Math.sin(angle)*16-(buildings?0:2),3.58,z+Math.cos(angle)*16)
+    const aheadX=x+Math.sin(angle)*16-(buildings?0:2),aheadZ=z+Math.cos(angle)*16
+    camera.position.set(x,at(x,z)+1.65+curb+.023*Math.sin(distance*9),z)
+    camera.lookAt(aheadX,at(aheadX,aheadZ)+3.58,aheadZ)
   }
   function preset(next:View){
     if(next==='보행 시점'&&!trail)return
@@ -69,10 +103,13 @@ export function streetScene(host:HTMLElement,buildings:Building[]|null,select:(b
     if(!controls.enabled){distance=buildings?0:18;walk()}
     else{
       if(far){
-        camera.position.set(199,181,250)
-        controls.target.set(0,buildings?8:-26,buildings?0:-21)
+        if(buildings){
+          camera.position.set(243,310,358);controls.target.set(0,-15,0)
+        }else{
+          camera.position.set(199,181,250);controls.target.set(0,-26,-21)
+        }
       }else if(buildings){
-        camera.position.set(54,66,73);controls.target.set(0,4,0)
+        camera.position.set(62,Math.max(84,at(62,92)+52),92);controls.target.set(0,5,0)
       }else{
         camera.position.set(1.5,5.2,14.8);controls.target.set(-3.6,2.65,-7.7)
       }
@@ -104,6 +141,7 @@ export function streetScene(host:HTMLElement,buildings:Building[]|null,select:(b
     }
     last=now
     step(seconds)
+    if(ground&&controls.enabled)camera.position.y=Math.max(camera.position.y,at(camera.position.x,camera.position.z)+1.65)
     sky.position.copy(camera.position)
     renderer.render(scene,camera)
     dirty=false
@@ -121,8 +159,9 @@ export function streetScene(host:HTMLElement,buildings:Building[]|null,select:(b
   observer.observe(host)
   night(false);preset('거리 상세');resize();visibility()
   return {
-    canWalk:!!trail,night,
-    view(next:View){preset(next);resize()},
+    hasTerrain:!!surface?.terrain,hasBuildings:city.footprints.length>0,canWalk:!!trail,night,clear,layer:ground?.layer,
+    buildings(on:boolean){group.visible=on;clear()},
+    view(next:View){clear();preset(next);resize()},
     play(on:boolean){playing=on;last=0;invalidate()},
     dispose(){
       cancelAnimationFrame(raf)
@@ -130,6 +169,8 @@ export function streetScene(host:HTMLElement,buildings:Building[]|null,select:(b
       document.removeEventListener('visibilitychange',visibility)
       canvas.removeEventListener('pointerdown',start)
       canvas.removeEventListener('pointerup',end)
+      ground?.dispose()
+      highlight.dispose()
       city.dispose()
       scene.traverse(item=>{
         if(item instanceof T.Mesh){

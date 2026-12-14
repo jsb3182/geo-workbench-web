@@ -2,13 +2,14 @@ import * as T from 'three'
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import {walkingPaths,type Building,type Path} from './streetData'
 import type {XY} from './geo'
+import type {HeightAt} from './streetGround'
 
 const paint=['#eee4ce','#e4ddd2','#dca481','#cad5d1','#b06d52','#d4c2af','#e6e1cf','#efc89d']
 const shops=['소담 베이커리','푸른문고','한강 부동산','오후의 커피','수림 약국','도담 꽃집','서울 사진관','동네 식당','봄날 세탁소','서림 상회']
 const trim=['#9c4935','#19575d','#26618d','#915838','#166959','#bb655c','#385072','#ad3e2e','#476780','#325957']
 
 // 반복되는 건축 디테일과 가로수는 도형별로 한 번에 그린다.
-export function town(scene:T.Scene,buildings:Building[]|null){
+export function town(scene:T.Group,buildings:Building[]|null,at:HeightAt){
   let seed=82371
   const rand=()=>{seed=seed*16807%2147483647;return seed/2147483647}
   const pick=(a:string[])=>a[Math.floor(rand()*a.length)]
@@ -82,6 +83,19 @@ export function town(scene:T.Scene,buildings:Building[]|null){
     outline.holes=holes.map(r=>new T.Path(points(r)))
     const g=new T.ExtrudeGeometry(outline,{depth:h,bevelEnabled:false})
     g.rotateX(-Math.PI/2)
+    // 층수가 있는 건물은 지붕을 수평으로 두고 기초는 지면 아래로 내린다.
+    const levels=ring.map(([x,z])=>at(x,z))
+    const top=Math.max(...levels),bottom=Math.min(...levels)
+    const base=(top+bottom)/2
+    const vertices=g.getAttribute('position')
+    if(buildings){
+      for(let i=0;i<vertices.count;i++){
+        const roof=vertices.getY(i)>h/2
+        const level=at(vertices.getX(i),vertices.getZ(i))
+        vertices.setY(i,roof?(height?Math.max(base+h,top+.25):level+h):Math.min(level,base)-.8)
+      }
+      g.computeVertexNormals()
+    }
     const color=new T.Color(height?paint[style]:'#87989d')
     const rgb=new Float32Array(g.attributes.position.count*3)
     for(let i=0;i<rgb.length;i+=3)color.toArray(rgb,i)
@@ -89,7 +103,7 @@ export function town(scene:T.Scene,buildings:Building[]|null){
     walls.push(g)
     // 건물을 고를 때만 쓰며 화면에 중복으로 그리지 않는다.
     footprints.push({data,mesh:new T.Mesh(g,hitMaterial)})
-    if(!floors)return
+    if(!floors||top-base>=h)return
     const signed=ring.reduce((sum,[x,z],i)=>sum+x*ring[(i+1)%ring.length][1]-z*ring[(i+1)%ring.length][0],0)
     for(let i=0;i<ring.length;i++){
       const [x,z]=ring[i],[xx,zz]=ring[(i+1)%ring.length]
@@ -98,10 +112,10 @@ export function town(scene:T.Scene,buildings:Building[]|null){
       const yaw=Math.atan2(zz-z,x-xx)+(signed<0?Math.PI:0)
       const s=Math.sin(yaw),c=Math.cos(yaw),mx=(x+xx)/2,mz=(z+zz)/2
       const ledge=(color:string,t:number,y:number,offset:number,w:number,b:number,d:number)=>
-        cube(color,mx+t*c+offset*s,y,mz-t*s+offset*c,w,b,d,yaw)
+        cube(color,mx+t*c+offset*s,base+y,mz-t*s+offset*c,w,b,d,yaw)
       const ground=near&&length>5&&detailCount<=620
       const start=ground?3.2:0
-      if(h>start)plane(panes[style],mx+s*.028,(h+start)/2,mz+c*.028,length,h-start,yaw,Math.max(1,Math.round(length/3.3))/2,(floors-(ground?1:0))/2)
+      if(h>start)plane(panes[style],mx+s*.028,base+(h+start)/2,mz+c*.028,length,h-start,yaw,Math.max(1,Math.round(length/3.3))/2,(floors-(ground?1:0))/2)
       if(!near||detailCount>620)continue
       ledge('#eee6d9',0,h+.16,0,length+.2,.34,.32)
       ledge('#61656a',0,h+.36,0,length+.29,.08,.42)
@@ -163,11 +177,7 @@ export function town(scene:T.Scene,buildings:Building[]|null){
   }
 
   if(buildings){
-    cube('#b5c1bf',0,-1,0,440,2,440)
-    for(let i=-200;i<=200;i+=20){
-      cube('#a5b4b1',0,.003,i,440,.004,.12)
-      cube('#a5b4b1',i,.003,0,.12,.004,440)
-    }
+    // 실제 구역의 바닥과 지도는 지형 정점에 맞춘 별도 메시로 그린다.
     const byDistance=({rings:[[p]]}:Building)=>Math.hypot(...p)
     const sorted=buildings.slice().sort((a,b)=>byDistance(a)-byDistance(b))
     sorted.forEach((b,i)=>block(b,i%paint.length,i<70))
@@ -283,8 +293,10 @@ export function town(scene:T.Scene,buildings:Building[]|null){
     mesh.receiveShadow=true;scene.add(mesh)
     list.forEach(g=>g.dispose())
   }
-  const blocks=new T.Mesh(mergeGeometries(walls),new T.MeshLambertMaterial({vertexColors:true}))
-  blocks.castShadow=blocks.receiveShadow=true;scene.add(blocks)
+  if(walls.length){
+    const blocks=new T.Mesh(mergeGeometries(walls),new T.MeshLambertMaterial({vertexColors:true}))
+    blocks.castShadow=blocks.receiveShadow=true;scene.add(blocks)
+  }
   return {paths,footprints,
     night(on:boolean){
       panes.forEach(m=>{m.emissive.set(on?'#ffe3aa':'#fff');m.emissiveIntensity=on?.38:.04})
