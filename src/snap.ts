@@ -20,6 +20,10 @@ export const codes=['4326','5186','5179','5181','5185','5187','5188','3857']
 export const maxLayers=8
 export const webBudget={features:20000,vertices:400000,pairs:100000,entries:512,timeout:60000}
 export type Usage={features:number,vertices:number}
+export const bufferSpec={min:0.1,max:50000,segments:12}
+export function validDistance(value:unknown):value is number{
+  return typeof value==='number'&&Number.isFinite(value)&&value>=bufferSpec.min&&value<=bufferSpec.max
+}
 export const webLimit=20*1024*1024
 export type Scope='all'|'within'|'between'
 export type Index={layer:number,row:number}
