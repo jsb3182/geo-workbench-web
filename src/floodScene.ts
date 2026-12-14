@@ -1,9 +1,14 @@
 import * as T from 'three'
 import {OrbitControls} from 'three/examples/jsm/controls/OrbitControls.js'
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import {side,spacing,half,wetDepth,type District,type DepthFrame} from './floodModel'
+import {side,spacing,half,wetDepth,wetChange,type District,type DepthFrame} from './floodModel'
 
 export const hues=['#77def3','#209be6','#1458ca','#322082']
+export const changeHues={added:'#ed530b',removed:'#1748bb',deeper:'#ffba41',shallower:'#44d8f4',similar:'#9373bc'}
+const changeColors={
+  added:new T.Color(changeHues.added),removed:new T.Color(changeHues.removed),deeper:new T.Color(changeHues.deeper),
+  shallower:new T.Color(changeHues.shallower),similar:new T.Color(changeHues.similar)
+}
 const waterColors=hues.map(c=>new T.Color(c))
 
 // 좌표는 선택 중심으로부터 동쪽과 남쪽 거리다. 수직축만 3D의 Y축으로 바꾼다.
@@ -104,22 +109,31 @@ export function floodScene(host:HTMLElement,d:District,pick:(i:number)=>void){
   const positions=new T.BufferAttribute(new Float32Array(side*side*90),3)
   const shades=new T.BufferAttribute(new Float32Array(side*side*90),3)
   water.setAttribute('position',positions);water.setAttribute('color',shades);water.setDrawRange(0,0)
-  const lake=new T.Mesh(water,new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide}))
+  const lake=new T.Mesh(water,new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}))
   lake.frustumCulled=false;scene.add(lake)
   const offsets=[0,row,1,1,row,row+1]
   const render=()=>renderer.render(scene,camera)
-  function show(frame?:DepthFrame){
+  function show(frame?:DepthFrame,comparison?:DepthFrame){
     let count=0
     if(frame)for(let i=0;i<frame.depth.length;i++){
       const depth=frame.depth[i]
-      if(depth<wetDepth)continue
-      const c=waterColors[depth<.1?0:depth<.3?1:depth<.5?2:3]
+      let c:T.Color
+      if(comparison){
+        const key=wetChange(depth,comparison.depth[i])
+        if(key==='dry')continue
+        c=changeColors[key]
+      }else{
+        if(depth<wetDepth)continue
+        c=waterColors[depth<.1?0:depth<.3?1:depth<.5?2:3]
+      }
       const p=i+Math.floor(i/side)
       function vertex(k:number,h:number,shade=1){
         positions.setXYZ(count,pos.getX(p+k),pos.getY(p+k)+h+.025,pos.getZ(p+k))
         shades.setXYZ(count,c.r*shade,c.g*shade,c.b*shade);count++
       }
-      for(const k of offsets)vertex(k,depth)
+      // 증감은 지형에 밀착한 분류도다. 수심 차이를 실제 물 높이로 그리지 않는다.
+      for(const k of offsets)vertex(k,comparison?0:depth)
+      if(comparison)continue
       // 높이 차가 있는 인접 수면과 지형 가장자리 사이를 잇는다.
       const join=(a:number,b:number,other:number)=>{
         const min=other<wetDepth?0:other
@@ -169,7 +183,12 @@ export function floodScene(host:HTMLElement,d:District,pick:(i:number)=>void){
   host.appendChild(canvas)
   controls.addEventListener('change',render)
   canvas.addEventListener('pointerdown',start);canvas.addEventListener('pointerup',end)
-  const observer=new ResizeObserver(()=>{resize();reset(overhead)})
+  // 범례 높이가 바뀌어도 사용자가 돌리거나 당긴 시점을 보존한다.
+  let width=host.clientWidth
+  const observer=new ResizeObserver(()=>{
+    resize()
+    if(width!==host.clientWidth){width=host.clientWidth;reset(overhead)}
+  })
   observer.observe(host);resize();reset()
   return {show,reset,
     buildings(on:boolean){if(buildings)buildings.visible=on;render()},
