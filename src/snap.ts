@@ -35,11 +35,13 @@ export type Preview={
   beforeArea:number,afterArea:number,vertexDiff:number,matchPercent:number
 }
 export type Edit=Index&{geometry:Surface}
+export const overlayNames={intersection:'교차',clip:'잘라내기',difference:'차집합'} as const
+export type OverlayMode=keyof typeof overlayNames
 export type Task=
-  |{action:'intersect',a:import('./layerIntersection').Input,b:import('./layerIntersection').Input}
+  |{action:'overlay',split:boolean,a:import('./layerIntersection').Input,b:import('./layerIntersection').Input}
   |{action:'read',files:File[],remaining:number,available:number,used:Usage}
   |{action:'display',layer:Layer,index:number}
   |{action:'inspect',layers:Layer[],scope:Scope,sync:boolean,local:boolean,tolerance:number,anchor:number}
   |{action:'preview',index:number}
   |{action:'apply',index:number}
-  |{action:'export',intersection?:boolean,selection?:boolean,format:Format,layers:Layer[],log:string[][]}
+  |{action:'export',overlayMode?:OverlayMode,selection?:boolean,format:Format,layers:Layer[],log:string[][]}

@@ -4,10 +4,10 @@ import {FileUp,X,ScanLine,TriangleAlert,ChevronRight,Check,LocateFixed,Eye,EyeOf
 import SnapCompare from './SnapCompare.vue'
 import SnapTable from './SnapTable.vue'
 import SnapIntersection from './SnapIntersection.vue'
-import {makeSheet,type Sheet} from './snapLayers'
+import {makeSheet,type Sheet,type AnalysisSheet} from './snapLayers'
 import {feature,shape} from './geo'
 import type {Feature} from 'geojson'
-import {codes,maxLayers,webLimit,webBudget,type Layer,type Preview,type Review,type Scope,type Task,type Index,type Edit,type Format} from './snap'
+import {overlayNames,type OverlayMode,codes,maxLayers,webLimit,webBudget,type Layer,type Preview,type Review,type Scope,type Task,type Index,type Edit,type Format} from './snap'
 
 const props=defineProps<{local:boolean,offline:boolean,active:boolean}>()
 const emit=defineEmits<{openTable:[],fit:[rows:Feature[],reveal?:boolean],draw:[rows:Feature[],zoom?:Feature],save:[record:{issues:number,sync:boolean,afterArea:number}]}>()
@@ -16,7 +16,7 @@ const stack=ref<Sheet[]>([])
 const moving=ref(-1)
 const comparing=ref(false)
 const table=ref(-1),selections=shallowRef<Record<number,number[]>>({})
-const overlay=ref<Sheet>()
+const overlays=ref<AnalysisSheet[]>([])
 const chosen=computed({
   get:()=>selections.value[table.value]??[],
   set:ids=>{selections.value={...selections.value,[table.value]:ids}}
@@ -25,7 +25,7 @@ const sheet=computed(()=>stack.value.find(v=>v.index===table.value))
 const display=computed(()=>{
   if(example.value)return []
   const sheets=stack.value.map(v=>({...v,selected:table.value===v.index?chosen.value:undefined}))
-  return overlay.value?[{...overlay.value},...sheets]:sheets
+  return [...overlays.value.map(s=>({...s})),...sheets]
 })
 function closeTable(){table.value=-1}
 function openTable(s:Sheet){
@@ -81,7 +81,7 @@ let pending:Pending|undefined
 function resetSession(){
   closeTable()
   selections.value={}
-  overlay.value=undefined
+  overlays.value=[]
   pending=undefined
   initial.value=undefined
   actions.value=[]
@@ -149,10 +149,11 @@ function download(format:Format){
   }
   send({action:'export',format,layers:format==='csv'||format==='xlsx'?[]:layers.value,log})
 }
-function saveFile(bytes:Uint8Array,format:Format,selection=false,intersection=false){
+function saveFile(bytes:Uint8Array,format:Format,selection=false,overlayMode?:OverlayMode){
   const link=document.createElement('a')
   link.href=URL.createObjectURL(new Blob([new Uint8Array(bytes)]))
-  link.download=intersection?'교차영역.gpkg':'경계검수-'+(selection?'선택객체':history.value.length?'보정본':'검토본')+'.'+(format==='shp'?'zip':format)
+  const name=overlayMode==='intersection'?'교차영역':overlayMode&&overlayNames[overlayMode]
+  link.download=name?name+'.gpkg':'경계검수-'+(selection?'선택객체':history.value.length?'보정본':'검토본')+'.'+(format==='shp'?'zip':format)
   link.click()
   window.setTimeout(()=>URL.revokeObjectURL(link.href),30000)
 }
@@ -207,11 +208,11 @@ function changeFilter(){
   if(visible.value.length)focusIssue(visible.value[0].i)
   else overview()
 }
-function receive({data}:MessageEvent<{maps?:Feature[][],slot?:number,intersection?:boolean,selection?:boolean,bytes?:Uint8Array,format?:Format,edits?:Edit[],layers?:Layer[],report?:Review,preview?:Preview,index?:number,error?:string,done?:number,total?:number}>){
+function receive({data}:MessageEvent<{maps?:Feature[][],slot?:number,overlayMode?:OverlayMode,selection?:boolean,bytes?:Uint8Array,format?:Format,edits?:Edit[],layers?:Layer[],report?:Review,preview?:Preview,index?:number,error?:string,done?:number,total?:number}>){
   if(data.done!==undefined){busy.value=data.done+' / '+data.total+'개 면 검사 중';return}
   window.clearTimeout(deadline)
   busy.value=''
-  if(data.bytes&&data.format){saveFile(data.bytes,data.format,data.selection,data.intersection);return}
+  if(data.bytes&&data.format){saveFile(data.bytes,data.format,data.selection,data.overlayMode);return}
   if(data.edits){apply(data.edits);return}
   if(data.error){pending=undefined;error.value=data.error;nextTick(()=>alert.value?.scrollIntoView({block:'nearest'}));return}
   if(data.slot!==undefined&&data.maps){
@@ -311,7 +312,7 @@ function inspect(){
   const sample={name:'예제',crs:'5186',source:{size:0},faces:[square(199951,200000),square(200000.03,200049)]}
   runInspection(example.value?[sample]:layers.value)
 }
-function demo(){overlay.value=undefined;example.value=true;inspect()}
+function demo(){overlays.value=[];example.value=true;inspect()}
 // 면 번호가 있는 원본 행만 지도 좌표와 연결한다. 빈 도형 뒤에서도 속성 행이 밀리지 않는다.
 const joinSources=computed(()=>layers.value.map((l,i)=>{
   const mapRows=stack.value.find(s=>s.index===i)?.rows
@@ -379,9 +380,9 @@ defineExpose({demo,restore,display,pickFace,joinSources})
       </div>
       <p class="help">위쪽 레이어를 앞에 그립니다. 숨긴 면도 검사와 전체 저장에 포함됩니다.</p>
       <p class="help" v-if="layers.some(l=>!l.crs)">좌표계 정보가 없는 레이어의 좌표계 코드를 선택하세요.</p>
-      <SnapIntersection v-if="layers.length>1" v-model="overlay" :layers="layers" :stack="stack"
-        :selections="selections" :busy="!!busy" @fit="locate" @table="openTable"
-        @save="layer=>send({action:'export',format:'gpkg',intersection:true,layers:[layer],log:[]})"/>
+      <SnapIntersection v-if="layers.length>1" v-model="overlays" :layers="layers" :stack="stack"
+        :selections="selections" :busy="!!busy" @fit="locate" @extent="rows=>emit('fit',rows,true)" @table="openTable"
+        @save="(layer,overlayMode)=>send({action:'export',format:'gpkg',overlayMode,layers:[layer],log:[]})"/>
       <label>검사 범위<select v-model="scope" @change="clearResult" :disabled="!!busy">
         <option value="all">전체 면 비교</option>
         <option value="within">레이어별로 따로</option>

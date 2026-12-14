@@ -2,7 +2,7 @@ import {reviewPackage} from './snapArchive'
 import {exportFile} from './snapReport'
 import {readLayers} from './snapFiles'
 import {inspect} from './snapEngine'
-import {intersectLayers} from './layerIntersection'
+import {intersectLayers,partitionLayers,type Output} from './layerIntersection'
 import {webBudget,type Task,type Layer} from './snap'
 import proj4 from 'proj4'
 
@@ -26,23 +26,29 @@ function display(layer:Layer){
 }
 
 
+function mapped(output:Output){
+  const map=display(output.layer)
+  if(map.length!==output.layer.faces.length)throw Error('좌표계를 확인하세요. 결과를 지도에 표시할 수 없습니다.')
+  return {...output,map}
+}
+
 let result:ReturnType<typeof inspect>|undefined
 self.onmessage=async({data:t}:MessageEvent<Task>)=>{
   try{
     if(t.action==='read'){
       const layers=await readLayers(t.files,t.remaining,t.available,t.used)
       self.postMessage({layers,maps:layers.map(display)})
-    }else if(t.action==='intersect'){
-      const output=intersectLayers(t.a,t.b)
-      const map=display(output.layer)
-      if(map.length!==output.layer.faces.length)throw Error('좌표계를 확인하세요. 결과를 지도에 표시할 수 없습니다.')
-      self.postMessage({...output,map})
+    }else if(t.action==='overlay'){
+      if(t.split){
+        const {inside,outside,checked,inputArea}=partitionLayers(t.a,t.b)
+        self.postMessage({clip:mapped(inside),difference:mapped(outside),checked,inputArea})
+      }else self.postMessage({intersection:mapped(intersectLayers(t.a,t.b))})
     }else if(t.action==='display'){
       self.postMessage({maps:[display(t.layer)],slot:t.index})
     }else if(t.action==='export'){
       const bytes=t.format==='gpkg'?await reviewPackage(t.layers):
         exportFile(t.format,t.layers,t.log)
-      self.postMessage({bytes,format:t.format,selection:t.selection,intersection:t.intersection})
+      self.postMessage({bytes,format:t.format,selection:t.selection,overlayMode:t.overlayMode})
     }else if(t.action==='inspect'){
       result=inspect(t.layers,t.scope,t.sync,(done,total)=>self.postMessage({done,total}),t.local?Infinity:webBudget.pairs,t.tolerance,t.anchor)
       self.postMessage({report:result.report})

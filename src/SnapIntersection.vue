@@ -1,15 +1,26 @@
 <script setup lang="ts">
-import {computed,markRaw,onBeforeUnmount,ref,shallowRef,watch} from 'vue'
-import {Blend,ChevronDown,Download,Eye,EyeOff,ScanSearch,Table2,X} from 'lucide-vue-next'
+import {computed,markRaw,onBeforeUnmount,ref,watch} from 'vue'
+import {Blend,Download,Eye,EyeOff,ScanSearch,Table2,X} from 'lucide-vue-next'
 import type {Feature} from 'geojson'
-import {maxLayers,webBudget,type Layer,type Task} from './snap'
-import type {Sheet} from './snapLayers'
+import {maxLayers,overlayNames,type OverlayMode,webBudget,type Layer,type Task} from './snap'
+import type {Sheet,AnalysisSheet} from './snapLayers'
 
 const props=defineProps<{layers:Layer[],stack:Sheet[],selections:Record<number,number[]>,busy:boolean}>()
-const emit=defineEmits<{fit:[sheet:Sheet],table:[sheet:Sheet],save:[layer:Layer]}>()
-const overlay=defineModel<Sheet>()
+const emit=defineEmits<{fit:[sheet:Sheet],extent:[rows:Feature[]],table:[sheet:Sheet],save:[layer:Layer,mode:OverlayMode]}>()
+const overlays=defineModel<AnalysisSheet[]>({required:true})
+const mode=ref<OverlayMode>('intersection')
+const methods:OverlayMode[]=['intersection','clip','difference']
+const titles={intersection:'교차 영역 추출',clip:'잘라내기',difference:'차집합'}
+const colors={intersection:'#8625ac',clip:'#006d67',difference:'#ae3970'}
+const help={
+  intersection:'A와 B가 겹치는 부분을 면 쌍별로 만듭니다.',
+  clip:'A 중 B 안에 들어가는 부분을 남깁니다.',
+  difference:'A에서 B와 겹치는 부분을 뺍니다.'
+}
 const open=ref(false),running=ref(false),message=ref('')
-const output=shallowRef<{layer:Layer,area:number}>()
+type Output={layer:Layer,area:number,map:Feature[]}
+type Response={error:string}|{intersection:Output}|{clip:Output,difference:Output,checked:number,inputArea:number}
+const balance=ref<{source:string,inside:number,outside:number,percent:number}>()
 const choices=ref([{name:'A',index:0,scope:'all'},{name:'B',index:1,scope:'all'}])
 const selected=(i:number)=>props.selections[i]??[]
 const sheet=(i:number)=>props.stack.find(s=>s.index===i)!
@@ -33,9 +44,44 @@ function stop(){
 }
 function clear(){
   stop()
-  output.value=undefined
-  overlay.value=undefined
+  overlays.value=[]
+  balance.value=undefined
   message.value=''
+}
+function choose(next:OverlayMode){
+  if(next!==mode.value){
+    clear()
+    mode.value=next
+    open.value=true
+  }else open.value=!open.value
+}
+function remove(i:number){
+  overlays.value=overlays.value.filter((_,k)=>k!==i)
+  if(!overlays.value.length)clear()
+}
+function show(data:Response){
+  if('error' in data){message.value=data.error;return}
+  const entries:[OverlayMode,Output][]=[]
+  if('intersection' in data){
+    entries.push(['intersection',data.intersection])
+    if(!data.intersection.map.length)message.value='겹치는 면이 없습니다. 점과 선으로만 닿는 경계는 제외합니다.'
+  }else{
+    balance.value={
+      source:'A '+data.checked.toLocaleString()+'건 · '+area.format(data.inputArea)+' m²',
+      inside:data.clip.area,outside:data.difference.area,percent:data.clip.area/data.inputArea*100
+    }
+    if(!data.clip.map.length)message.value='B 안에 겹치는 면이 없습니다.'
+    if(!data.difference.map.length)message.value='B 밖에 남는 면이 없습니다.'
+    entries.push(['clip',data.clip],['difference',data.difference])
+    if(mode.value==='difference')entries.reverse()
+  }
+  const visible=entries.filter(([,v])=>v.map.length)
+  const sheets=visible.map(([key,{map,layer,area}],i)=>({
+    index:maxLayers+i,rows:markRaw(map),color:colors[key],shown:true,transparency:0,
+    mode:key,title:overlayNames[key]+' 결과',layer:markRaw(layer),area
+  }))
+  overlays.value=sheets
+  if(sheets.length)emit('extent',sheets.flatMap(s=>s.rows))
 }
 onBeforeUnmount(stop)
 watch(()=>props.layers,()=>{
@@ -52,35 +98,39 @@ function calculate(){
   const [a,b]=choices.value.map(({index,scope})=>({
     layer:props.layers[index],ids:scope==='selected'?[...selected(index)]:undefined
   }))
-  const failed=()=>{stop();message.value='교차 계산에 실패했습니다. 경계와 좌표계를 확인하세요.'}
+  const failed=()=>{stop();message.value='면 분석에 실패했습니다. 경계와 좌표계를 확인하세요.'}
   try{
     const job=new Worker(new URL('./snap.worker.ts',import.meta.url),{type:'module'})
     worker=job
     running.value=true
-    job.onmessage=({data}:MessageEvent<{error?:string,layer:Layer,area:number,map:Feature[]}>)=>{
+    job.onmessage=({data}:MessageEvent<Response>)=>{
       if(job!==worker)return
       stop()
-      if(data.error){message.value=data.error;return}
-      if(!data.map.length){message.value='겹치는 면이 없습니다. 점과 선으로만 닿는 경계는 제외합니다.';return}
-      output.value={layer:data.layer,area:data.area}
-      const result={index:maxLayers,rows:markRaw(data.map),color:'#8625ac',shown:true,transparency:0}
-      overlay.value=result
-      emit('fit',result)
+      show(data)
     }
     job.onerror=()=>{if(worker===job)failed()}
     deadline=window.setTimeout(()=>{stop();message.value='60초가 지나 중단했습니다. 선택 범위를 줄여 주세요.'},webBudget.timeout)
-    job.postMessage({action:'intersect',a,b} satisfies Task)
+    job.postMessage({action:'overlay',split:mode.value!=='intersection',a,b} satisfies Task)
   }catch{failed()}
 }
 </script>
 
 <template>
-  <section class="cross" aria-label="교차 영역 추출">
-    <button class="expand" :aria-expanded="open" @click="open=!open">
-      <Blend/>교차 영역 추출<ChevronDown/>
-    </button>
+  <section class="cross" :aria-label="titles[mode]">
+    <h2>면 분석</h2>
+    <div class="methods" role="group" aria-label="분석 도구">
+      <button v-for="key in methods" :key="key" :aria-label="titles[key]" :aria-expanded="open&&mode===key"
+        :style="{'--tint':colors[key]}" @click="choose(key)">
+        <svg viewBox="0 0 44 28" aria-hidden="true">
+          <path :d="key==='difference'?'M2 2H28V9H16V19H2Z':'M16 9H28V19H16Z'" fill="var(--tint)"/>
+          <path v-if="key==='intersection'" d="M22 9V19" stroke="var(--paper)" stroke-width="2"/>
+          <path d="M2 2H28V19H2Z M16 9H42V26H16Z" fill="none" stroke="currentColor" stroke-width="1.5"/>
+        </svg>
+        {{overlayNames[key]}}
+      </button>
+    </div>
     <div v-if="open" class="inputs">
-      <p>두 레이어가 겹치는 부분만 새 면으로 만듭니다. 표에서 고른 면은 표를 닫아도 유지됩니다.</p>
+      <p>{{help[mode]}} {{mode==='intersection'?'서로 다른 쌍의 중복 면적은 각각 더합니다.':'겹치는 B는 한 번만 세고 안팎 결과를 함께 만듭니다.'}}</p>
       <div v-for="c in choices" :key="c.name" class="operand">
         <label><b :style="{color:sheet(c.index)?.color}">{{c.name}}</b>
           <select :aria-label="c.name+' 입력 레이어'" v-model.number="c.index">
@@ -97,35 +147,53 @@ function calculate(){
         </div>
       </div>
       <p v-if="problem" role="status">{{problem}}</p>
-      <p v-else>EPSG:5186 기준 · 같은 곳도 서로 다른 면 쌍이면 면적에 각각 더합니다.</p>
-      <button v-if="running" class="primary" @click="clear">교차 계산 중 · 취소</button>
-      <button v-else class="primary" :disabled="!!problem||busy" @click="calculate"><Blend/>교차 계산</button>
+      <p v-else>EPSG:5186 기준 · 표를 닫아도 선택은 유지됩니다.</p>
+      <button v-if="running" class="primary" @click="clear">{{overlayNames[mode]}} 계산 중 · 취소</button>
+      <button v-else class="primary" :disabled="!!problem||busy" @click="calculate"><Blend/>{{overlayNames[mode]}} 계산</button>
       <p role="status" v-if="message">{{message}}</p>
     </div>
-    <div class="answer" v-if="output&&overlay">
-      <div class="heading">
-        <button title="지도 표시 전환" aria-label="교차 결과 표시" :aria-pressed="overlay.shown" @click="overlay.shown=!overlay.shown">
-          <Eye v-if="overlay.shown"/><EyeOff v-else/>
-        </button>
-        <i :style="{backgroundColor:overlay.color}"/><strong>교차 결과</strong>
-        <button title="교차 결과 확대" aria-label="교차 결과 확대" @click="emit('fit',overlay)"><ScanSearch/></button>
-        <button title="교차 결과 삭제" aria-label="교차 결과 삭제" @click="clear"><X/></button>
+    <div v-if="balance" class="balance" role="status">
+      <strong>{{balance.source}}</strong><span>행별 면적 일치</span>
+      <div class="bar" aria-hidden="true" :style="{background:colors.difference}">
+        <i :style="{background:colors.clip,width:balance.percent+'%'}"/>
       </div>
-      <strong role="status">{{output.layer.faces.length.toLocaleString()}}건 · {{output.area<.001?'0.001 미만':area.format(output.area)}} m²</strong>
-      <label class="opacity">투명도<input type="range" min="0" max="100" v-model.number="overlay.transparency" aria-label="교차 결과 투명도">
-        <span>{{overlay.transparency}}%</span>
-      </label>
-      <p>두 원본의 행 번호와 교차 면적을 저장합니다.</p>
-      <button :disabled="busy" @click="emit('save',output.layer)"><Download/>교차 결과 GeoPackage</button>
+      <b :style="{color:colors.clip}">안쪽 {{area.format(balance.inside)}} m²</b>
+      <b :style="{color:colors.difference}">바깥 {{area.format(balance.outside)}} m²</b>
+      <p>A 행 번호와 원래 면적, 결과 면적을 저장합니다.</p>
     </div>
+    <section v-for="(sheet,i) in overlays" :key="sheet.index" class="answer"
+      :aria-label="sheet.title">
+      <div class="heading">
+        <button title="지도 표시 전환" :aria-label="sheet.title+' 표시'" :aria-pressed="sheet.shown" @click="sheet.shown=!sheet.shown">
+          <Eye v-if="sheet.shown"/><EyeOff v-else/>
+        </button>
+        <i :style="{backgroundColor:sheet.color}"/><strong>{{sheet.title}}</strong>
+        <button title="결과 확대" :aria-label="sheet.title+' 확대'" @click="emit('fit',sheet)"><ScanSearch/></button>
+        <button title="결과 삭제" :aria-label="sheet.title+' 삭제'" @click="remove(i)"><X/></button>
+      </div>
+      <strong role="status">{{sheet.rows.length.toLocaleString()}}건 · {{sheet.area<.001?'0.001 미만':area.format(sheet.area)}} m²</strong>
+      <label class="opacity">투명도<input type="range" min="0" max="100" v-model.number="sheet.transparency" :aria-label="sheet.title+' 투명도'">
+        <span>{{sheet.transparency}}%</span>
+      </label>
+      <p v-if="!balance">두 원본의 행 번호와 교차 면적을 저장합니다.</p>
+      <button :disabled="busy" @click="emit('save',sheet.layer,sheet.mode)"><Download/>{{sheet.title}} GeoPackage</button>
+    </section>
   </section>
 </template>
 
 <style scoped>
 .cross{border-block:1px solid var(--edge);margin-bottom:16px}
-.expand{width:100%;border:0;justify-content:flex-start;color:var(--action);padding:8px 4px}
-.expand svg:last-child{margin-left:auto}
-.expand[aria-expanded=true] svg:last-child{transform:rotate(180deg)}
+.cross h2{font-size:15px;margin:12px 0 8px}
+.methods{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin-bottom:8px}
+.methods button{flex-direction:column;gap:4px;font-size:13px;padding:8px 4px}
+.methods button[aria-expanded=true]{border-color:var(--action);background:var(--selected);color:var(--action)}
+.methods svg{width:36px;height:24px}
+.balance{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px;padding:12px 0;font-size:13px;border-top:1px solid var(--edge)}
+.balance span{color:var(--action)}
+.balance .bar{width:100%;height:8px;border-radius:2px;overflow:hidden;margin-block:4px}
+.bar i{display:block;height:100%}
+.balance b{overflow-wrap:anywhere}
+.balance p{margin-top:4px}
 .inputs,.answer{display:grid;gap:12px;padding:8px 0 16px;grid-template-columns:minmax(0,1fr)}
 .cross p{margin:0;font-size:13px;line-height:1.5;color:var(--secondary)}
 .operand{display:grid;grid-template-columns:minmax(0,1fr) 36px;gap:4px}
