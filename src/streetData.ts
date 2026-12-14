@@ -1,14 +1,16 @@
 import type {Feature,Polygon} from 'geojson'
 import {xy,type XY} from './geo'
 
-export type Building={rings:XY[][],floors:number|null,height:number|null,name:string}
+export type Building={rings:XY[][],floors:number|null,height:number|null,name:string,road?:string}
 export type Path={x:number,z:number,dx:number,dz:number}
 
 export function streetBox(center:XY){
   const [lon,lat]=center
   if(!(lon>=124&&lon<=132.5&&lat>=32&&lat<=40))throw Error('국내 지도에서 시점을 고르세요.')
-  const dx=160/(111320*Math.cos(lat*Math.PI/180)),dy=160/111000
-  return 'BOX('+[lon-dx,lat-dy,lon+dx,lat+dy].map(v=>v.toFixed(7)).join(',')+')'
+  const [e,n]=xy(center,4326,5186)
+  const corners=[[-160,-160],[160,-160],[160,160],[-160,160]].map(([x,y])=>xy([e+x,n+y],5186,4326))
+  const xs=corners.map(p=>p[0]),ys=corners.map(p=>p[1])
+  return 'BOX('+[Math.min(...xs),Math.min(...ys),Math.max(...xs),Math.max(...ys)].map(v=>v.toFixed(7)).join(',')+')'
 }
 
 export function toBuildings(features:Feature[],center:XY){
@@ -21,6 +23,7 @@ export function toBuildings(features:Feature[],center:XY){
     const raw=String(p?.gro_flo_co??'').trim()
     const floors=/^\d{1,3}$/.test(raw)&&Number(raw)>0&&Number(raw)<=200?Number(raw):null
     const name=typeof p?.buld_nm==='string'?p.buld_nm.trim().slice(0,50):''
+    const road=typeof p?.rd_nm==='string'?p.rd_nm.trim().slice(0,60):''
     const polygons:Polygon['coordinates'][]=geom.type==='MultiPolygon'?geom.coordinates:geom.type==='Polygon'?[geom.coordinates]:[]
     for(const polygon of polygons){
       if(!polygon.length||polygon.length>40||result.length>=650)throw invalid()
@@ -35,7 +38,7 @@ export function toBuildings(features:Feature[],center:XY){
           return [x-east,north-y] as XY
         })
       })
-      result.push({rings,name,floors,height:floors?floors*3.2:null})
+      result.push({rings,name,road,floors,height:floors?floors*3.2:null})
     }
   }
   if(!result.length)throw Error('주변에 표시할 건물이 없습니다. 시점을 옮겨 주세요.')
