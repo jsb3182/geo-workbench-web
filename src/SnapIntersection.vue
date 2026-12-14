@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import {computed,markRaw,onBeforeUnmount,ref,shallowRef,watch} from 'vue'
-import {Blend,Combine,Radius,Download,Eye,EyeOff,ScanSearch,X} from 'lucide-vue-next'
+import {Blend,Combine,ChartColumn,Radius,Download,Eye,EyeOff,ScanSearch,X} from 'lucide-vue-next'
 import type {Feature} from 'geojson'
+import BandTable from './BandTable.vue'
+import {parseDistances,bandColors,type BandStats} from './distanceBands'
 import ImpactFilter from './ImpactFilter.vue'
 import {impactFilter,filterSheet} from './impactFilter'
 import ImpactTable from './ImpactTable.vue'
@@ -11,18 +13,22 @@ import {tableKeys,maxLayers,bufferSpec,validDistance,overlayNames,type OverlayMo
 import type {Sheet,AnalysisSheet} from './snapLayers'
 
 const props=defineProps<{layers:Layer[],stack:Sheet[],selections:Record<number,number[]>,busy:boolean}>()
-const emit=defineEmits<{fit:[sheet:Sheet],extent:[rows:Feature[]],table:[sheet:Sheet],save:[layer:Layer,mode:OverlayMode],excel:[task:Extract<Task,{action:'impactExcel'}>]}>()
+const emit=defineEmits<{fit:[sheet:Sheet],extent:[rows:Feature[]],table:[sheet:Sheet],save:[layer:Layer,mode:OverlayMode],excel:[task:Extract<Task,{action:'impactExcel'|'bandExcel'}>]}>()
 const overlays=defineModel<AnalysisSheet[]>({required:true})
 type Method=Exclude<OverlayMode,'ring'|'covered'|'partial'>
 const mode=ref<Method>(props.layers.length===1?'dissolve':'intersection')
-const methods=computed<Method[]>(()=>props.layers.length===1?['dissolve','buffer']:['intersection','clip','difference','dissolve','buffer'])
+const methods=computed<Method[]>(()=>props.layers.length===1?['dissolve','buffer']:['intersection','clip','difference','dissolve','buffer','bands'])
 const single=computed(()=>mode.value==='dissolve'||mode.value==='buffer')
 const distance=ref<number|''>(50),merge=ref(true)
+const distances=ref('50, 100, 200')
+const edges=computed(()=>parseDistances(distances.value))
+const stats=shallowRef<BandStats>()
 const footprint=ref<{source:number,ring:number,full:number}>()
 const field=ref(-1)
-const titles={intersection:'교차 영역 추출',clip:'잘라내기',difference:'차집합',dissolve:'디졸브',buffer:'버퍼'}
-const colors={intersection:'#8625ac',clip:'#006d67',difference:'#ae3970',dissolve:'#156344',buffer:'#1761af',ring:'#ab4909',covered:'#00645b',partial:'#992567'}
+const titles={intersection:'교차 영역 추출',clip:'잘라내기',difference:'차집합',dissolve:'디졸브',buffer:'버퍼',bands:'거리 구간별 필지 통계'}
+const colors={intersection:'#8625ac',clip:'#006d67',difference:'#ae3970',dissolve:'#156344',buffer:'#1761af',ring:'#ab4909',covered:'#00645b',partial:'#992567',bands:bandColors[0]}
 const help={
+  bands:'A는 사업 구역, B는 필지입니다. A를 합쳐 원본을 뺀 뒤 바깥 거리별로 B의 교차 면적을 비교합니다.',
   buffer:'필지에서 지정한 거리까지 넓힌 범위와 원본을 뺀 바깥 띠를 만듭니다.',
   dissolve:'같은 값의 면을 합치고 그룹 안의 중복 면적을 뺍니다.',
   intersection:'A와 B가 겹치는 부분을 면 쌍별로 만듭니다.',
@@ -31,7 +37,7 @@ const help={
 }
 const open=ref(false),running=ref<''|'analysis'|'impacts'>(''),message=ref('')
 type Output={layer:Layer,area:number,map:Feature[]}
-type Response={error:string}|{covered:Output,partial:Output,checked:number,overlap:number}|{buffer:Output,ring:Output,sourceArea:number}|{intersection:Output}|{dissolve:Output}|{clip:Output,difference:Output,checked:number,inputArea:number}
+type Response={error:string}|{bands:Output,stats:BandStats}|{covered:Output,partial:Output,checked:number,overlap:number}|{buffer:Output,ring:Output,sourceArea:number}|{intersection:Output}|{dissolve:Output}|{clip:Output,difference:Output,checked:number,inputArea:number}
 const balance=ref<{source:string,inside:number,outside:number,percent:number}>()
 const choices=ref([{name:'A',index:0,scope:'all'},{name:'B',index:1,scope:'all'}])
 const target=ref({name:'대상',index:1,scope:'all'})
@@ -85,6 +91,7 @@ const selected=(i:number)=>props.selections[i]??[]
 const sheet=(i:number)=>props.stack.find(s=>s.index===i)!
 const area=new Intl.NumberFormat('ko-KR',{maximumFractionDigits:3})
 const problem=computed(()=>{
+  if(mode.value==='bands'&&!edges.value)return '0.1~50,000m 범위에서 중복 없이 작은 거리부터 2~5개 입력하세요.'
   if(mode.value==='buffer'&&!validDistance(distance.value))return '버퍼 거리는 0.1~50,000m로 입력하세요.'
   if(!single.value&&choices.value[0].index===choices.value[1].index)return '서로 다른 두 레이어를 선택하세요.'
   return inputProblem(inputs.value)
@@ -121,6 +128,7 @@ function clear(){
   overlays.value=[]
   balance.value=undefined
   footprint.value=undefined
+  stats.value=undefined
   message.value=''
 }
 function choose(next:Method){
@@ -156,6 +164,9 @@ function show(data:Exclude<Response,{error:string}>){
   const comparing='covered' in data
   if(comparing){
     entries.push(['covered',data.covered],['partial',data.partial])
+  }else if('bands' in data){
+    stats.value=data.stats
+    entries.push(['bands',data.bands])
   }else if('buffer' in data){
     zone.value='ring'
     target.value={name:'대상',index:choices.value[0].index===0?1:0,scope:'all'}
@@ -178,7 +189,7 @@ function show(data:Exclude<Response,{error:string}>){
   }
   const visible=entries.filter(([,v])=>v.map.length)
   const sheets=visible.map(([key,{map,layer,area}],i)=>({
-    index:maxLayers+(comparing?2:0)+i,rows:markRaw(map),color:colors[key],shown:key!=='buffer',transparency:0,
+    index:maxLayers+(comparing?2:0)+i,rows:markRaw(map),color:colors[key],palette:key==='bands'?bandColors:undefined,shown:key!=='buffer',transparency:0,
     mode:key,title:overlayNames[key]+' 결과',layer:markRaw(layer),area
   }))
   if(comparing)originals.value={checked:data.checked,sheets}
@@ -197,7 +208,7 @@ watch(()=>props.layers,(now,before)=>{
   if(choices.value.some(c=>!props.layers[c.index]))choices.value.forEach((c,i)=>c.index=i)
 })
 watch(()=>choices.value[0].index,()=>field.value=-1)
-watch([field,distance,merge],clear)
+watch([field,distance,merge,distances],clear)
 watch(choices,clear,{deep:true})
 watch(target,clearImpacts,{deep:true})
 watch(zone,()=>{
@@ -221,7 +232,10 @@ function calculate(){
   clear()
   const [a,b]=inputs.value.map(input)
   let task:Task
-  if(mode.value==='buffer'){
+  if(mode.value==='bands'){
+    if(!edges.value)return
+    task={action:'bands',a,b,edges:edges.value}
+  }else if(mode.value==='buffer'){
     if(!validDistance(distance.value))return
     task={action:'buffer',a,distance:distance.value,merge:merge.value}
   }else if(mode.value==='dissolve')task={action:'dissolve',a,field:field.value<0?null:keys.value[field.value]}
@@ -257,6 +271,7 @@ function run(task:Task){
       <button v-for="key in methods" :key="key" :aria-label="titles[key]" :aria-expanded="open&&mode===key"
         :style="{'--tint':colors[key]}" @click="choose(key)">
         <Combine v-if="key==='dissolve'"/>
+        <ChartColumn v-else-if="key==='bands'"/>
         <Radius v-else-if="key==='buffer'"/>
         <svg v-else viewBox="0 0 44 28" aria-hidden="true">
           <path :d="key==='difference'?'M2 2H28V9H16V19H2Z':'M16 9H28V19H16Z'" fill="var(--tint)"/>
@@ -267,9 +282,15 @@ function run(task:Task){
       </button>
     </div>
     <div v-if="open" class="inputs">
-      <p>{{help[mode]}} <template v-if="!single">{{mode==='intersection'?'서로 다른 쌍의 중복 면적은 각각 더합니다.':'겹치는 B는 한 번만 세고 안팎 결과를 함께 만듭니다.'}}</template></p>
+      <p>{{help[mode]}} <template v-if="!single&&mode!=='bands'">{{mode==='intersection'?'서로 다른 쌍의 중복 면적은 각각 더합니다.':'겹치는 B는 한 번만 세고 안팎 결과를 함께 만듭니다.'}}</template></p>
       <SnapOperand v-for="(c,i) in inputs" :key="c.name" v-model="choices[i]" :layers="layers" :stack="stack"
         :selections="selections" @table="emit('table',$event)"/>
+      <template v-if="mode==='bands'">
+        <label class="distances">구간 끝 거리(m)
+          <input v-model="distances" maxlength="100" aria-describedby="band-help" placeholder="50, 100, 200">
+        </label>
+        <p id="band-help">0m부터 시작합니다. 끝 거리 2~5개를 작은 값부터 쉼표로 구분하세요.</p>
+      </template>
       <template v-if="mode==='buffer'">
         <label class="group-field">버퍼 거리(m)
           <input type="number" inputmode="decimal" aria-label="버퍼 거리(m)" :min="bufferSpec.min"
@@ -364,12 +385,14 @@ function run(task:Task){
         <button title="결과 확대" :aria-label="sheet.title+' 확대'" @click="sheet.selected=undefined;emit('fit',sheet)"><ScanSearch/></button>
         <button title="결과 삭제" :aria-label="sheet.title+' 삭제'" @click="remove(i)"><X/></button>
       </div>
-      <strong role="status">{{sheet.rows.length.toLocaleString()}}건 · <template v-if="isImpact(sheet)">필지 전체 </template>{{sheet.area<.001?'0.001 미만':area.format(sheet.area)}} m²</strong>
+      <BandTable v-if="sheet.mode==='bands'&&stats" :stats="stats" :active="sheet.selected?.[0]" :busy="busy"
+        @zoom="zoomGroup(sheet,$event)" @save="emit('excel',{action:'bandExcel',stats})"/>
+      <strong v-else role="status">{{sheet.rows.length.toLocaleString()}}건 · <template v-if="isImpact(sheet)">필지 전체 </template>{{sheet.area<.001?'0.001 미만':area.format(sheet.area)}} m²</strong>
       <ImpactTable v-if="isImpact(sheet)" :rows="sheet.layer.rows!" :active="sheet.selected?.[0]" @zoom="zoomGroup(sheet,$event)"/>
       <label class="opacity">투명도<input type="range" min="0" max="100" v-model.number="sheet.transparency" :aria-label="sheet.title+' 투명도'">
         <span>{{sheet.transparency}}%</span>
       </label>
-      <p v-if="!balance&&!single">두 원본의 행 번호와 교차 면적을 저장합니다.</p>
+      <p v-if="!balance&&!single&&sheet.mode!=='bands'">두 원본의 행 번호와 교차 면적을 저장합니다.</p>
       <button :disabled="busy" @click="emit('save',sheet.layer,sheet.mode)"><Download/>{{sheet.title}} GeoPackage</button>
       <DissolveGroups v-if="sheet.mode==='dissolve'" :rows="sheet.layer.rows!" :active="sheet.selected?.[0]" @zoom="zoomGroup(sheet,$event)"/>
     </section>
@@ -381,7 +404,9 @@ function run(task:Task){
 .cross h2{font-size:15px;margin:12px 0 8px}
 .methods{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px;margin-bottom:8px}
 .methods button{grid-column:span 2;flex-direction:column;gap:4px;font-size:13px;padding:8px 0;min-width:0}
-.methods button:nth-last-child(-n+2){grid-column:span 3;flex-direction:row;gap:8px;font-size:14px}
+.distances{font-size:14px;font-weight:600}
+.distances input{display:block;width:100%;min-width:0;margin:8px 0 0;font:14px var(--number)}
+.methods:has(> :nth-child(2):last-child) button{grid-column:span 3;flex-direction:row;gap:8px;font-size:14px}
 .presets{display:flex;gap:4px}
 .presets button{flex:1;min-width:0;padding:8px 0;font-size:13px}
 .presets [aria-pressed=true]{background:var(--selected);color:var(--action);border-color:var(--action)}

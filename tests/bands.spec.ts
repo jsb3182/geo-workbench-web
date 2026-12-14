@@ -64,3 +64,33 @@ test('엑셀은 구간 통계와 필지별 숫자 행렬, 집계 기준을 담�
   bad.rows[0].hits[0]=NaN
   expect(()=>bandWorkbook(bad)).toThrow()
 })
+
+test('떨어진 두 구역의 띠에 걸친 다중 면과 합쳐진 바깥 띠의 면적을 원본 행별로 대조한다',()=>{
+  const a={layer:layer(box(0,10,0,10),box(20,10,0,10))}
+  const b={layer:layer({type:'MultiPolygon',coordinates:[[ring(-2,2)],[ring(30,2)]]},box(10,10),box(-9,48,-9,28))}
+  const {stats,bands}=distanceBands(a,b,[.5,2,4,6,8])
+  expect(stats.bands[0].count).toBe(3)
+  expect(stats.rows[0].hits).toEqual([4,12,0,0,0])
+  expect(stats.rows[1].hits).toEqual([4,12,16,8,0])
+  const full=bufferLayer(a,8,true).ring
+  expect(bands.area).toBeCloseTo(full.area,6)
+  for(const [i,r] of stats.rows.entries()){
+    const single=impactedParcels({...b,ids:[i]},full.layer)
+    expect(r.hits.reduce((sum,v)=>sum+v,0)).toBeCloseTo(single.overlap,6)
+  }
+})
+
+test('다섯 구간의 비교표를 2만 행까지 저장하고 제한을 넘는 행은 거부한다',()=>{
+  const {stats}=distanceBands(source,{layer:layer(box(-8,8))},[1,2,3,4,8])
+  stats.checked=stats.multiple=20000
+  stats.rows=Array.from({length:stats.checked},(_,i)=>({...stats.rows[0],row:i+1}))
+  stats.overlap*=stats.checked
+  for(const band of stats.bands){
+    band.count=stats.checked
+    band.overlap*=stats.checked
+  }
+  const files=unzipSync(bandWorkbook(stats))
+  expect(strFromU8(files['xl/worksheets/sheet2.xml'])).toContain('autoFilter ref="A1:O20001"')
+  stats.rows.push({...stats.rows[0],row:20001})
+  expect(()=>bandWorkbook(stats)).toThrow(/필지/)
+})
