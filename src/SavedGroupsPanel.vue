@@ -4,11 +4,12 @@ import {Eye,EyeOff,FileSpreadsheet,ScanSearch} from 'lucide-vue-next'
 import {groupColors} from './bandSelection'
 import type {SavedGroups} from './savedGroups'
 import type {GroupCheck} from './groupCheck'
+import GroupIssues from './GroupIssues.vue'
 import {webBudget,webLimit} from './snap'
 
 const props=defineProps<{name:string,saved:SavedGroups,book?:File,visible:boolean}>()
 const hidden=defineModel<number[]>({required:true})
-const emit=defineEmits<{zoom:[],consumed:[]}>()
+const emit=defineEmits<{zoom:[],consumed:[],jump:[face?:number],download:[bytes:Uint8Array]}>()
 const visibleGroups=computed(()=>props.saved.groups.filter(g=>!hidden.value.includes(g.no)))
 const count=computed(()=>visibleGroups.value.reduce((n,g)=>n+g.count,0))
 const overlap=computed(()=>visibleGroups.value.reduce((n,g)=>n+g.overlap,0))
@@ -32,28 +33,34 @@ function compare(file?:File){
   if(!file)return
   if(input.value)input.value.value=''
   stop()
+  emit('jump')
   result.value=undefined
-  message.value=''
   if(!/\.xlsx$/i.test(file.name)||file.size>webLimit){
     message.value='20MB 이내의 그룹 비교 엑셀을 확인하세요.'
     return
   }
+  run({file,saved:props.saved})
+}
+function run(task:{file:File,saved:SavedGroups}|{issues:GroupCheck['issues']}){
+  if(busy.value)return
+  message.value=''
   const fail=()=>{
     stop()
-    message.value='엑셀을 확인하세요. 수식이나 매크로가 없는 선택 그룹 엑셀이 필요합니다.'
+    message.value='issues' in task?'검토표를 저장하지 못했습니다. 다시 시도하세요.':'엑셀을 확인하세요. 수식이나 매크로가 없는 선택 그룹 엑셀이 필요합니다.'
   }
   try{
     busy.value=true
     const current=worker=new Worker(new URL('./groupCheck.worker.ts',import.meta.url),{type:'module'})
-    current.onmessage=({data}:MessageEvent<GroupCheck|null>)=>{
+    current.onmessage=({data}:MessageEvent<GroupCheck|Uint8Array|null>)=>{
       if(worker!==current)return
       if(!data){fail();return}
       stop()
-      result.value=data
+      if(data instanceof Uint8Array)emit('download',data)
+      else result.value=data
     }
     current.onerror=()=>{if(worker===current)fail()}
     timer=window.setTimeout(fail,webBudget.timeout)
-    current.postMessage({file,saved:props.saved})
+    current.postMessage(task)
   }catch{fail()}
 }
 onMounted(()=>{if(props.book){compare(props.book);emit('consumed')}})
@@ -89,13 +96,13 @@ onBeforeUnmount(stop)
     <p>숨긴 그룹도 전체 합계와 엑셀 대조에 포함됩니다.</p>
     <input ref="input" type="file" accept=".xlsx" hidden aria-label="그룹 비교 엑셀 파일" @change="compare(input?.files?.[0])">
     <button @click="input?.click()"><FileSpreadsheet/>엑셀로 대조</button>
-    <p v-if="busy" role="status">원본 행과 면적을 대조하고 있습니다.</p>
-    <p v-else-if="message" role="alert">{{message}}</p>
-    <template v-else-if="result">
+    <p v-if="busy&&!result" role="status">원본 행과 면적을 대조하고 있습니다.</p>
+    <p v-if="message" role="alert">{{message}}</p>
+    <template v-if="result">
       <p>그룹 번호와 원본 행, 면적과 비율을 대조했습니다.</p>
       <strong role="status">{{result.count?'불일치 '+result.count.toLocaleString()+'건':saved.count.toLocaleString()+'필지 일치'}}</strong>
-      <ul v-if="result.count"><li v-for="(issue,i) in result.issues" :key="i">{{issue}}</li></ul>
-      <p v-if="result.count>result.issues.length">처음 {{result.issues.length}}건만 표시합니다.</p>
+      <GroupIssues v-if="result.count" :issues="result.issues" :saving="busy"
+        @jump="face=>emit('jump',face)" @save="run({issues:result.issues})"/>
     </template>
   </section>
 </template>
@@ -116,5 +123,4 @@ th button{padding:4px;gap:8px}
 th button[aria-pressed=false]{color:var(--secondary);background:var(--surface)}
 .swatch{display:inline-block;min-width:20px;text-align:center;color:var(--paper);font:600 13px/20px var(--number)}
 bdi,small{display:block;white-space:pre-wrap}
-ul{margin:0;padding-left:20px;font-size:13px;line-height:1.6}
 </style>

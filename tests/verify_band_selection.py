@@ -114,6 +114,22 @@ def compare():
     book.close()
     print("QGIS 두 그룹의 2·3행 경계에서 계산한 교차 면적 4㎡·8㎡와 엑셀 세 시트 일치")
 
+    # 비교 원본의 3행을 공간자료에 없는 12개 행으로 바꾼 뒤 검토표를 저장한 사례다.
+    review = load_workbook(root / "p31-review.xlsx")
+    assert review.sheetnames == ["대조 오류"]
+    report = review.active
+    assert report.auto_filter.ref == "A1:F14" and report.freeze_panes == "A2"
+    assert all(c.data_type != "f" and not c.hyperlink for row in report for c in row)
+    header, *issues = report.values
+    assert header == ("오류 유형", "비교 시트", "엑셀 행", "원본 행", "그룹 번호", "지도 이동")
+    for i, issue in enumerate(issues[:-1]):
+        assert issue == ("공간자료 누락", "선택 필지", 3+i, 99+i, 2, "불가")
+    assert issues[-1] == ("엑셀 누락", "선택 필지", "", 3, 2, "가능")
+    for _, _, _, row, group, move in issues:
+        assert ((group, row) in seen) == (move == "가능")
+    review.close()
+    print("검토표 13건의 시트와 행 번호, QGIS 도형 유무와 지도 이동 표시 일치")
+
 
 app = QgsApplication([], False)
 app.initQgis()
