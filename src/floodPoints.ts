@@ -27,7 +27,10 @@ export function placeLabels(anchors:Anchor[],width:number,height:number){
   const labels:Label[]=[]
   for(const p of anchors){
     if(!(p.x>=0&&p.x<=width&&p.y>=0&&p.y<=height))continue
-    for(const [dx,dy] of [[0,-25],[25,0],[-25,0],[0,25],[0,-51],[51,0],[-51,0],[0,51]]){
+    // 모서리에서 가까운 후보가 모두 겹치면 지름 두 배 이상 떨어진 가로 세 자리를 확인한다.
+    const start=Math.max(12,Math.min(width-112,p.x-50))-p.x
+    const offsets=[[0,-25],[25,0],[-25,0],[0,25],[0,-51],[51,0],[-51,0],[0,51]]
+    for(const [dx,dy] of [...offsets,[start,0],[start+50,0],[start+100,0]]){
       const left=Math.min(width-12,Math.max(12,p.x+dx))
       const top=Math.min(height-12,Math.max(12,p.y+dy))
       if(labels.some(l=>Math.hypot(l.left-left,l.top-top)<24))continue

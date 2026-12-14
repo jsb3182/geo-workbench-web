@@ -44,5 +44,9 @@ test('가까운 지점의 번호가 겹치지 않고 화면 밖 지점은 지도
       for(const q of labels.slice(i+1))expect(Math.hypot(p.left-q.left,p.top-q.top)).toBeGreaterThanOrEqual(24)
     }
   }
+  const corner=[{id:1,x:33,y:37},{id:2,x:1,y:63},{id:3,x:1,y:0}]
+  const crowded=placeLabels(corner,320,180)
+  expect(crowded).toHaveLength(3)
+  for(const p of crowded.slice(0,2))expect(Math.hypot(p.left-crowded[2].left,p.top-crowded[2].top)).toBeGreaterThanOrEqual(24)
   expect(placeLabels([{id:2,x:-1,y:50},{id:3,x:0,y:181}],320,180)).toHaveLength(0)
 })

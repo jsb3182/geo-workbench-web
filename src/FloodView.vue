@@ -7,6 +7,7 @@ import FloodTiming from './FloodTiming.vue'
 import FloodChart from './FloodChart.vue'
 import FloodCompare from './FloodCompare.vue'
 import FloodSave from './FloodSave.vue'
+import {addPoint,type Point,type Label} from './floodPoints'
 import {floodScene,hues} from './floodScene'
 
 const props=defineProps<{district:District,label:string}>()
@@ -49,9 +50,39 @@ const measures=[
 ] as const
 const playing=ref(false),busy=ref(false),index=ref(0),speed=ref(1)
 const warning=ref(''),visible=ref(true),cell=ref(-1)
+const points=shallowRef<Point[]>([]),labels=shallowRef<Label[]>([])
+const hint=ref('')
+function pick(i:number){
+  if(points.value.length){
+    const next=addPoint(points.value,i,props.district.field.blocked)
+    if(typeof next==='string'){hint.value=next;return}
+    stop()
+    points.value=next;hint.value=''
+  }
+  cell.value=i
+  if(!openCell.value)chart.value=false
+}
+function togglePoints(){
+  stop()
+  points.value=points.value.length?[]:[{id:1,cell:cell.value}]
+  hint.value=''
+  if(points.value.length)expanded.value=false
+}
+function removePoint(id:number){
+  stop()
+  points.value=points.value.filter(p=>p.id!==id)
+  hint.value=''
+  if(!points.value.length){
+    cell.value=-1
+    chart.value=false
+    nextTick(()=>host.value?.focus({preventScroll:true}))
+  }else if(!points.value.some(p=>p.cell===cell.value))cell.value=points.value[0].cell
+}
+watch(chart,open=>{if(!open)points.value=[]})
+watch([cell,points],([i,list])=>scene?.mark(i,list))
 const compact=matchMedia('(max-width: 820px), (max-height: 640px)')
 const expanded=ref(!compact.matches)
-function layout(){expanded.value=!compact.matches}
+function layout(){expanded.value=!compact.matches&&!points.value.length}
 const current=computed(()=>layer.value==='b'?result.value?.comparison?.[index.value]:result.value?.frames[index.value])
 const end=computed(()=>(result.value?.frames.length??1)-1)
 const selected=computed(()=>(timeMode.value?timeB.value:layer.value==='b')?b.value:a.value)
@@ -133,10 +164,7 @@ watch([current,layer,timeMap],([frame,mode,map])=>{
 })
 function hidden(){if(document.hidden)stop()}
 onMounted(()=>{
-  try{scene=floodScene(host.value!,props.district,i=>{
-    cell.value=i
-    if(!openCell.value)chart.value=false
-  })}
+  try{scene=floodScene(host.value!,props.district,pick,pins=>labels.value=pins)}
   catch{warning.value='지형을 표시할 수 없습니다. WebGL 2 지원과 그래픽 설정을 확인하세요.';return}
   compact.addEventListener('change',layout)
   document.addEventListener('visibilitychange',hidden)
@@ -157,7 +185,15 @@ onBeforeUnmount(()=>{
       <button @click="emit('choose')"><MapPinned/>다른 지역</button>
     </div>
     <div class="stage">
-      <div class="world" ref="host"></div>
+      <div class="world" ref="host" tabindex="-1" aria-label="침수 지형"></div>
+      <svg v-if="points.length" class="pins" aria-hidden="true">
+        <g v-for="p in labels" :key="p.id" :class="'point-'+p.id">
+          <line :x1="p.x" :x2="p.left" :y1="p.y" :y2="p.top"/>
+          <circle :cx="p.x" :cy="p.y" r="3"/>
+          <circle :cx="p.left" :cy="p.top" r="11"/>
+          <text :x="p.left" :y="p.top" dy=".35em" text-anchor="middle">{{p.id}}</text>
+        </g>
+      </svg>
       <div class="settings-box">
         <button class="title" :aria-expanded="expanded" @click="expanded=!expanded">
           <CloudRain/>강우 조건 <ChevronUp v-if="expanded"/><ChevronDown v-else/>
@@ -186,7 +222,10 @@ onBeforeUnmount(()=>{
         <button @click="scene?.reset(true)">평면</button>
         <button @click="scene?.reset(false)"><RotateCcw/>3D</button>
       </div>
-      <div class="probe">
+      <div v-if="points.length" class="probe" role="status">
+        {{hint||(points.length===3?'3곳 선택 완료':'지면을 눌러 추가 ('+points.length+'/3)')}}
+      </div>
+      <div v-else class="probe">
         <span>{{picked||(timeMode?'지면을 눌러 침수 시간 확인':'지면을 눌러 수심 확인')}}</span>
         <button v-if="result&&openCell&&!chart" ref="chartButton" @click="openChart"><ChartLine/>수심 그래프</button>
       </div>
@@ -199,6 +238,7 @@ onBeforeUnmount(()=>{
         v-model:mode="timeMode" v-model:plan-b="timeB" v-model:only-end="onlyEnd" @close="toggleTime"/>
       <template v-else>
         <FloodChart v-if="chart&&result" v-model="layer" :result="result" :cell="cell" :index="index"
+          :points="points" @toggle="togglePoints" @remove="removePoint"
           @seek="i=>{stop();index=i}" @close="closeChart"/>
         <FloodCompare v-else-if="result?.comparison" v-model="layer" :result="result" :index="index"/>
         <div v-if="!chart&&layer!=='change'" class="reads" :class="{paired:compared}">
@@ -237,6 +277,9 @@ onBeforeUnmount(()=>{
 .top strong{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:16px}
 button,select{padding:8px 12px;gap:4px;min-height:36px;font-size:14px;margin:0;width:auto}
 .stage,.world{min-height:0;position:relative;overflow:hidden}
+.pins{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.pins line,.pins circle{stroke:var(--scene-panel);stroke-width:2;fill:currentColor}
+.pins text{fill:var(--scene-panel);font:700 13px var(--number)}
 .stage{background:linear-gradient(var(--scene-hint),var(--surface))}
 .world{position:absolute;inset:0;cursor:grab}
 .settings-box,.controls-box,.probe,.north{position:absolute;background:var(--paper);box-shadow:0 4px 16px var(--scene-shadow);border-radius:8px}
@@ -343,6 +386,9 @@ button,select{padding:8px 12px;gap:4px;min-height:36px;font-size:14px;margin:0;w
   .probe{font-size:12px;padding:4px 8px;right:8px;max-width:calc(100% - 16px)}
   .notice-row span{display:none}
   .dual .inputs select{font-size:12px;padding:2px}
+}
+@media(min-width:540px) and (max-height:400px){
+  .deck:has(.multi){gap:0;padding-block:4px}
 }
 @media(min-width:540px) and (max-height:350px){
   .deck{gap:0;padding:4px 8px}
