@@ -35,15 +35,21 @@ function result(name:string):Output{
   return {layer:{name,crs:'5186',source:{size:0},xyOnly:true,faces:[],rows:[],vertices:0},area:0}
 }
 
-// 교차는 각 쌍을 유지한다. 자를 때는 해당 A에 닿을 수 있는 B들만 먼저 합친다.
-function analyze(left:Input,right:Input,split:boolean,limits:Limits){
-  const budget={...webBudget,...limits}
-  const a=prepare(left),b=prepare(right)
-  const index=new STRtree(),writer=new GeoJSONWriter()
-  b.faces.forEach((g,i)=>index.insert(g.getEnvelopeInternal(),i))
-  const inside=result(split?'잘라내기':'교차 영역'),outside=result('차집합')
-  let pairs=0,vertices=0,inputArea=0
-  function append(output:Output,cut:JtsGeometry|typeof a.faces[number],values:Attributes){
+type Face=ReturnType<typeof project>[number]
+
+function mergeFaces(faces:Face[]){
+  if(faces.length===1)return faces[0]
+  const group=new ArrayList(null)
+  for(const g of faces)group.add(g)
+  const merged=CascadedPolygonUnion.union(group)
+  if(!merged||merged.isEmpty()||!IsValidOp.isValid(merged))throw Error('면을 합칠 수 없습니다. 경계를 확인하세요.')
+  return merged
+}
+
+function writerFor(budget:Required<Limits>){
+  const writer=new GeoJSONWriter()
+  let vertices=0
+  return function append(output:Output,cut:JtsGeometry|Face,values:Attributes){
     const size=cut.getArea()
     if(size===0)return 0
     if(!Number.isFinite(size)||size<0||!IsValidOp.isValid(cut))throw Error('분석 결과의 경계를 확인하세요.')
@@ -60,6 +66,53 @@ function analyze(left:Input,right:Input,split:boolean,limits:Limits){
     output.area+=size
     return size
   }
+}
+
+type GroupKey=string|number|boolean|null
+function groupKey(values:Attributes,field:string):GroupKey{
+  const key=Object.hasOwn(values,field)?values[field]:null
+  if(key==null||typeof key==='boolean')return key
+  if(typeof key==='string'&&!key.includes('\0'))return key.trim()?key:null
+  if(typeof key==='number'&&Number.isFinite(key)&&(!Number.isInteger(key)||Number.isSafeInteger(key)))return key
+  throw Error('기준 열에 지원하지 않는 값이 있습니다. 숫자·문자·논리값 열을 선택하세요.')
+}
+
+export function dissolveLayer(input:Input,field:string|null,limits:Limits={}){
+  const {faces,rows}=prepare(input),source=input.layer.rows
+  if(field!==null&&!source?.some(row=>Object.hasOwn(row.values,field)))throw Error('기준 열을 확인하세요.')
+  const groups=new Map<GroupKey,Face[]>()
+  for(const [i,g] of faces.entries()){
+    const values=source?.[rows[i]-1]?.values
+    const key=field===null||!values?null:groupKey(values,field)
+    const group=groups.get(key)
+    if(group)group.push(g)
+    else groups.set(key,[g])
+  }
+  const out=result('디졸브'),append=writerFor({...webBudget,...limits})
+  for(const [key,group] of groups){
+    const source_m2=group.reduce((sum,g)=>sum+g.getArea(),0)
+    const merged=mergeFaces(group)
+    const area=merged.getArea(),delta=source_m2-area
+    const tolerance=Math.max(1e-6,source_m2*1e-9)
+    if(!Number.isFinite(delta)||delta < -tolerance||area<=0||group.some(g=>g.getArea()>area+tolerance))
+      throw Error('합친 면적이 올바르지 않아 결과를 폐기했습니다.')
+    append(out,merged,{
+      group_key:key===null?null:String(key),key_type:field===null?'all':key===null?'empty':typeof key,
+      n_source:group.length,source_m2,overlap_m2:Math.max(0,delta)
+    })
+  }
+  return out
+}
+
+// 교차는 각 쌍을 유지한다. 자를 때는 해당 A에 닿을 수 있는 B들만 먼저 합친다.
+function analyze(left:Input,right:Input,split:boolean,limits:Limits){
+  const budget={...webBudget,...limits}
+  const a=prepare(left),b=prepare(right)
+  const index=new STRtree()
+  b.faces.forEach((g,i)=>index.insert(g.getEnvelopeInternal(),i))
+  const inside=result(split?'잘라내기':'교차 영역'),outside=result('차집합')
+  let pairs=0,inputArea=0
+  const append=writerFor(budget)
   for(const [i,g] of a.faces.entries()){
     const hits:number[]=index.query(g.getEnvelopeInternal()).toArray()
     pairs+=hits.length
@@ -76,13 +129,7 @@ function analyze(left:Input,right:Input,split:boolean,limits:Limits){
       append(outside,g,values)
       continue
     }
-    let mask=b.faces[hits[0]]
-    if(hits.length>1){
-      const group=new ArrayList(null)
-      for(const j of hits)group.add(b.faces[j])
-      mask=CascadedPolygonUnion.union(group)
-      if(!mask||mask.isEmpty()||!IsValidOp.isValid(mask))throw Error('B 레이어를 합칠 수 없습니다. 경계를 확인하세요.')
-    }
+    const mask=mergeFaces(hits.map(j=>b.faces[j]))
     const clipped=append(inside,OverlayOp.intersection(g,mask),values)
     const remaining=append(outside,clipped?OverlayOp.difference(g,mask):g,values)
     // 투영과 부동소수점 연산의 오차는 허용하되 한 행의 손실을 다른 행의 초과로 상쇄하지 않는다.
