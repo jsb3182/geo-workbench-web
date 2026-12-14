@@ -3,6 +3,7 @@ import {OrbitControls} from 'three/examples/jsm/controls/OrbitControls.js'
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import {side,spacing,half,wetDepth,wetChange,type District,type DepthFrame} from './floodModel'
 
+import {placeLabels,type Point,type Label} from './floodPoints'
 import type {TimingMode} from './floodTiming'
 
 export const hues=['#77def3','#209be6','#1458ca','#322082']
@@ -18,7 +19,7 @@ export type TimeMap={mode:TimingMode,cells:Int8Array,endWet?:Uint8Array}
 const waterColors=hues.map(c=>new T.Color(c))
 
 // 좌표는 선택 중심으로부터 동쪽과 남쪽 거리다. 수직축만 3D의 Y축으로 바꾼다.
-export function floodScene(host:HTMLElement,d:District,pick:(i:number)=>void){
+export function floodScene(host:HTMLElement,d:District,pick:(i:number)=>void,place:(labels:Label[])=>void){
   const renderer=new T.WebGLRenderer({antialias:true,alpha:true})
   renderer.setPixelRatio(Math.min(1.6,devicePixelRatio))
   renderer.shadowMap.enabled=true
@@ -160,38 +161,58 @@ export function floodScene(host:HTMLElement,d:District,pick:(i:number)=>void){
     water.setDrawRange(0,count);render()
   }
   let overhead=false
+  const marker=new T.Mesh(new T.RingGeometry(2.7,3.8,24).rotateX(-Math.PI/2),new T.MeshBasicMaterial({color:'#ff631a',depthTest:false,transparent:true}))
+  marker.visible=false;marker.renderOrder=5;scene.add(marker)
+  let points:Point[]=[]
+  function center(cell:number){
+    const corner=cell+Math.floor(cell/side)
+    // 두 삼각형이 만나는 대각선의 중점이 4m 격자의 중심이다.
+    return new T.Vector3(pos.getX(corner)+spacing/2,(pos.getY(corner+1)+pos.getY(corner+row))/2,pos.getZ(corner)+spacing/2)
+  }
+  function updateView(){
+    render()
+    if(!points.length)return
+    const w=canvas.clientWidth,h=canvas.clientHeight
+    const anchors=points.flatMap(({id,cell})=>{
+      const p=center(cell).project(camera)
+      return p.z>=-1&&p.z<=1?[{id,x:(p.x+1)*w/2,y:(1-p.y)*h/2}]:[]
+    })
+    place(placeLabels(anchors,w,h))
+  }
+  function mark(cell:number,list:Point[]){
+    points=list
+    marker.visible=cell>=0&&!points.length
+    if(marker.visible)marker.position.copy(center(cell))
+    if(!points.length)place([])
+    updateView()
+  }
   function resize(){
     const w=Math.max(1,host.clientWidth),h=Math.max(1,host.clientHeight)
     renderer.setSize(w,h)
     camera.aspect=w/h;camera.updateProjectionMatrix()
-    render()
+    updateView()
   }
   function reset(plan=false){
     overhead=plan
     const distance=(plan?505:674)/Math.min(1,camera.aspect)
     controls.target.set(0,top*.5-7,0)
     camera.position.set(plan?0:.46,plan?1:.85,plan?.001:.67).normalize().multiplyScalar(distance).add(controls.target)
-    controls.update();render()
+    controls.update();updateView()
   }
   const down=new T.Vector2(),ray=new T.Raycaster()
-  const marker=new T.Mesh(new T.RingGeometry(2.7,3.8,24).rotateX(-Math.PI/2),new T.MeshBasicMaterial({color:'#ff631a',depthTest:false,transparent:true}))
-  marker.visible=false;marker.renderOrder=5;scene.add(marker)
   function start(e:PointerEvent){down.set(e.clientX,e.clientY)}
   function end(e:PointerEvent){
     if(Math.hypot(e.clientX-down.x,e.clientY-down.y)>4)return
     const r=canvas.getBoundingClientRect()
     ray.setFromCamera(new T.Vector2((e.clientX-r.left)*2/r.width-1,1-(e.clientY-r.top)*2/r.height),camera)
     const hit=ray.intersectObject(terrain)[0]
-    marker.visible=!!hit
     if(hit){
       const idx=(x:number)=>Math.min(side-1,Math.max(0,Math.floor((x+half)/spacing)))
-      marker.position.copy(hit.point)
       pick(idx(hit.point.z)*side+idx(hit.point.x))
     }else pick(-1)
-    render()
   }
   host.appendChild(canvas)
-  controls.addEventListener('change',render)
+  controls.addEventListener('change',updateView)
   canvas.addEventListener('pointerdown',start);canvas.addEventListener('pointerup',end)
   // 범례 높이가 바뀌어도 사용자가 돌리거나 당긴 시점을 보존한다.
   let width=host.clientWidth
@@ -200,11 +221,12 @@ export function floodScene(host:HTMLElement,d:District,pick:(i:number)=>void){
     if(width!==host.clientWidth){width=host.clientWidth;reset(overhead)}
   })
   observer.observe(host);resize();reset()
-  return {show,reset,
+  return {show,reset,mark,
     buildings(on:boolean){if(buildings)buildings.visible=on;render()},
     dispose(){
       observer.disconnect()
       canvas.removeEventListener('pointerdown',start);canvas.removeEventListener('pointerup',end)
+      controls.removeEventListener('change',updateView)
       controls.dispose();sun.shadow.dispose();wall?.dispose()
       scene.traverse(o=>{if(o instanceof T.Mesh){o.geometry.dispose();o.material.dispose()}})
       renderer.dispose();renderer.forceContextLoss();canvas.remove()
