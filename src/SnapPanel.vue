@@ -2,6 +2,7 @@
 import {computed,ref,shallowRef,onBeforeUnmount,nextTick,markRaw} from 'vue'
 import {FileUp,X,ScanLine,TriangleAlert,ChevronRight,Check,LocateFixed,Eye,EyeOff,ArrowUp,ArrowDown,GripVertical,ScanSearch,Table2} from 'lucide-vue-next'
 import SnapCompare from './SnapCompare.vue'
+import {originalFace} from './bandSelection'
 import SnapTable from './SnapTable.vue'
 import SnapIntersection from './SnapIntersection.vue'
 import {makeSheet,type Sheet,type AnalysisSheet} from './snapLayers'
@@ -15,29 +16,42 @@ const layers=shallowRef<Layer[]>([])
 const stack=ref<Sheet[]>([])
 const moving=ref(-1)
 const comparing=ref(false)
+const jump=ref<{row:number}>()
 const table=ref(-1),selections=shallowRef<Record<number,number[]>>({})
 const overlays=ref<AnalysisSheet[]>([])
 const chosen=computed({
   get:()=>selections.value[table.value]??[],
-  set:ids=>{selections.value={...selections.value,[table.value]:ids}}
+  set:ids=>{jump.value=undefined;selections.value={...selections.value,[table.value]:ids}}
 })
 const sheet=computed(()=>stack.value.find(v=>v.index===table.value))
 const display=computed(()=>{
   if(example.value)return []
-  const sheets=stack.value.map(v=>({...v,selected:table.value===v.index?chosen.value:undefined}))
+  const focus=overlays.value.find(s=>s.parcelFocus)?.parcelFocus
+  const sheets=stack.value.map(v=>{
+    let selected=table.value===-1&&focus?.index===v.index?focus.ids:undefined
+    if(table.value===v.index)selected=jump.value===undefined?chosen.value:[originalFace(layers.value[v.index].rows,jump.value.row)]
+    return {...v,selected}
+  })
   return [...overlays.value.map(s=>({...s,selected:table.value===-1?s.selected:undefined})),...sheets]
 })
-function closeTable(){table.value=-1}
-function openTable(s:Sheet){
+function closeTable(){table.value=-1;jump.value=undefined}
+function openTable(s:Sheet,row?:number){
   table.value=s.index
+  jump.value=row===undefined?undefined:{row}
   emit('openTable')
-  locate(s)
+  if(row===undefined)locate(s)
+  else{
+    s.shown=true
+    if(s.transparency===100)s.transparency=20
+    emit('fit',[s.rows[originalFace(layers.value[s.index].rows,row)]],true)
+  }
 }
 function pickFace(id:number){
   if(!sheet.value?.rows[id])return
   chosen.value=chosen.value.includes(id)?chosen.value.filter(n=>n!==id):[...chosen.value,id]
 }
 function zoomChosen(){
+  jump.value=undefined
   if(!sheet.value)return
   sheet.value.shown=true
   if(sheet.value.transparency===100)sheet.value.transparency=20
@@ -151,11 +165,11 @@ function download(format:Format){
   }
   send({action:'export',format,layers:format==='csv'||format==='xlsx'?[]:layers.value,log})
 }
-function saveFile(bytes:Uint8Array,format:Format,selection=false,overlayMode?:OverlayMode,reportType?:'impactExcel'|'bandExcel'){
+function saveFile(bytes:Uint8Array,format:Format,selection=false,overlayMode?:OverlayMode,reportType?:'impactExcel'|'bandExcel'|'parcelExport'){
   const link=document.createElement('a')
   link.href=URL.createObjectURL(new Blob([new Uint8Array(bytes)]))
   const name=overlayMode==='intersection'?'교차영역':overlayMode&&overlayNames[overlayMode]
-  link.download=reportType==='bandExcel'?'거리-구간-비교.xlsx':reportType==='impactExcel'?'영향권-필지.xlsx':name?name+'.gpkg':'경계검수-'+(selection?'선택객체':history.value.length?'보정본':'검토본')+'.'+(format==='shp'?'zip':format)
+  link.download=reportType==='parcelExport'?'구간-선택-필지.'+format:reportType==='bandExcel'?'거리-구간-비교.xlsx':reportType==='impactExcel'?'영향권-필지.xlsx':name?name+'.gpkg':'경계검수-'+(selection?'선택객체':history.value.length?'보정본':'검토본')+'.'+(format==='shp'?'zip':format)
   link.click()
   window.setTimeout(()=>URL.revokeObjectURL(link.href),30000)
 }
@@ -210,7 +224,7 @@ function changeFilter(){
   if(visible.value.length)focusIssue(visible.value[0].i)
   else overview()
 }
-function receive({data}:MessageEvent<{maps?:Feature[][],slot?:number,overlayMode?:OverlayMode,selection?:boolean,reportType?:'impactExcel'|'bandExcel',bytes?:Uint8Array,format?:Format,edits?:Edit[],layers?:Layer[],report?:Review,preview?:Preview,index?:number,error?:string,done?:number,total?:number}>){
+function receive({data}:MessageEvent<{maps?:Feature[][],slot?:number,overlayMode?:OverlayMode,selection?:boolean,reportType?:'impactExcel'|'bandExcel'|'parcelExport',bytes?:Uint8Array,format?:Format,edits?:Edit[],layers?:Layer[],report?:Review,preview?:Preview,index?:number,error?:string,done?:number,total?:number}>){
   if(data.done!==undefined){busy.value=data.done+' / '+data.total+'개 면 검사 중';return}
   window.clearTimeout(deadline)
   busy.value=''
@@ -256,7 +270,7 @@ function receive({data}:MessageEvent<{maps?:Feature[][],slot?:number,overlayMode
 function send(task:Task){
   if(busy.value)return
   error.value=''
-  busy.value=task.action==='display'?'좌표 변환 중':(task.action==='export'||task.action==='impactExcel'||task.action==='bandExcel')?'결과 저장 중':task.action==='read'?'파일 읽는 중':task.action==='preview'?'보정 계산 중':'경계 검사 중'
+  busy.value=task.action==='display'?'좌표 변환 중':(task.action==='export'||task.action==='impactExcel'||task.action==='bandExcel'||task.action==='parcelExport')?'결과 저장 중':task.action==='read'?'파일 읽는 중':task.action==='preview'?'보정 계산 중':'경계 검사 중'
   function failed(){cancel();error.value='검수 모듈을 열 수 없습니다. 새로고침 후 다시 시도하세요.'}
   try{
     if(!worker){
@@ -350,7 +364,7 @@ defineExpose({demo,restore,display,pickFace,joinSources})
         <button class="link" :disabled="!!busy" @click="remove()">전체 삭제</button>
       </div>
       <Teleport defer to="article">
-        <SnapTable v-if="active&&sheet" :key="table" :layer="layers[table]" :selected="chosen" :busy="busy" :error="error"
+        <SnapTable v-if="active&&sheet" :key="table" :jump="jump" :layer="layers[table]" :selected="chosen" :busy="busy" :error="error"
           :projected="!!sheet.rows.length" :available="sheet.shown&&sheet.transparency<100&&!!sheet.rows.length" @close="closeTable" @select="ids=>chosen=ids" @zoom="zoomChosen" @save="saveChosen"/>
       </Teleport>
       <div class="layer-list">
@@ -384,8 +398,8 @@ defineExpose({demo,restore,display,pickFace,joinSources})
       <p class="help">위쪽 레이어를 앞에 그립니다. 숨긴 면도 검사와 전체 저장에 포함됩니다.</p>
       <p class="help" v-if="layers.some(l=>!l.crs)">좌표계 정보가 없는 레이어의 좌표계 코드를 선택하세요.</p>
       <SnapIntersection v-if="layers.length" v-model="overlays" :layers="layers" :stack="stack"
-        :selections="selections" :busy="!!busy" @fit="locate" @extent="rows=>emit('fit',rows,true)" @table="openTable"
-        @excel="send" @save="(layer,overlayMode)=>send({action:'export',format:'gpkg',overlayMode,layers:[layer],log:[]})"/>
+        :selections="selections" :busy="!!busy" @fit="locate" @extent="rows=>emit('fit',rows,true)" @table="openTable" @close-table="closeTable"
+        @report="send" @save="(layer,overlayMode)=>send({action:'export',format:'gpkg',overlayMode,layers:[layer],log:[]})"/>
       <label>검사 범위<select v-model="scope" @change="clearResult" :disabled="!!busy">
         <option value="all">전체 면 비교</option>
         <option value="within">레이어별로 따로</option>

@@ -51,6 +51,8 @@ export function tableKeys(rows:SourceRow[]){
   return [...names]
 }
 export type Task=
+  |{action:'parcelExport',format:'xlsx',pick:import('./bandSelection').BandSelection}
+  |{action:'parcelExport',format:'gpkg',layer:Layer}
   |{action:'bands',a:import('./layerIntersection').Input,b:import('./layerIntersection').Input,edges:number[]}
   |{action:'bandExcel',stats:import('./distanceBands').BandStats,grouping?:import('./bandGroups').BandGrouping}
   |{action:'impactExcel',rows:SourceRow[],filter:import('./impactFilter').ImpactCriteria,merge:boolean}
