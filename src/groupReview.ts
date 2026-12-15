@@ -21,10 +21,20 @@ export function createReview(result:GroupChanges){
     }
   }
   // 선택 순서와 상관없이 대조 순서를 보존하고 작업자에는 일반 객체만 보낸다.
-  function rows():ReviewedChange[]{
-    return result.changes.filter(i=>selected.has(i)&&i.state!=='해결').map(i=>({...i,review:status(i)}))
+  function rows(missingOnly=false):ReviewedChange[]{
+    return result.changes.filter(i=>selected.has(i)&&i.state!=='해결'&&(!missingOnly||i.face===undefined))
+      .map(i=>({...i,review:status(i)}))
   }
-  return {selected,status,togglePage,setStatus,rows}
+  function parcels(){
+    const faces=new Set<number>()
+    let missing=0
+    for(const item of selected){
+      if(item.face===undefined)missing++
+      else faces.add(item.face)
+    }
+    return {unique:faces.size,linked:selected.size-missing,missing}
+  }
+  return {selected,status,togglePage,setStatus,rows,parcels}
 }
 
 export type IssueReview=ReturnType<typeof createReview>

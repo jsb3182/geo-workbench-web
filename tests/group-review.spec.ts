@@ -33,6 +33,36 @@ test('같은 행·종류의 반복 오류를 개별 선택하고 필터 밖 표�
   observer.effect.stop()
 })
 
+test('선택한 면과 연결 오류를 구분하고 도형 없는 오류만 원래 순서와 검토 상태로 뽑는다',()=>{
+  const parcel={...issue,face:0}
+  const result=compareIssues([],[
+    parcel,{...parcel,kind:'비율 다름'},
+    {sheet:'그룹 비교',kind:'그룹 누락',group:1},
+    {...issue,kind:'공간자료 누락',row:99,face:undefined},
+    {...issue,row:45,face:1}
+  ])
+  const review=createReview(result)
+  const [a,b,c,d,e]=result.changes
+  review.togglePage([d,a])
+  review.setStatus('보류')
+  review.togglePage([c,b,e])
+  expect(review.parcels()).toEqual({unique:2,linked:3,missing:2})
+  expect(review.rows(true).map(i=>[i.kind,i.review])).toEqual([['그룹 누락','미검토'],['공간자료 누락','보류']])
+  expect(review.rows()).toHaveLength(5)
+  review.togglePage([a,b,e])
+  expect(review.parcels()).toEqual({unique:0,linked:0,missing:2})
+  review.selected.clear()
+  expect(review.parcels()).toEqual({unique:0,linked:0,missing:0})
+})
+
+test('중복 오류 2만 건을 선택해도 공간자료의 첫 면을 한 필지로 센다',()=>{
+  const result=compareIssues([],Array(20000).fill({...issue,face:0}))
+  const review=createReview(result)
+  review.togglePage(result.changes)
+  expect(review.parcels()).toEqual({unique:1,linked:20000,missing:0})
+  expect(review.rows(true)).toEqual([])
+})
+
 test('검토 대상이 아닌 해결 내역은 선택에 포함하지 않으며 부분 선택한 페이지를 모두 선택한다',()=>{
   const result=compareIssues([issue],[{...issue,row:4},{...issue,row:5}])
   const review=createReview(result)

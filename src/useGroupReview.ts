@@ -1,12 +1,12 @@
 import {markRaw,onBeforeUnmount,ref,type Ref} from 'vue'
-import {webBudget,webLimit} from './snap'
+import {webBudget,webLimit,type Layer} from './snap'
 import type {SavedGroups} from './savedGroups'
 import type {GroupCheck} from './groupCheck'
 import {createReview,type IssueReview} from './groupReview'
-import type {GroupResult,GroupTask} from './groupCheck.worker'
+import type {GroupResult,GroupTask,SelectionReport} from './groupCheck.worker'
 
 export type GroupSession={base:GroupCheck,result?:GroupResult,review?:IssueReview}
-export type GroupReport='groupIssues'|'groupChanges'|'groupSelection'
+export type GroupReport='groupIssues'|'groupChanges'|SelectionReport
 
 export function useGroupReview(session:Ref<GroupSession|undefined>,download:(bytes:Uint8Array,report:GroupReport)=>void){
   const message=ref(''),busy=ref(false)
@@ -24,7 +24,9 @@ export function useGroupReview(session:Ref<GroupSession|undefined>,download:(byt
     message.value=''
     const fail=()=>{
       stop()
-      message.value='file' in task?'엑셀을 확인하세요. 수식이나 매크로가 없는 선택 그룹 엑셀이 필요합니다.':'검토표를 저장하지 못했습니다. 다시 시도하세요.'
+      if('file' in task)message.value='엑셀을 확인하세요. 수식이나 매크로가 없는 선택 그룹 엑셀이 필요합니다.'
+      else if('layer' in task)message.value='검토 필지를 저장하지 못했습니다. 원본 행과 도형, 파일 크기를 확인하세요.'
+      else message.value='검토표를 저장하지 못했습니다. 다시 시도하세요.'
     }
     try{
       busy.value=true
@@ -34,7 +36,7 @@ export function useGroupReview(session:Ref<GroupSession|undefined>,download:(byt
         if(!data){fail();return}
         stop()
         if(!('file' in task)){
-          if(data instanceof Uint8Array)download(data,'selected' in task?'groupSelection':'changes' in task.report?'groupChanges':'groupIssues')
+          if(data instanceof Uint8Array)download(data,'selected' in task?task.output:'changes' in task.report?'groupChanges':'groupIssues')
           else fail()
         }else if(!(data instanceof Uint8Array)){
           const base='issues' in data?data:task.base
@@ -63,9 +65,14 @@ export function useGroupReview(session:Ref<GroupSession|undefined>,download:(byt
     const base=session.value?.base
     if(base)session.value=markRaw({base,result:base})
   }
-  function saveSelected(){
+  function saveSelected(output:SelectionReport,layer:Layer){
     const review=session.value?.review
-    if(review?.selected.size&&!busy.value)run({selected:review.rows()})
+    if(!review?.selected.size||busy.value)return
+    const selected=review.rows(output==='groupMissing')
+    if(!selected.length)return
+    if(output==='groupParcels'){
+      if(selected.some(i=>i.face!==undefined))run({selected,output,layer})
+    }else run({selected,output})
   }
   return {compare,restore,busy,message,saveSelected,save:(report:GroupResult)=>run({report})}
 }

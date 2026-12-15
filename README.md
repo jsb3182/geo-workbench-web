@@ -143,6 +143,14 @@ Node 24에서 `npm ci`, `npm run dev`로 실행한다. 개발용 API는 로컬 1
 
 [선택 검토 사용법](https://geo-workbench-33r.pages.dev/guides/spatial-analysis/#group-review)
 
+## QGIS 검토 필지 내보내기
+
+[스냅 검수에서 오류를 선택](https://geo-workbench-33r.pages.dev/guides/spatial-analysis/#review-parcels)한 뒤 **검토 필지 GeoPackage 저장**을 누른다. 선택한 필지의 경계를 EPSG:5186으로 저장한다. 전체 필지는 전체 경계를, 교차 부분은 해당 부분만 유지한다. 원본 파일명과 사용자 속성은 내보내지 않는다. 원본 행 번호와 경계 좌표로 위치를 알 수 있으므로 파일을 공유하기 전에 확인한다.
+
+- `review_parcels.fid`와 `review_issues.parcel_id`로 같은 필지의 여러 오류를 연결한다. QGIS에서 두 표를 함께 추가하고 프로젝트 속성의 관계 탭에서 관계를 검색할 수 있다. 지도에 그릴 수 없는 오류는 **도형 없는 오류 엑셀 저장**으로 따로 받는다.
+- 검토용 출력은 선택 그룹을 복원하는 입력 파일과 용도가 다르다. 다시 대조하려면 기존 선택 그룹 GeoPackage와 엑셀을 보관한다.
+- 로컬 공개판을 실행한 상태에서 `TEST_URL`에 그 주소를 지정하고 `TEST_DEMO=1`, `CHECK_QGIS=1`을 설정한 뒤 `npx playwright test tests/impacts-ui.spec.ts -g "QGIS 검토 필지"`를 실행한다. QGIS Python에서 `tests/verify_review_parcels.py`를 실행하면 합성 결과의 도형, 면적, 관계와 엑셀을 대조한다.
+
 ## 선택한 그룹을 한 GeoPackage로 저장하기
 
 [선택 그룹 저장과 QGIS 확인](https://geo-workbench-33r.pages.dev/guides/spatial-analysis/#group-package) · **스냅 검수 → 면 분석 → 거리 구간**에서 계산하고 **여러 그룹 비교**를 켠다. 속성값을 선택하고 **저장 경계**를 고른 뒤 **선택 그룹 GeoPackage 저장**을 누른다.

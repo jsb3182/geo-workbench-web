@@ -2,11 +2,12 @@
 import {computed,onMounted,ref} from 'vue'
 import {Eye,EyeOff,FileSpreadsheet,ScanSearch} from 'lucide-vue-next'
 import {groupColors} from './bandSelection'
+import type {Layer} from './snap'
 import type {SavedGroups} from './savedGroups'
 import {useGroupReview,type GroupSession,type GroupReport} from './useGroupReview'
 import GroupIssues from './GroupIssues.vue'
 
-const props=defineProps<{name:string,saved:SavedGroups,book?:File,visible:boolean}>()
+const props=defineProps<{layer:Layer,saved:SavedGroups,book?:File,visible:boolean}>()
 const hidden=defineModel<number[]>({required:true})
 const emit=defineEmits<{zoom:[],consumed:[],jump:[face?:number],download:[bytes:Uint8Array,report:GroupReport]}>()
 const visibleGroups=computed(()=>props.saved.groups.filter(g=>!hidden.value.includes(g.no)))
@@ -39,7 +40,7 @@ onMounted(()=>{if(props.book){compare(props.book,props.saved,false);emit('consum
       <button :disabled="!hidden.length" @click="hidden=[]">모든 그룹 표시</button>
       <button title="표시 그룹 확대" aria-label="표시 그룹 확대" :disabled="!count" @click="emit('zoom')"><ScanSearch/></button>
     </header>
-    <p>{{name}}</p>
+    <p>{{layer.name}}</p>
     <p>{{saved.from}}~{{saved.to}} m · 저장 면적 {{area(saved.area)}}㎡</p>
     <table aria-label="복원한 그룹별 교차 면적">
       <thead><tr><th>그룹</th><th>필지 수</th><th>교차 면적(㎡)</th></tr></thead>
@@ -71,7 +72,7 @@ onMounted(()=>{if(props.book){compare(props.book,props.saved,false);emit('consum
     <button v-if="session&&session.base!==result" @click="emit('jump');restore()">기준 결과 보기</button>
     <template v-if="result">
       <strong v-if="'issues' in result" role="status">{{result.count?'불일치 '+result.count.toLocaleString()+'건':saved.count.toLocaleString()+'필지 일치'}}</strong>
-      <GroupIssues v-if="'changes' in result||result.count" :result="result" :saving="busy" :review="session?.review" @save-selected="saveSelected"
+      <GroupIssues v-if="'changes' in result||result.count" :result="result" :saving="busy" :review="session?.review" @save-selected="saveSelected($event,layer)"
         @jump="face=>emit('jump',face)" @save="save(result)"/>
     </template>
   </section>

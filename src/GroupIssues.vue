@@ -4,10 +4,10 @@ import {ChevronLeft,ChevronRight,Download,LocateFixed} from 'lucide-vue-next'
 import type {GroupIssue} from './groupCheck'
 import type {IssueReview} from './groupReview'
 import type {Change,ChangeState,ReviewStatus} from './groupChanges'
-import type {GroupResult} from './groupCheck.worker'
+import type {GroupResult,SelectionReport} from './groupCheck.worker'
 
 const props=defineProps<{result:GroupResult,saving:boolean,review?:IssueReview}>()
-const emit=defineEmits<{jump:[face:number],save:[],saveSelected:[]}>()
+const emit=defineEmits<{jump:[face:number],save:[],saveSelected:[output:SelectionReport]}>()
 const kind=ref(''),excel=ref(''),page=ref(0),state=ref<ChangeState>()
 const filter=ref<ReviewStatus|''>(''),onlySelected=ref(false)
 const statuses:ReviewStatus[]=['검토 완료','보류','미검토']
@@ -64,6 +64,7 @@ const start=computed(()=>page.value*size)
 const visible=computed(()=>matches.value.slice(start.value,start.value+size))
 const targets=computed(()=>visible.value.filter(reviewable))
 const onPage=computed(()=>targets.value.filter(i=>props.review?.selected.has(i)).length)
+const parcels=computed(()=>props.review?.parcels())
 const selectedCount=computed(()=>props.review?.selected.size??0)
 </script>
 
@@ -136,11 +137,28 @@ const selectedCount=computed(()=>props.review?.selected.size??0)
       <span aria-live="polite">{{page+1}} / {{Math.ceil(matches.length/size)}}</span>
       <button aria-label="다음 오류" :disabled="start+size>=matches.length" @click="page++"><ChevronRight/></button>
     </div>
-    <template v-if="canReview">
-      <button class="selected-save" :disabled="saving||!selectedCount" @click="emit('saveSelected')"><Download/>선택 엑셀 저장</button>
-      <small>선택한 오류와 검토 상태를 저장합니다. 새 엑셀을 열거나 기준 결과로 돌아가면 검토 표시가 사라집니다.</small>
+    <template v-if="canReview&&parcels">
+      <div class="parcel-export" role="group" aria-label="QGIS 검토 필지">
+        <div class="results">
+          <strong>QGIS로 내보내기</strong>
+          <a href="guides/spatial-analysis/#review-parcels" target="_blank" rel="noopener noreferrer" aria-label="QGIS에서 여는 법 (새 탭)">여는 법</a>
+        </div>
+        <div class="totals" role="status">
+          <span>고유 필지 {{parcels.unique.toLocaleString()}}개</span>
+          <span>연결 오류 {{parcels.linked.toLocaleString()}}건</span>
+          <span>도형 없음 {{parcels.missing.toLocaleString()}}건</span>
+        </div>
+        <button :disabled="saving||!parcels.unique" @click="emit('saveSelected','groupParcels')"><Download/>검토 필지 GeoPackage 저장</button>
+        <small v-if="parcels.unique">경계 좌표(EPSG:5186)와 원본 행 번호를 포함합니다. 오류는 별도 표에 저장됩니다.</small>
+        <template v-if="parcels.missing">
+          <button :disabled="saving" @click="emit('saveSelected','groupMissing')"><Download/>도형 없는 오류 엑셀 저장</button>
+          <small>도형 없는 항목은 GeoPackage에서 제외됩니다. 이 엑셀에 따로 저장하세요.</small>
+        </template>
+      </div>
+      <button class="selected-save" :disabled="saving||!selectedCount" @click="emit('saveSelected','groupSelection')"><Download/>선택 엑셀 저장</button>
+      <small>도형 유무와 관계없이 선택한 모든 오류와 검토 상태를 저장합니다. 새 엑셀을 열거나 기준 결과로 돌아가면 검토 표시가 사라집니다.</small>
     </template>
-    <button :disabled="saving" @click="emit('save')"><Download/>{{saving?'검토표 만드는 중':comparison?'전후 비교 엑셀 저장':'전체 오류 엑셀 저장'}}</button>
+    <button :disabled="saving" @click="emit('save')"><Download/>{{saving?'파일 만드는 중':comparison?'전후 비교 엑셀 저장':'전체 오류 엑셀 저장'}}</button>
     <small>검색 조건과 관계없이 {{comparison?'전후 내역':'오류'}} {{all.length.toLocaleString()}}건을 저장합니다. 좌표와 원본 속성값은 제외합니다.</small>
   </section>
 </template>
@@ -173,6 +191,10 @@ li:has(input:checked){background:var(--selected)}
 .mark{display:inline-block;margin-left:8px;font-weight:600;color:var(--secondary)}
 .mark[data-review="검토 완료"]{color:var(--park)}
 .mark[data-review="보류"]{color:var(--issue-new)}
+.parcel-export{display:grid;gap:8px;grid-template-columns:minmax(0,1fr);padding-block:12px;border-block:1px solid var(--edge)}
+.parcel-export a{color:var(--action);padding:4px}
+.parcel-export button{white-space:normal;word-break:keep-all;padding-inline:4px}
+.totals{display:flex;flex-wrap:wrap;gap:4px 12px;color:var(--secondary);font-variant-numeric:tabular-nums}
 .selected-save:enabled{color:var(--paper);background:var(--action)}
 li button:focus-visible{outline-offset:-3px}
 @media(pointer:coarse){.review button,.review input,.review select{min-height:44px}.pick{min-width:32px}}
