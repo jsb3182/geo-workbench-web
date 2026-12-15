@@ -33,6 +33,18 @@ test('건축면적과 연면적, 유효한 사용승인일만 건물 카드에 �
   }
 })
 
+test('통합건물 온라인 조회에서만 999개 면까지 허용하고 전체 좌표 한도를 유지한다',async()=>{
+  const rows=Array(999).fill(sample({grnd_flr:3}))
+  const district=await streetBuildings('',center,true,async()=>rows)
+  expect(district.buildings).toHaveLength(999)
+  expect(()=>toBuildings(rows,center,'LT_C_BLDGINFO')).toThrow(/한도/)
+  await expect(streetBuildings('',center,false,async()=>rows)).rejects.toThrow(/한도/)
+  const complex=sample({})
+  if(complex.geometry.type!=='Polygon')throw Error('시험 도형 확인')
+  complex.geometry.coordinates[0]=Array(8).fill(complex.geometry.coordinates[0]).flat()
+  await expect(streetBuildings('',center,true,async()=>Array(999).fill(complex))).rejects.toThrow(/한도/)
+})
+
 test('통합 조회 실패·자료 없음은 한 번만 대체하고 범위 한도는 우회하지 않는다',async()=>{
   for(const fail of ['빈 응답','거부','정상']){
     const layers:string[]=[]

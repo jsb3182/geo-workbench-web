@@ -18,7 +18,7 @@ export async function streetBuildings(token:string,center:XY,integrated:boolean,
     rows=await lookup(token,layer,filter,1000)
   }
   if(rows.length>=1000)throw Error(limit)
-  return {buildings:rows.length?toBuildings(rows,center,layer):[],layer,viaWfs,fallback:integrated&&layer==='LT_C_SPBD'}
+  return {buildings:rows.length?toBuildings(rows,center,layer,'online'):[],layer,viaWfs,fallback:integrated&&layer==='LT_C_SPBD'}
 }
 
 export function streetPoint(center:XY,[x,z]:XY){

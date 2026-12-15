@@ -60,7 +60,7 @@ test('지붕 마감을 적용해도 안뜰과 건물 외곽선에 새 면이 생
 })
 
 test('밀집 구역에서도 창 재질과 지붕 마감을 공유하고 저녁에는 창 조명만 사용한다',()=>{
-  const rows=Array.from({length:650},(_,i)=>block(i%26*4,3+(i%22),1+i%15))
+  const rows=Array.from({length:999},(_,i)=>block(i%26*4,3+(i%22),1+i%15))
   const {city,facades,walls,scene}=render(rows)
   expect(facades.length).toBeLessThanOrEqual(8)
   expect(scene.children.length).toBeLessThanOrEqual(10)
