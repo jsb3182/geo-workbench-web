@@ -5,6 +5,7 @@ import {groupColors} from './bandSelection'
 import type {Layer} from './snap'
 import type {SavedGroups} from './savedGroups'
 import {useGroupReview,type GroupSession,type GroupReport} from './useGroupReview'
+import RevisionHistory from './RevisionHistory.vue'
 import GroupIssues from './GroupIssues.vue'
 
 const props=defineProps<{layer:Layer,saved:SavedGroups,book?:File,visible:boolean}>()
@@ -22,7 +23,7 @@ function toggle(no:number){
 const input=ref<HTMLInputElement>(),edited=ref<HTMLInputElement>()
 const session=defineModel<GroupSession>('review')
 const result=computed(()=>session.value?.result)
-const {compare,restore,busy,message,save,saveSelected}=useGroupReview(session,(bytes,report)=>emit('download',bytes,report))
+const {compare,restore,busy,message,saveHistory,save,saveSelected}=useGroupReview(session,(bytes,report)=>emit('download',bytes,report))
 function pick(control?:HTMLInputElement){
   const file=control?.files?.[0]
   if(!file)return
@@ -66,10 +67,13 @@ onMounted(()=>{if(props.book){compare(props.book,props.saved,false);emit('consum
       <button @click="input?.click()"><FileSpreadsheet/>엑셀로 대조</button>
       <button v-if="session" @click="edited?.click()">수정본 비교</button>
     </div>
-    <p v-if="session">수정본은 처음 대조한 엑셀과 비교합니다. ‘엑셀로 대조’를 누르면 기준이 바뀝니다.</p>
+    <p v-if="session">전후 비교는 처음 연 엑셀이 기준입니다. ‘엑셀로 대조’로 기준을 바꾸면 이력이 지워집니다.</p>
     <p v-if="busy&&!result" role="status">원본 행과 면적을 대조하고 있습니다.</p>
     <p v-if="message" role="alert">{{message}}</p>
     <button v-if="session&&session.base!==result" @click="emit('jump');restore()">기준 결과 보기</button>
+    <p v-if="session?.notice" role="status">{{session.notice}}</p>
+    <RevisionHistory v-if="session?.history" :steps="session.history.steps" :busy="busy"
+      @save="saveHistory" @clear="emit('jump');restore(true)" @jump="face=>emit('jump',face)"/>
     <template v-if="result">
       <strong v-if="'issues' in result" role="status">{{result.count?'불일치 '+result.count.toLocaleString()+'건':saved.count.toLocaleString()+'필지 일치'}}</strong>
       <GroupIssues v-if="'changes' in result||result.count" :result="result" :saving="busy" :review="session?.review" @save-selected="saveSelected($event,layer)"

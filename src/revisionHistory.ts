@@ -4,6 +4,7 @@ import {issueKey,unavailable} from './groupChanges'
 export type HistoryState='지속'|'재발'|'신규'|'해결'|'확인 필요'
 export const historyStates:HistoryState[]=['지속','재발','신규','해결','확인 필요']
 export const maxRevisions=20,maxHistoryItems=100000
+export class HistoryLimitError extends RangeError {}
 type Entry=Pick<GroupIssue,'sheet'|'kind'|'row'|'group'|'face'>&{count:number}
 export type HistoryItem=Entry&{state:HistoryState}
 export type Revision={total:number,counts:Record<HistoryState,number>,items:HistoryItem[]}
@@ -34,7 +35,7 @@ export function trackRevision(base:GroupIssue[],previous:RevisionHistory|undefin
   const before=previous?.latest??collect(base),latest=collect(current)
   if(previous&&sameCounts(before,latest))return previous
   const steps=previous?.steps??[]
-  if(steps.length>=maxRevisions)throw new RangeError('수정 이력은 최대 20회입니다. 이력을 저장하고 지워 주세요.')
+  if(steps.length>=maxRevisions)throw new HistoryLimitError('수정 이력은 최대 20회입니다.')
   const remaining=maxHistoryItems-steps.reduce((n,step)=>n+step.items.length,0)
   const absentBefore=unavailable(before.values()),absentAfter=unavailable(latest.values())
   const peaks=new Map(previous?.peaks)
@@ -42,7 +43,7 @@ export function trackRevision(base:GroupIssue[],previous:RevisionHistory|undefin
   const items:HistoryItem[]=[]
   function record(issue:Entry,state:HistoryState,count:number){
     if(count<=0)return
-    if(items.length>=remaining)throw new RangeError('수정 이력은 누적 10만 항목까지입니다. 이력을 저장하고 지워 주세요.')
+    if(items.length>=remaining)throw new HistoryLimitError('수정 이력은 누적 10만 항목까지입니다.')
     counts[state]+=count
     items.push({...issue,state,count})
   }
