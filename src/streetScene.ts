@@ -6,9 +6,11 @@ import {streetMap,type StreetSurface} from './streetMap'
 import {half} from './floodModel'
 import {walkers} from './walkers'
 import {poseAt,type Building} from './streetData'
+import {schoolPath,type RouteAction,type RouteState} from './schoolPath'
+import {schoolTrail} from './schoolTrail'
 
 export type View='거리 상세'|'도시 전경'|'보행 시점'
-export function streetScene(host:HTMLElement,buildings:Building[]|null,select:(b?:Building)=>void,surface?:StreetSurface){
+export function streetScene(host:HTMLElement,buildings:Building[]|null,select:(b?:Building)=>void,surface?:StreetSurface,routeChanged?:(state:RouteState)=>void){
   const renderer=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance'})
   const canvas=renderer.domElement
   renderer.setPixelRatio(Math.min(1.5,window.devicePixelRatio))
@@ -66,14 +68,74 @@ export function streetScene(host:HTMLElement,buildings:Building[]|null,select:(b
     if(mark)group.remove(mark)
     mark=undefined;select();invalidate()
   }
+  const path=schoolPath(city.footprints.map(f=>f.data),ground?half:115)
+  const pathHeight=ground?at:(x:number,z:number)=>Math.abs(x)>5.5&&Math.abs(z)>5.5?.13:0
+  const showPath=schoolTrail(scene,camera,pathHeight)
+  const plane=new T.Plane(new T.Vector3(0,1,0),0)
+  let reportAt=0
+  function publish(){
+    const state=path.state
+    showPath(state,path.mode==='walk')
+    routeChanged?.(state)
+    invalidate()
+  }
+  function drawing(on:boolean){
+    controls.enableRotate=!on
+    controls.screenSpacePanning=!on
+    controls.zoomToCursor=on
+    controls.mouseButtons.LEFT=on?T.MOUSE.PAN:T.MOUSE.ROTATE
+    controls.touches.ONE=on?T.TOUCH.PAN:T.TOUCH.ROTATE
+  }
+  function route(action:RouteAction){
+    clear()
+    const previous=path.mode
+    path.action(action)
+    if(action==='exit'){
+      drawing(false)
+      preset('거리 상세')
+    }else if(path.mode!==previous){
+      const editing=path.mode==='edit'
+      drawing(editing)
+      controls.enabled=path.mode!=='walk'
+      view='거리 상세'
+      fog.near=380;fog.far=900
+      if(editing){
+        // 북쪽을 위로 본다. 휠로 확대하고 한 손가락 또는 왼쪽 버튼으로 이동한다.
+        const height=(ground?115:68)/Math.tan(26*Math.PI/180)
+        camera.position.set(0,height,.001);controls.target.set(0,0,0)
+        controls.update()
+      }
+    }
+    last=reportAt=0;resize();publish()
+  }
+  function seek(meters:number){
+    if(!path.state.length||!Number.isFinite(meters))return
+    clear()
+    path.seek(meters)
+    drawing(false);controls.enabled=false
+    view='거리 상세';last=reportAt=0
+    resize();publish()
+  }
   const trail=buildings?city.paths[0]:{x:8.52,z:31,dx:0,dz:-75}
   const ray=new T.Raycaster(),down=new T.Vector2()
-  function start(e:PointerEvent){down.set(e.clientX,e.clientY)}
+  let pointer:number|undefined
+  function start(e:PointerEvent){
+    pointer=e.isPrimary&&e.button===0?e.pointerId:undefined
+    down.set(e.clientX,e.clientY)
+  }
   function end(e:PointerEvent){
+    if(e.pointerId!==pointer)return
+    pointer=undefined
     if(Math.hypot(e.clientX-down.x,e.clientY-down.y)>4)return
     const r=canvas.getBoundingClientRect()
     ray.setFromCamera(new T.Vector2((e.clientX-r.left)/r.width*2-1,1-(e.clientY-r.top)/r.height*2),camera)
     clear()
+    if(path.mode==='edit'){
+      const p=ground?ray.intersectObject(ground.ground,false)[0]?.point:ray.ray.intersectPlane(plane,new T.Vector3())
+      path.pick(p?[p.x,p.z]:undefined)
+      publish()
+      return
+    }
     if(!group.visible)return
     const limit=ground?ray.intersectObject(ground.ground,false)[0]?.distance??Infinity:Infinity
     const hit=ray.intersectObjects(city.footprints.map(f=>f.mesh),false).find(h=>
@@ -135,17 +197,26 @@ export function streetScene(host:HTMLElement,buildings:Building[]|null,select:(b
   }
   function draw(now:number){
     raf=0
+    const elapsed=last?Math.min(.1,(now-last)/1000):0
     if(playing){
-      const elapsed=last?Math.min(.1,(now-last)/1000):0
       seconds+=elapsed
-      if(view==='보행 시점'){distance+=elapsed*1.32;walk()}
+      if(path.mode==='street'&&view==='보행 시점'){distance+=elapsed*1.32;walk()}
+    }
+    if(path.state.walking){
+      path.advance(elapsed)
+      const state=path.state
+      showPath(state,true)
+      if(!state.walking||now-reportAt>=80){
+        routeChanged?.(state)
+        reportAt=now
+      }
     }
     last=now
     step(seconds)
     if(ground&&controls.enabled)camera.position.y=Math.max(camera.position.y,at(camera.position.x,camera.position.z)+1.65)
     sky.position.copy(camera.position)
     renderer.render(scene,camera)
-    if(playing)invalidate()
+    if(playing||path.state.walking)invalidate()
   }
   function visibility(){
     if(document.hidden||lost){cancelAnimationFrame(raf);raf=0;last=0}
@@ -167,7 +238,11 @@ export function streetScene(host:HTMLElement,buildings:Building[]|null,select:(b
   return {
     hasTerrain:!!surface?.terrain,hasBuildings:city.footprints.length>0,canWalk:!!trail,night,clear,layer:ground?.layer,
     buildings(on:boolean){group.visible=on;clear()},
-    view(next:View){clear();preset(next);resize()},
+    route,seek,
+    view(next:View){
+      if(path.mode!=='street'){path.action('exit');drawing(false);publish()}
+      clear();preset(next);resize()
+    },
     play(on:boolean){playing=on;last=0;invalidate()},
     dispose(){
       closed=true
