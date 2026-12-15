@@ -1,11 +1,15 @@
 <script setup lang="ts">
-import {computed,onMounted,ref,shallowRef,watch} from 'vue'
-import {ChevronDown,ChevronLeft,ChevronRight,Download,LocateFixed} from 'lucide-vue-next'
+import {computed,nextTick,onMounted,ref,shallowRef,useId,watch} from 'vue'
+import {ChevronDown,ChevronLeft,ChevronRight,Download,ListChecks,LocateFixed,Undo2} from 'lucide-vue-next'
 import type {ParcelTrack} from './parcelHistory'
+import {changePicked,countNew,emptySelection,selectMatches,undoSelection,type HistorySelection} from './historySelection'
 
 const props=defineProps<{tracks:ParcelTrack[],startRow?:number,busy:boolean}>()
 const emit=defineEmits<{jump:[face:number],save:[tracks:ParcelTrack[]]}>()
-const picked=defineModel<Set<ParcelTrack>>('picked',{required:true})
+const selection=defineModel<HistorySelection>('selection',{required:true})
+const picked=computed(()=>selection.value.picked)
+const summaryId=useId(),undoId=useId()
+const bulkButton=ref<HTMLButtonElement>(),undoButton=ref<HTMLButtonElement>(),resetButton=ref<HTMLButtonElement>()
 const onlyPicked=ref(false)
 const query=ref(props.startRow?.toString()??''),missing=ref(false),recurring=ref(false)
 const search=computed(()=>query.value.trim())
@@ -18,6 +22,7 @@ const matches=computed(()=>{
   return props.tracks.filter(t=>(!row||row===t.row)&&(!noShape||t.face===undefined)&&
     (!again||t.counts.재발>0)&&(!chosen||chosen.has(t)))
 })
+const available=computed(()=>countNew(selection.value,matches.value))
 const size=5,page=ref(0)
 const visible=computed(()=>matches.value.slice(page.value*size,(page.value+1)*size))
 const expanded=shallowRef<ParcelTrack>()
@@ -32,12 +37,20 @@ const totals=computed(()=>{
   return {missing,changes}
 })
 function toggle(items:ParcelTrack[],remove:boolean){
-  const next=new Set(picked.value)
-  for(const item of items){
-    if(remove)next.delete(item)
-    else next.add(item)
-  }
-  picked.value=next
+  if(!props.busy)selection.value=changePicked(selection.value,items,remove)
+}
+async function selectAll(){
+  if(props.busy||!available.value)return
+  selection.value=selectMatches(selection.value,matches.value)
+  await nextTick()
+  undoButton.value?.focus()
+}
+async function undo(){
+  if(props.busy||!selection.value.batch.size)return
+  selection.value=undoSelection(selection.value)
+  await nextTick()
+  if(available.value)bulkButton.value?.focus()
+  else resetButton.value?.focus()
 }
 function save(){
   // 화면에 가려진 선택도 포함하고, 누른 순서와 무관하게 원본 행 순으로 저장한다.
@@ -87,16 +100,34 @@ function title(track:ParcelTrack){
       <label>원본 행 찾기
         <input v-model="query" type="search" inputmode="numeric" maxlength="32" placeholder="예) 3" :aria-invalid="invalid">
       </label>
-      <button @click="reset">조회 초기화</button>
+      <button ref="resetButton" @click="reset">조회 초기화</button>
     </div>
     <div class="options">
       <label><input type="checkbox" v-model="recurring">재발만</label>
       <label><input type="checkbox" v-model="missing">도형 없음만</label>
     </div>
-    <p role="status">{{invalid?'원본 행 번호를 확인하세요.':matches.length?'조회 결과 '+matches.length.toLocaleString()+'개':'조건에 맞는 이력이 없습니다.'}}</p>
-    <div class="choices">
-      <button :disabled="busy||!visible.length" @click="toggle(visible,pagePicked)">{{pagePicked?'현재 페이지 해제':'현재 페이지 선택'}}</button>
-      <button :disabled="busy||!picked.size" @click="picked=new Set()">전체 선택 해제</button>
+    <div class="selection-tools" role="group" aria-label="조회 결과 선택">
+      <p :id="summaryId" class="summary" role="status">
+        <template v-if="invalid">원본 행 번호를 확인하세요.</template>
+        <template v-else-if="matches.length">
+          <strong>조회 결과 {{matches.length.toLocaleString()}}개</strong>
+          <span>{{available?available.toLocaleString()+'개 추가 가능':'모두 선택됨'}}</span>
+        </template>
+        <template v-else>조건에 맞는 이력이 없습니다.</template>
+      </p>
+      <button v-if="available||!matches.length||!selection.batch.size" ref="bulkButton" class="bulk" :aria-describedby="summaryId" :disabled="busy||!available" @click="selectAll">
+        <ListChecks aria-hidden="true"/>조회 결과 전체 선택
+      </button>
+      <div v-if="selection.batch.size" class="undo">
+        <span :id="undoId">취소 대상 {{selection.batch.size.toLocaleString()}}개</span>
+        <button ref="undoButton" :aria-describedby="undoId" :disabled="busy" @click="undo">
+          <Undo2 aria-hidden="true"/>일괄 선택 취소
+        </button>
+      </div>
+      <div class="choices">
+        <button :disabled="busy||!visible.length" @click="toggle(visible,pagePicked)">{{pagePicked?'현재 페이지 해제':'현재 페이지 선택'}}</button>
+        <button :disabled="busy||!picked.size" @click="selection=emptySelection()">전체 선택 해제</button>
+      </div>
     </div>
     <div ref="list" v-if="matches.length">
       <div v-for="track in visible" :key="track.row??title(track)" class="entry">

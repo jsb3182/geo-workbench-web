@@ -9,13 +9,24 @@ input{font-weight:400}
 .options label,.picked label,.pick{display:flex;align-items:center;gap:var(--space-1);min-height:28px;cursor:pointer}
 .tracks input[type=checkbox]{padding:0;width:17px;height:17px;min-height:0;accent-color:var(--action)}
 .pick{align-self:stretch;justify-content:center;min-width:24px}
-.choices button{flex:1;padding-inline:var(--space-1)}
+.selection-tools{display:grid;gap:var(--space-2);padding-block-start:var(--space-1);border-top:1px solid var(--edge)}
+.summary,.undo{display:flex;align-items:center;justify-content:space-between;gap:var(--space-1);flex-wrap:wrap}
+.summary{min-height:28px}
+.summary strong{color:var(--ink);font-size:var(--type-14)}
+.summary span{color:var(--action);font-weight:600}
+.bulk:enabled{border-color:var(--action);color:var(--action)}
+.choices button{flex:1;padding-inline:var(--space-1);white-space:normal}
+.undo{border-radius:var(--control-radius);background:var(--selected);padding-inline-start:var(--space-2)}
+.undo button{background:transparent;border:0;gap:var(--space-1)}
+.undo button:enabled{color:var(--action)}
+.undo button:hover:enabled{text-decoration:underline;text-underline-offset:3px}
 .entry:has(.pick input:checked){background:var(--selected)}
 .picked{display:grid;gap:var(--space-1);background:var(--surface);padding:var(--space-2)}
 .picked-head{justify-content:space-between}
 .save-picked:enabled{color:var(--paper);background:var(--action)}
 .entry{border-bottom:1px solid var(--edge);padding:var(--space-1) 0}
-.track-title{flex:1;border:0;padding-inline:var(--space-1);white-space:normal;text-align:left;justify-content:start}
+.track-title{flex:1;background:transparent;border:0;padding-inline:var(--space-1);white-space:normal;text-align:left;justify-content:start}
+.track-title:hover:enabled span{text-decoration:underline;text-underline-offset:3px}
 .track-title span{min-width:0}
 .track-title svg{flex:none}
 .track-title[aria-expanded=true]{color:var(--action)}
