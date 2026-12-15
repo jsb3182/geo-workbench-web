@@ -1,20 +1,37 @@
 import * as T from 'three'
 import {OrbitControls} from 'three/examples/jsm/controls/OrbitControls.js'
 import {town} from './town'
-import {flat,groundAt} from './streetGround'
+import {flat,groundAt,type HeightAt} from './streetGround'
 import {streetMap,type StreetSurface} from './streetMap'
 import {half} from './floodModel'
 import {walkers} from './walkers'
-import {poseAt,type Building} from './streetData'
+import {poseAt,type Building,type Path} from './streetData'
 import {schoolPath,type RouteAction,type RouteState} from './schoolPath'
 import {schoolTrail} from './schoolTrail'
 
 export type View='거리 상세'|'도시 전경'|'보행 시점'
+// 첫 자세를 한 번만 채우고 시간이 흐른 경우에만 관절 행렬을 다시 전송한다.
+export function streetMotion(scene:T.Scene,paths:Path[],demo:boolean,at:HeightAt){
+  const step=paths.length?walkers(scene,paths,demo,at):undefined
+  let seconds=0
+  step?.(0)
+  return (playing:boolean,elapsed:number)=>{
+    if(!playing||!step)return false
+    if(elapsed>0){
+      seconds+=elapsed
+      step(seconds)
+    }
+    return true
+  }
+}
+
 export function streetScene(host:HTMLElement,buildings:Building[]|null,select:(b?:Building)=>void,surface?:StreetSurface,routeChanged?:(state:RouteState)=>void){
   const renderer=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance'})
   const canvas=renderer.domElement
   renderer.setPixelRatio(Math.min(1.5,window.devicePixelRatio))
   renderer.shadowMap.enabled=true
+  // 방향광과 그림자를 만드는 물체가 고정된 동안에는 카메라가 움직여도 그림자를 재사용한다.
+  renderer.shadowMap.autoUpdate=false
   renderer.shadowMap.type=T.PCFShadowMap
   const scene=new T.Scene()
   const camera=new T.PerspectiveCamera(52,1,.14,1600)
@@ -39,7 +56,7 @@ export function streetScene(host:HTMLElement,buildings:Building[]|null,select:(b
     }`
   }))
   scene.add(sky)
-  let playing=false,seconds=0,last=0,raf=0,closed=false,lost=false
+  let playing=false,last=0,raf=0,closed=false,lost=false
   let view:View='거리 상세'
   function invalidate(){
     if(!closed&&!lost&&!document.hidden&&!raf)raf=requestAnimationFrame(draw)
@@ -49,7 +66,7 @@ export function streetScene(host:HTMLElement,buildings:Building[]|null,select:(b
   const group=new T.Group()
   scene.add(group)
   const city=town(group,buildings,at)
-  const step=walkers(scene,city.paths,!buildings,at)
+  const motion=streetMotion(scene,city.paths,!buildings,at)
   const clip=[new T.Plane(new T.Vector3(1,0,0),half),new T.Plane(new T.Vector3(-1,0,0),half),
     new T.Plane(new T.Vector3(0,0,1),half),new T.Plane(new T.Vector3(0,0,-1),half)]
   if(ground){
@@ -137,10 +154,7 @@ export function streetScene(host:HTMLElement,buildings:Building[]|null,select:(b
       return
     }
     if(!group.visible)return
-    const limit=ground?ray.intersectObject(ground.ground,false)[0]?.distance??Infinity:Infinity
-    const hit=ray.intersectObjects(city.footprints.map(f=>f.mesh),false).find(h=>
-      h.distance<=limit&&(!ground||Math.max(Math.abs(h.point.x),Math.abs(h.point.z))<=half))
-    const item=city.footprints.find(f=>f.mesh===hit?.object)
+    const item=city.pick(ray,ground?.ground)
     if(item){
       mark=new T.Mesh(item.mesh.geometry,highlight)
       group.add(mark);select(item.data)
@@ -162,6 +176,7 @@ export function streetScene(host:HTMLElement,buildings:Building[]|null,select:(b
     const radius=far?185:buildings?100:52
     Object.assign(sun.shadow.camera,{left:-radius,right:radius,top:radius,bottom:-radius,near:.1,far:600})
     sun.shadow.camera.updateProjectionMatrix()
+    renderer.shadowMap.needsUpdate=true
     sun.position.set(75,123,45).multiplyScalar(far||buildings?2:1)
     fog.near=far?410:buildings?160:65;fog.far=far?730:buildings?520:290
     if(!controls.enabled){distance=buildings?0:18;walk()}
@@ -186,11 +201,17 @@ export function streetScene(host:HTMLElement,buildings:Building[]|null,select:(b
     fog.color.set(on?'#efab95':'#edf3fa')
     hemi.color.set(on?'#acbaff':'#e2efff');hemi.intensity=on?.79:1.72
     sun.color.set(on?'#ffa865':'#ffeed9');sun.intensity=on?.82:2.3
+    renderer.shadowMap.needsUpdate=true
     city.night(on);invalidate()
   }
+  let width=0,height=0
   function resize(){
     const w=Math.max(1,host.clientWidth),h=Math.max(1,host.clientHeight)
-    renderer.setSize(w,h)
+    // 같은 크기로 setSize를 호출해도 캔버스 버퍼가 초기화된다.
+    if(width!==w||height!==h){
+      renderer.setSize(w,h)
+      width=w;height=h
+    }
     camera.aspect=w/h
     camera.fov=view==='도시 전경'?Math.max(52,2*Math.atan(.6/camera.aspect)*180/Math.PI):52
     camera.updateProjectionMatrix();invalidate()
@@ -198,13 +219,15 @@ export function streetScene(host:HTMLElement,buildings:Building[]|null,select:(b
   function draw(now:number){
     raf=0
     const elapsed=last?Math.min(.1,(now-last)/1000):0
-    if(playing){
-      seconds+=elapsed
+    const moving=motion(playing,elapsed)
+    if(moving&&elapsed>0){
+      renderer.shadowMap.needsUpdate=true
       if(path.mode==='street'&&view==='보행 시점'){distance+=elapsed*1.32;walk()}
     }
-    if(path.state.walking){
+    let state=path.state
+    if(state.walking){
       path.advance(elapsed)
-      const state=path.state
+      state=path.state
       showPath(state,true)
       if(!state.walking||now-reportAt>=80){
         routeChanged?.(state)
@@ -212,11 +235,10 @@ export function streetScene(host:HTMLElement,buildings:Building[]|null,select:(b
       }
     }
     last=now
-    step(seconds)
     if(ground&&controls.enabled)camera.position.y=Math.max(camera.position.y,at(camera.position.x,camera.position.z)+1.65)
     sky.position.copy(camera.position)
     renderer.render(scene,camera)
-    if(playing||path.state.walking)invalidate()
+    if(moving||state.walking)invalidate()
   }
   function visibility(){
     if(document.hidden||lost){cancelAnimationFrame(raf);raf=0;last=0}
@@ -224,7 +246,7 @@ export function streetScene(host:HTMLElement,buildings:Building[]|null,select:(b
   }
   // 복원 직후에는 재생을 멈춘 장면도 한 번 그린다.
   function suspend(){lost=true;visibility()}
-  function restore(){lost=false;visibility()}
+  function restore(){lost=false;renderer.shadowMap.needsUpdate=true;visibility()}
   canvas.addEventListener('webglcontextlost',suspend)
   canvas.addEventListener('webglcontextrestored',restore)
   canvas.addEventListener('pointerdown',start)
@@ -237,13 +259,13 @@ export function streetScene(host:HTMLElement,buildings:Building[]|null,select:(b
   night(false);preset('거리 상세');resize();visibility()
   return {
     hasTerrain:!!surface?.terrain,hasBuildings:city.footprints.length>0,canWalk:!!trail,night,clear,layer:ground?.layer,
-    buildings(on:boolean){group.visible=on;clear()},
+    buildings(on:boolean){group.visible=on;renderer.shadowMap.needsUpdate=true;clear()},
     route,seek,
     view(next:View){
       if(path.mode!=='street'){path.action('exit');drawing(false);publish()}
       clear();preset(next);resize()
     },
-    play(on:boolean){playing=on;last=0;invalidate()},
+    play(on:boolean){if(playing!==on){playing=on;last=0;invalidate()}},
     dispose(){
       closed=true
       cancelAnimationFrame(raf)

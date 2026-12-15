@@ -3,6 +3,7 @@ import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import {walkingPaths,type Building,type Path} from './streetData'
 import type {XY} from './geo'
 import type {HeightAt} from './streetGround'
+import {half} from './floodModel'
 
 const paint=['#eee4ce','#e4ddd2','#dca481','#cad5d1','#b06d52','#d4c2af','#e6e1cf','#efc89d']
 const shops=['소담 베이커리','푸른문고','한강 부동산','오후의 커피','수림 약국','도담 꽃집','서울 사진관','동네 식당','봄날 세탁소','서림 상회']
@@ -26,7 +27,7 @@ export function town(scene:T.Group,buildings:Building[]|null,at:HeightAt){
   const paths:Path[]=[]
   const walls:T.BufferGeometry[]=[],facades=new Map<T.Material,T.BufferGeometry[]>()
   const footprints:{data:Building,mesh:T.Mesh}[]=[]
-  const signs:T.MeshStandardMaterial[]=[],panes:T.MeshStandardMaterial[]=[]
+  const signs:T.MeshStandardMaterial[]=[],panes=new Map<number,T.MeshStandardMaterial>()
   function texture(w:number,h:number,draw:(ctx:CanvasRenderingContext2D)=>void){
     const canvas=document.createElement('canvas')
     canvas.width=w;canvas.height=h;draw(canvas.getContext('2d')!)
@@ -34,8 +35,11 @@ export function town(scene:T.Group,buildings:Building[]|null,at:HeightAt){
     map.colorSpace=T.SRGBColorSpace;map.wrapS=map.wrapT=T.RepeatWrapping;map.anisotropy=4
     return new T.MeshStandardMaterial({map,roughness:.77,emissiveMap:map,emissive:'#fff',emissiveIntensity:.04})
   }
-  for(let i=0;i<paint.length;i++){
-    panes.push(texture(512,512,c=>{
+  // 실제로 외벽을 그리는 색상만 캔버스를 만들고 같은 색의 건물이 공유한다.
+  function pane(i:number){
+    const cached=panes.get(i)
+    if(cached)return cached
+    const material=texture(512,512,c=>{
       c.fillStyle=paint[i];c.fillRect(0,0,512,512)
       const brick=i===2||i===4
       c.strokeStyle=brick?'#fff3':'#0001';c.lineWidth=brick?2:1
@@ -58,7 +62,9 @@ export function town(scene:T.Group,buildings:Building[]|null,at:HeightAt){
         c.fillStyle='#f6f3e8';c.fillRect(x-7,y+h,w+14,6)
         c.fillStyle='#3a363350';c.fillRect(x-6,y+h+6,w+14,6)
       }
-    }))
+    })
+    panes.set(i,material)
+    return material
   }
   if(!buildings)shops.forEach((name,i)=>signs.push(texture(1024,256,c=>{
     c.fillStyle=trim[i];c.fillRect(0,0,1024,256)
@@ -116,7 +122,7 @@ export function town(scene:T.Group,buildings:Building[]|null,at:HeightAt){
       const floorHeight=h/floors
       const ground=near&&length>5&&detailCount<=620&&floorHeight>=2.8
       const start=ground?Math.min(floorHeight,3.4):0
-      if(h>start)plane(panes[style],mx+s*.028,base+(h+start)/2,mz+c*.028,length,h-start,yaw,Math.max(1,Math.round(length/3.3))/2,(floors-(ground?1:0))/2)
+      if(h>start)plane(pane(style),mx+s*.028,base+(h+start)/2,mz+c*.028,length,h-start,yaw,Math.max(1,Math.round(length/3.3))/2,(floors-(ground?1:0))/2)
       if(!near||detailCount>620||floorHeight<2.2)continue
       ledge('#eee6d9',0,h+.16,0,length+.2,.34,.32)
       ledge('#61656a',0,h+.36,0,length+.29,.08,.42)
@@ -298,7 +304,16 @@ export function town(scene:T.Group,buildings:Building[]|null,at:HeightAt){
     const blocks=new T.Mesh(mergeGeometries(walls),new T.MeshLambertMaterial({vertexColors:true}))
     blocks.castShadow=blocks.receiveShadow=true;scene.add(blocks)
   }
+  const meshes=footprints.map(f=>f.mesh)
   return {paths,footprints,
+    pick(ray:T.Raycaster,ground?:T.Mesh){
+      // 구역 안에서 가장 가까운 교점도 지면에 가리면 그 뒤의 건물 역시 보이지 않는다.
+      const hit=ray.intersectObjects(meshes,false).find(h=>
+        !ground||Math.max(Math.abs(h.point.x),Math.abs(h.point.z))<=half)
+      if(!hit)return
+      if(ground&&hit.distance>(ray.intersectObject(ground,false)[0]?.distance??Infinity))return
+      return footprints.find(f=>f.mesh===hit.object)
+    },
     night(on:boolean){
       panes.forEach(m=>{m.emissive.set(on?'#ffe3aa':'#fff');m.emissiveIntensity=on?.38:.04})
       signs.forEach(m=>m.emissiveIntensity=on?1:.04)
@@ -306,7 +321,7 @@ export function town(scene:T.Group,buildings:Building[]|null,at:HeightAt){
     dispose(){
       hitMaterial.dispose()
       walls.forEach(g=>g.dispose())
-      for(const m of [...panes,...signs]){m.map?.dispose();m.dispose()}
+      for(const m of [...panes.values(),...signs]){m.map?.dispose();m.dispose()}
     }
   }
 }
