@@ -18,11 +18,13 @@ export async function publicMapKey(){
 }
 
 // 외부 스크립트는 동일 출처 권한이 없는 임시 프레임에서만 실행한다.
-function query(path:'address'|'search'|'data',key:string,args:Record<string,string>){
+function query(path:'address'|'search'|'data'|'wfs',key:string,args:Record<string,string>){
   if(!key)throw Error('브이월드 인증키를 설정하세요.')
   if(key===publicKey)publicQueries.value++
-  const params=new URLSearchParams({service:path,version:'2.0',crs:'EPSG:4326',format:'json',key,
-    domain:window.location.hostname,callback:'onResult',...args})
+  const domain=window.location.hostname
+  const params=path==='wfs'
+    ?new URLSearchParams({service:'WFS',version:'1.1.0',key,domain,...args})
+    :new URLSearchParams({service:path,version:'2.0',crs:'EPSG:4326',format:'json',key,domain,callback:'onResult',...args})
   return new Promise<any>((resolve,reject)=>{
     const frame=document.createElement('iframe')
     frame.hidden=true
@@ -37,6 +39,7 @@ function query(path:'address'|'search'|'data',key:string,args:Record<string,stri
     }
     function receive(event:MessageEvent){
       if(event.source!==frame.contentWindow||event.origin!=='null')return
+      if(path==='wfs'){finish();resolve(event.data);return}
       const r=event.data?.response
       if(!r){finish('브이월드 응답을 읽지 못했습니다.');return}
       if(r.status==='NOT_FOUND'){finish();resolve(null);return}
@@ -87,6 +90,22 @@ export async function placeLookup(key:string,input:string){
   rows.sort((a,b)=>exact(b)-exact(a))
   return rows.map(row=>({...locationInfo(positionOf(row),row.title),road:row.address?.road,parcel:row.address?.parcel}))
 }
+function checkPolygon(f:import('geojson').Feature){
+  if(!['Polygon','MultiPolygon'].includes(f?.geometry?.type))throw Error('조회한 레이어의 면 도형을 읽을 수 없습니다.')
+}
+
+export async function buildingWfs(key:string,box:string){
+  // 브이월드 WFS 1.1.0의 EPSG:4326 경계는 위도부터, GeoJSON 결과는 경도부터 읽는다.
+  const [west,south,east,north]=box.slice(4,-1).split(',')
+  const data=await query('wfs',key,{request:'GetFeature',typename:'lt_c_bldginfo',srsname:'EPSG:4326',
+    bbox:[south,west,north,east].join(','),output:'text/javascript',format_options:'callback:onResult',maxfeatures:'1000'})
+  if(data?.type!=='FeatureCollection'||!Array.isArray(data.features))throw Error('통합건물 응답을 확인할 수 없습니다.')
+  const features:import('geojson').Feature[]=data.features
+  const limited=features.length>=1000||[data.totalFeatures,data.numberMatched,data.numberReturned].some(n=>Number(n)>features.length)
+  if(!limited)features.forEach(checkPolygon)
+  return {features,limited}
+}
+
 export async function dataLookup(key:string,layer:string,filter:Record<string,string>,limit=1000){
   const features:import('geojson').Feature[]=[]
   for(let page=1;features.length<limit;page++){
@@ -94,7 +113,7 @@ export async function dataLookup(key:string,layer:string,filter:Record<string,st
     const rows=r?.result?.featureCollection?.features
     if(!r||!rows?.length)break
     for(const f of rows){
-      if(!f.geometry||!['Polygon','MultiPolygon'].includes(f.geometry.type))throw Error('조회한 레이어의 면 도형을 읽을 수 없습니다.')
+      checkPolygon(f)
       features.push(f)
       if(features.length===limit)break
     }

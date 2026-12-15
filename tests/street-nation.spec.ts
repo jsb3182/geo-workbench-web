@@ -52,22 +52,33 @@ async function streetFixture(page:Page,baseURL:string|undefined,start:string){
     Object.defineProperty(HTMLIFrameElement.prototype,'srcdoc',{...d,set(html:string){
       if(!html.includes('api.vworld.kr/req/'))return d.set!.call(this,html)
       const u=new URL(html.split('<script src="')[1].split('"')[0].replaceAll('&amp;','&'))
-      const q=u.searchParams,box=q.get('geomFilter')
+      const q=u.searchParams
+      const wfs=u.pathname==='/req/wfs'
+      const [south,west,north,east]=(q.get('bbox')||'').split(',')
+      const box=wfs?'BOX('+[west,south,east,north].join(',')+')':q.get('geomFilter')
+      if(wfs){
+        const ok=q.get('service')==='WFS'&&q.get('version')==='1.1.0'&&q.get('typename')==='lt_c_bldginfo'&&
+          q.get('format_options')==='callback:onResult'&&q.get('output')==='text/javascript'&&q.get('srsname')==='EPSG:4326'
+        if(!ok)throw Error('브이월드 WFS 요청 형식 확인')
+      }
       requests.push(box||q.get('type')||'')
       const response:any={status:'OK'}
       const point={x:'126.55',y:'33.25'}
-      if(box)(window as any).layers.push(q.get('data'))
+      if(box)(window as any).layers.push(wfs?'WFS':q.get('data'))
       if(q.get('data')==='LT_C_DESCH'){
         response.result={featureCollection:{features:[{geometry:{type:'Polygon',coordinates:[]},properties:{hakgudo_nm:'예시학구',edu_nm:'교육지원청'}}]}}
       }else if(box){
         const [w,s,e,n]=box.slice(4,-1).split(',').map(Number)
         const x=(w+e)/2+.00007,z=(s+n)/2,a=.00015
         const ring=[[x-a,z-a],[x+a,z-a],[x+a,z+a],[x-a,z+a],[x-a,z-a]]
-        response.result={featureCollection:{features:[{geometry:{type:'Polygon',coordinates:[ring]},properties:q.get('data')==='LT_C_BLDGINFO'?{grnd_flr:3,height:12.6,bld_nm:'건물 예시'}:{gro_flo_co:3,rd_nm:'가상길',buld_nm:'건물 예시'}}]}}
+        response.result={featureCollection:{features:[{geometry:{type:'Polygon',coordinates:[ring]},properties:wfs||q.get('data')==='LT_C_BLDGINFO'?{grnd_flr:3,height:12.6,bld_nm:'건물 예시',archarea:123.46,totalarea:313.46,useapr_day:'20120604',ufid:'미출력'}:{gro_flo_co:3,rd_nm:'가상길',buld_nm:'건물 예시'}}]}}
       }else if(q.get('query')==='없는장소')response.status='NOT_FOUND'
       else if(q.get('query'))response.result={items:[{title:'서귀포 예시',point,address:{road:'가상길 5'}}]}
       else response.result={point}
-      d.set!.call(this,html.split('<script src=')[0]+'<script>onResult('+JSON.stringify({response})+')</script>')
+      const result=wfs?((window as any).wfsError?null:{
+        type:'FeatureCollection',features:response.result.featureCollection.features,totalFeatures:(window as any).cutoff?1000:1
+      }):{response}
+      d.set!.call(this,html.split('<script src=')[0]+'<script>onResult('+JSON.stringify(result)+')</script>')
     }})
   })
   await page.goto(base+'/#'+start,{waitUntil:'domcontentloaded'})
@@ -79,8 +90,7 @@ test('거리에서 지역을 바꾸면 새 좌표로만 조회하고 검색 실�
   const btn=(name:string)=>modal.getByRole('button',{name,exact:true})
   const requests=()=>page.evaluate(()=>(window as any).requests as string[])
   await modal.getByLabel('지역 바로가기').selectOption({label:'부산 해운대'})
-  expect(await requests()).toEqual([])
-  await btn('브이월드 건물 불러오기').click()
+  await expect(modal.locator('.source')).toContainText('통합건물 WFS')
   await expect(modal.locator('canvas')).toBeVisible()
   expect(await requests()).toEqual([streetBox(places['부산 해운대'])])
   await btn('다른 지역').click()
@@ -90,7 +100,6 @@ test('거리에서 지역을 바꾸면 새 좌표로만 조회하고 검색 실�
   await field.fill('서귀포')
   await btn('검색').click()
   await modal.getByRole('button',{name:/서귀포 예시/}).click()
-  await btn('브이월드 건물 불러오기').click()
   await expect(modal.locator('canvas')).toBeVisible()
   expect((await requests()).at(-1)).toBe(streetBox([126.55,33.25]))
   await btn('다른 지역').click()
@@ -99,6 +108,7 @@ test('거리에서 지역을 바꾸면 새 좌표로만 조회하고 검색 실�
   await btn('검색').click()
   await expect(modal.getByRole('alert')).toBeVisible()
   await expect(btn('브이월드 건물 불러오기')).toBeDisabled()
+  await modal.getByLabel('선택하면 자동으로 열기').uncheck()
   for(const type of ['ROAD','PARCEL']){
     await modal.getByLabel('검색 유형').selectOption(type)
     await field.fill('예시 123')
@@ -110,6 +120,48 @@ test('거리에서 지역을 바꾸면 새 좌표로만 조회하고 검색 실�
   await expect(btn('브이월드 건물 불러오기')).toBeDisabled()
   await page.setViewportSize({width:360,height:720})
   expect(await modal.locator('.prompt').evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThan(2)
+})
+
+test('주소 검색과 지도 직접 지정에서 자동 조회하고 수동 모드는 선택만 한다',async({page,baseURL})=>{
+  await streetFixture(page,baseURL,'street')
+  const modal=page.getByRole('dialog',{name:'3D 거리 상세'})
+  const btn=(name:string)=>modal.getByRole('button',{name,exact:true})
+  await btn('주소·장소 검색').click()
+  await modal.getByLabel('검색 유형').selectOption('ROAD')
+  await modal.getByLabel('검색어',{exact:true}).fill('시험로 1')
+  await btn('검색').click()
+  await expect(modal.locator('.source')).toContainText('통합건물 WFS')
+  await btn('다른 지역').click()
+  await btn('지도에서 지점 선택').click()
+  await expect(modal).toHaveCount(0)
+  await page.frameLocator('iframe.vworld').locator('body').evaluate(()=>{(window as any).selectPoint({position:{}})})
+  await expect(modal.locator('.source')).toContainText('통합건물 WFS')
+  expect(await page.evaluate(()=>(window as any).requests.at(-1))).toBe(streetBox([129.16,35.16]))
+  await btn('다른 지역').click()
+  await modal.getByLabel('선택하면 자동으로 열기').uncheck()
+  await modal.getByLabel('지역 바로가기').selectOption({label:'대구 동성로'})
+  await expect(btn('브이월드 건물 불러오기')).toBeEnabled()
+  await modal.getByLabel('건물 자료').selectOption('address')
+  await btn('지도에서 지점 선택').click()
+  await page.frameLocator('iframe.vworld').locator('body').evaluate(()=>{(window as any).selectPoint({position:{}})})
+  await expect(modal.getByLabel('선택하면 자동으로 열기')).not.toBeChecked()
+  await expect(modal.getByLabel('건물 자료')).toHaveValue('address')
+  expect(await page.evaluate(()=>(window as any).layers)).toEqual(['WFS','WFS'])
+})
+
+test('WFS 실패는 통합자료로 복구하고 잘린 조회는 빈틈이 있는 장면으로 표시하지 않는다',async({page,baseURL})=>{
+  await streetFixture(page,baseURL,'street')
+  const modal=page.getByRole('dialog',{name:'3D 거리 상세'})
+  await page.evaluate(()=>{(window as any).wfsError=true})
+  await modal.getByLabel('지역 바로가기').selectOption({label:'서울 시청'})
+  await expect(modal.locator('.source')).toContainText('통합건물정보')
+  expect(await page.evaluate(()=>(window as any).layers)).toEqual(['WFS','LT_C_BLDGINFO'])
+  await modal.getByRole('button',{name:'다른 지역'}).click()
+  await page.evaluate(()=>{(window as any).wfsError=false;(window as any).cutoff=true})
+  await modal.getByLabel('지역 바로가기').selectOption({label:'서울 시청'})
+  await expect(modal.getByRole('alert')).toContainText('한도')
+  await expect(modal.locator('canvas')).toHaveCount(0)
+  expect(await page.evaluate(()=>(window as any).layers)).toEqual(['WFS','LT_C_BLDGINFO','WFS'])
 })
 
 test('지형 침수의 강우·감수 재생과 지역 전환, 지형 누락 시 결과 차단',async({page,baseURL})=>{
@@ -211,7 +263,6 @@ test('원본 3D로 돌아가면 구역 중심 대신 선택한 건물 중심으�
   await streetFixture(page,baseURL,'street')
   const modal=page.getByRole('dialog',{name:'3D 거리 상세'})
   await modal.getByLabel('지역 바로가기').selectOption({label:'부산 해운대'})
-  await modal.getByRole('button',{name:'브이월드 건물 불러오기'}).click()
   await modal.locator('canvas').click({position:{x:440,y:280}})
   await expect(modal.locator('.info')).toContainText('건물 예시')
   await modal.getByRole('button',{name:'브이월드 원본 3D'}).click()
@@ -289,11 +340,19 @@ test('통합건물 높이를 반영하고 사용자가 요청한 중심 학구�
   const modal=page.getByRole('dialog',{name:'3D 거리 상세'})
   const btn=(name:string)=>modal.getByRole('button',{name,exact:true})
   await modal.getByLabel('지역 바로가기').selectOption({label:'부산 해운대'})
-  await btn('브이월드 건물 불러오기').click()
   await expect(modal.locator('.source')).toContainText('등록 높이 1개',{timeout:15000})
   const canvas=modal.locator('.viewport canvas')
   await canvas.click({position:{x:440,y:280}})
   await expect(modal.locator('.info')).toContainText('등록 높이 12.6m')
+  await expect(modal.locator('.info')).toContainText('건축면적 123.46㎡')
+  await expect(modal.locator('.info')).toContainText('연면적 313.46㎡')
+  await expect(modal.locator('.info')).toContainText('사용승인 2012-06-04')
+  await expect(modal.locator('.info')).not.toContainText('미출력')
+  await btn('건물 확대').click()
+  await expect(modal.locator('.info')).not.toContainText('연면적')
+  await btn('건물 정보 펼치기').click()
+  await expect(modal.locator('.info')).toContainText('연면적 313.46㎡')
+  await expect(modal.locator('.info')).toContainText('건물 예시')
   await btn('거리뷰').click()
   await expect(modal.getByLabel('로드뷰 위치')).toHaveValue('building')
   await btn('건물 정보 닫기').click()
@@ -309,7 +368,7 @@ test('통합건물 높이를 반영하고 사용자가 요청한 중심 학구�
   await btn('초등 통학구역').click()
   await expect(modal.getByText(/예시학구/)).toBeVisible()
   expect(await page.evaluate(()=>(window as any).requests.at(-1))).toBe('POINT(129.1603000 35.1587000)')
-  expect(await page.evaluate(()=>(window as any).layers)).toEqual(['LT_C_BLDGINFO','LT_C_DESCH'])
+  expect(await page.evaluate(()=>(window as any).layers)).toEqual(['WFS','LT_C_DESCH'])
   await btn('거리뷰').click()
   await modal.getByLabel('로드뷰 위치').selectOption('end')
   await page.evaluate(()=>{(window as any).open=(...args:unknown[])=>{(window as any).opened=args}})

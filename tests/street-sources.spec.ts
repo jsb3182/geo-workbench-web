@@ -20,6 +20,19 @@ test('통합건물정보의 등록 높이와 층수 추정을 구분하고 공�
   expect(toBuildings([sample({height:18.95})],center,'LT_C_BLDGINFO')[0]).toMatchObject({height:18.95,floors:null})
   expect(toBuildings([sample({buld_nm:'주택',gro_flo_co:3,height:50})],center)[0].height).toBeCloseTo(9.6)
 })
+test('건축면적과 연면적, 유효한 사용승인일만 건물 카드에 전달한다',()=>{
+  const props={archarea:'145.63',totalarea:511.91,useapr_day:'20240229',regist_day:'2026-12-01',bldrgst_pk:'제외',pnu:'제외'}
+  const [b]=toBuildings([sample(props)],center,'LT_C_BLDGINFO')
+  expect(b).toMatchObject({area:145.63,totalArea:511.91,approved:'2024-02-29'})
+  expect(JSON.stringify(b)).not.toContain('제외')
+  for(const value of ['20250229','00000000','<script>',null]){
+    const [other]=toBuildings([sample({archarea:-10,totalarea:'Infinity',useapr_day:value})],center,'LT_C_BLDGINFO')
+    expect(other.area).toBeUndefined()
+    expect(other.totalArea).toBeUndefined()
+    expect(other.approved).toBeUndefined()
+  }
+})
+
 test('통합 조회 실패·자료 없음은 한 번만 대체하고 범위 한도는 우회하지 않는다',async()=>{
   for(const fail of ['빈 응답','거부','정상']){
     const layers:string[]=[]

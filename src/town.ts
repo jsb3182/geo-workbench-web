@@ -6,6 +6,7 @@ import type {HeightAt} from './streetGround'
 import {half} from './floodModel'
 
 const paint=['#eee4ce','#e4ddd2','#dca481','#cad5d1','#b06d52','#d4c2af','#e6e1cf','#efc89d']
+const roofs=['#c7cacf','#e1d9c8','#a9c2b4','#a8b9c5','#bca99c','#abc4bd','#d2cec5','#bdc8c1']
 const shops=['소담 베이커리','푸른문고','한강 부동산','오후의 커피','수림 약국','도담 꽃집','서울 사진관','동네 식당','봄날 세탁소','서림 상회']
 const trim=['#9c4935','#19575d','#26618d','#915838','#166959','#bb655c','#385072','#ad3e2e','#476780','#325957']
 
@@ -28,25 +29,33 @@ export function town(scene:T.Group,buildings:Building[]|null,at:HeightAt){
   const walls:T.BufferGeometry[]=[],facades=new Map<T.Material,T.BufferGeometry[]>()
   const footprints:{data:Building,mesh:T.Mesh}[]=[]
   const signs:T.MeshStandardMaterial[]=[],panes=new Map<number,T.MeshStandardMaterial>()
-  function texture(w:number,h:number,draw:(ctx:CanvasRenderingContext2D)=>void){
+  function surface(w:number,h:number,draw:(ctx:CanvasRenderingContext2D)=>void){
     const canvas=document.createElement('canvas')
     canvas.width=w;canvas.height=h;draw(canvas.getContext('2d')!)
     const map=new T.CanvasTexture(canvas)
     map.colorSpace=T.SRGBColorSpace;map.wrapS=map.wrapT=T.RepeatWrapping;map.anisotropy=4
+    return map
+  }
+  function texture(w:number,h:number,draw:(ctx:CanvasRenderingContext2D)=>void){
+    const map=surface(w,h,draw)
     return new T.MeshStandardMaterial({map,roughness:.77,emissiveMap:map,emissive:'#fff',emissiveIntensity:.04})
   }
   // 실제로 외벽을 그리는 색상만 캔버스를 만들고 같은 색의 건물이 공유한다.
   function pane(i:number){
     const cached=panes.get(i)
     if(cached)return cached
+    const glass=i===3,brick=i===2||i===4
     const material=texture(512,512,c=>{
       c.fillStyle=paint[i];c.fillRect(0,0,512,512)
-      const brick=i===2||i===4
       c.strokeStyle=brick?'#fff3':'#0001';c.lineWidth=brick?2:1
       const unit=brick?12:64
       for(let y=0;y<512;y+=unit)for(let x=(y/unit%2)*-unit;x<512;x+=unit*2)c.strokeRect(x,y,unit*2,unit)
       for(let r=0;r<2;r++)for(let col=0;col<2;col++){
-        const x=256*col+(i===3?9:37),y=r*256+32,w=i===3?238:182,h=170
+        const x=256*col+(glass?9:37),y=r*256+32,w=glass?238:182,h=170
+        if(buildings){
+          c.fillStyle=glass?'#456475':'#55443538';c.fillRect(256*col,r*256,256,16)
+          c.fillStyle='#fff8';c.fillRect(256*col,r*256+16,256,3)
+        }
         c.fillStyle='#0003';c.fillRect(x-7,y-5,w+16,h+16)
         c.fillStyle='#e9e3d4';c.fillRect(x-3,y-3,w+6,h+6)
         const grad=c.createLinearGradient(0,y,0,y+h)
@@ -56,6 +65,14 @@ export function town(scene:T.Group,buildings:Building[]|null,at:HeightAt){
           c.fillStyle='#ebdec17d';c.fillRect(x,y,w,h*.46)
           c.fillStyle='#c6bda5';c.fillRect(x,y+h*.46,w,3)
         }
+        if(buildings){
+          c.fillStyle='#e0f6ff32';c.fillRect(x+4,y+4,w*.25,h-8)
+          c.fillStyle='#111c2c55';c.fillRect(x+w*.69,y,w*.31,h)
+          if(!glass&&(r+i+col)%2===1){
+            c.fillStyle='#d2c9b974'
+            for(let slat=0;slat<7;slat++)c.fillRect(x+5,y+slat*10,w-10,5)
+          }
+        }
         c.fillStyle='#263845'
         for(let k=0;k<=3;k++)c.fillRect(x+k*(w-6)/3,y,6,h)
         c.fillRect(x,y+40,w,5);c.fillRect(x,y,w,11)
@@ -63,6 +80,21 @@ export function town(scene:T.Group,buildings:Building[]|null,at:HeightAt){
         c.fillStyle='#3a363350';c.fillRect(x-6,y+h+6,w+14,6)
       }
     })
+    if(buildings){
+      material.roughness=glass?.34:.74
+      // 야간에는 가상의 창 일부만 밝히고 외벽과 창틀은 주변광을 따른다.
+      material.emissiveMap=surface(128,128,c=>{
+        c.fillStyle='#000';c.fillRect(0,0,128,128)
+        for(let k=0;k<4;k++){
+          if((i+3*k)%5>1)continue
+          const x=64*(k%2)+(glass?4:11),y=64*Math.floor(k/2)+12,w=glass?56:42
+          for(let p=0;p<3;p++){
+            c.fillStyle=p===k%3?'#cc9870':'#ffe8bf'
+            c.fillRect(x+p*w/3,y,w/3-1,5);c.fillRect(x+p*w/3,y+7,w/3-1,31)
+          }
+        }
+      })
+    }
     panes.set(i,material)
     return material
   }
@@ -104,12 +136,22 @@ export function town(scene:T.Group,buildings:Building[]|null,at:HeightAt){
     }
     const color=new T.Color(height?paint[style]:'#87989d')
     const rgb=new Float32Array(g.attributes.position.count*3)
-    for(let i=0;i<rgb.length;i+=3)color.toArray(rgb,i)
+    // 지붕의 기존 삼각형에만 마감재를 입혀 오목한 경계와 안뜰을 유지한다.
+    const roofColor=new T.Color(roofs[style])
+    const normal=g.getAttribute('normal'),uv=g.getAttribute('uv')
+    for(let i=0;i<vertices.count;i++){
+      const roof=buildings&&height&&normal.getY(i)>.99
+      const finish=roof?roofColor:color
+      finish.toArray(rgb,3*i)
+      if(roof)uv.setXY(i,(vertices.getX(i)-ring[0][0])/12,(vertices.getZ(i)-ring[0][1])/12)
+      else if(buildings)uv.setXY(i,.45,.45)
+    }
     g.setAttribute('color',new T.BufferAttribute(rgb,3))
     walls.push(g)
     // 건물을 고를 때만 쓰며 화면에 중복으로 그리지 않는다.
     footprints.push({data,mesh:new T.Mesh(g,hitMaterial)})
     if(!floors||top-base>=h)return
+    const floorHeight=h/floors
     const signed=ring.reduce((sum,[x,z],i)=>sum+x*ring[(i+1)%ring.length][1]-z*ring[(i+1)%ring.length][0],0)
     for(let i=0;i<ring.length;i++){
       const [x,z]=ring[i],[xx,zz]=ring[(i+1)%ring.length]
@@ -119,13 +161,20 @@ export function town(scene:T.Group,buildings:Building[]|null,at:HeightAt){
       const s=Math.sin(yaw),c=Math.cos(yaw),mx=(x+xx)/2,mz=(z+zz)/2
       const ledge=(color:string,t:number,y:number,offset:number,w:number,b:number,d:number)=>
         cube(color,mx+t*c+offset*s,base+y,mz-t*s+offset*c,w,b,d,yaw)
-      const floorHeight=h/floors
-      const ground=near&&length>5&&detailCount<=620&&floorHeight>=2.8
-      const start=ground?Math.min(floorHeight,3.4):0
+      const ground=near&&length>5&&detailCount<=620&&floorHeight>=2.8&&
+        (!buildings||floors>1&&floorHeight<=4.5&&style!==2&&style!==4)
+      const start=ground?floorHeight:0
       if(h>start)plane(pane(style),mx+s*.028,base+(h+start)/2,mz+c*.028,length,h-start,yaw,Math.max(1,Math.round(length/3.3))/2,(floors-(ground?1:0))/2)
       if(!near||detailCount>620||floorHeight<2.2)continue
-      ledge('#eee6d9',0,h+.16,0,length+.2,.34,.32)
-      ledge('#61656a',0,h+.36,0,length+.29,.08,.42)
+      if(buildings){
+        ledge('#eee6d9',0,h-.17,.02,length,.26,.18)
+        ledge('#61656a',0,h-.04,.03,length,.08,.24)
+        if(!ground)ledge('#646971',0,.14,.05,length,.28,.18)
+        else ledge('#bebbb3',0,start-.11,.1,length,.22,.32)
+      }else{
+        ledge('#eee6d9',0,h+.16,0,length+.2,.34,.32)
+        ledge('#61656a',0,h+.36,0,length+.29,.08,.42)
+      }
       if(!ground)continue
       const n=Math.min(12,Math.max(2,Math.round(length/2)))
       ledge('#293e48',0,1.46,.05,length,2.9,.09)
@@ -157,7 +206,11 @@ export function town(scene:T.Group,buildings:Building[]|null,at:HeightAt){
         for(let k=0;k<12;k+=2)ledge('#fff1df',(k-5.5)*width/12,2.59,.68,width/12,.15,1.34)
         ledge(trim[m],width*.45,3.28,.84,.21,1.68,.73)
       }
-      if(style%3===1&&length>=7&&detailCount<290){
+      if(buildings&&style===3&&detailCount<290){
+        // 가까운 유리 입면의 수직 이음매. 가장자리의 길이와 무관하게 수를 제한한다.
+        const bays=Math.min(12,Math.max(2,Math.round(length/3.3)))
+        for(let k=1;k<bays;k++)ledge('#b4c1c9',length*(k/bays-.5),(h+start)/2,.08,.1,h-start,.15)
+      }else if(style%3===1&&length>=7&&detailCount<290){
         for(let j=1;j<Math.min(floors,9);j++){
           const y=j*floorHeight+.16
           const w=Math.min(5.2,length-.4)
@@ -185,9 +238,18 @@ export function town(scene:T.Group,buildings:Building[]|null,at:HeightAt){
 
   if(buildings){
     // 실제 구역의 바닥과 지도는 지형 정점에 맞춘 별도 메시로 그린다.
-    const byDistance=({rings:[[p]]}:Building)=>Math.hypot(...p)
-    const sorted=buildings.slice().sort((a,b)=>byDistance(a)-byDistance(b))
-    sorted.forEach((b,i)=>block(b,i%paint.length,i<70))
+    // 실제 용도를 추정하지 않는다. 건물 치수로만 합성 마감을 정해 조회 순서가 달라도 같은 색을 쓴다.
+    const sorted=buildings.map(data=>{
+      const ring=data.rings[0]
+      const xs=ring.map(p=>p[0]),zs=ring.map(p=>p[1])
+      const l=Math.min(...xs),r=Math.max(...xs),s=Math.min(...zs),n=Math.max(...zs)
+      const width=Math.max(r-l,n-s),floors=data.floors??0
+      const mix=Math.round(10*(r-l))+3*Math.round(10*(n-s))+floors
+      const style=floors>=5&&width>=18&&(data.height??0)>=floors*3.5?3:
+        floors>7?[0,1,6][mix%3]:floors<=3?[2,4,5,7][mix%4]:mix%paint.length
+      return {data,style,distance:Math.hypot(Math.max(l,-r,0),Math.max(s,-n,0))}
+    }).sort((a,b)=>a.distance-b.distance)
+    sorted.forEach(({data,style},i)=>block(data,style,i<70))
     paths.push(...walkingPaths(buildings))
   }else{
     // 수림동 예제. 모든 길과 상점, 지형은 로컬에서 합성한다.
@@ -300,8 +362,18 @@ export function town(scene:T.Group,buildings:Building[]|null,at:HeightAt){
     mesh.receiveShadow=true;scene.add(mesh)
     list.forEach(g=>g.dispose())
   }
+  // 지붕 12m마다 반복되는 줄눈과 환기구 표현. 별도의 옥상 메시나 충돌면을 만들지 않는다.
+  const roofing=buildings&&panes.size?surface(256,256,c=>{
+    c.fillStyle='#fff';c.fillRect(0,0,256,256)
+    c.strokeStyle='#0002'
+    for(let a=0;a<256;a+=64)for(let b=0;b<256;b+=64)c.strokeRect(a,b,64,64)
+    c.fillStyle='#323e4266';c.fillRect(19,20,72,36)
+    c.fillStyle='#dde2e1';c.fillRect(15,15,72,36)
+    c.fillStyle='#727e82'
+    for(let k=0;k<10;k++)c.fillRect(20+6*k,19,4,26)
+  }):null
   if(walls.length){
-    const blocks=new T.Mesh(mergeGeometries(walls),new T.MeshLambertMaterial({vertexColors:true}))
+    const blocks=new T.Mesh(mergeGeometries(walls),new T.MeshLambertMaterial({vertexColors:true,map:roofing}))
     blocks.castShadow=blocks.receiveShadow=true;scene.add(blocks)
   }
   const meshes=footprints.map(f=>f.mesh)
@@ -321,7 +393,11 @@ export function town(scene:T.Group,buildings:Building[]|null,at:HeightAt){
     dispose(){
       hitMaterial.dispose()
       walls.forEach(g=>g.dispose())
-      for(const m of [...panes.values(),...signs]){m.map?.dispose();m.dispose()}
+      roofing?.dispose()
+      for(const m of [...panes.values(),...signs]){
+        if(m.emissiveMap!==m.map)m.emissiveMap?.dispose()
+        m.map?.dispose();m.dispose()
+      }
     }
   }
 }

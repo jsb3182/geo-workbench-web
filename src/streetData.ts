@@ -1,7 +1,7 @@
 import type {Feature,Polygon} from 'geojson'
 import {xy,type XY} from './geo'
 
-export type Building={rings:XY[][],floors:number|null,height:number|null,name:string,road?:string,registered?:boolean,below?:number,useCode?:string}
+export type Building={rings:XY[][],floors:number|null,height:number|null,name:string,road?:string,registered?:boolean,below?:number,useCode?:string,area?:number,totalArea?:number,approved?:string}
 export type Path={x:number,z:number,dx:number,dz:number}
 
 export function streetBox(center:XY){
@@ -11,6 +11,19 @@ export function streetBox(center:XY){
   const corners=[[-160,-160],[160,-160],[160,160],[-160,160]].map(([x,y])=>xy([e+x,n+y],5186,4326))
   const xs=corners.map(p=>p[0]),ys=corners.map(p=>p[1])
   return 'BOX('+[Math.min(...xs),Math.min(...ys),Math.max(...xs),Math.max(...ys)].map(v=>v.toFixed(7)).join(',')+')'
+}
+
+function floorArea(value:unknown){
+  if(typeof value!=='number'&&(typeof value!=='string'||!/^\d{1,9}(?:\.\d{1,10})?$/.test(value.trim())))return
+  const n=Number(value)
+  return n>0&&n<=1e8?n:undefined
+}
+
+function approvalDate(raw:string){
+  if(!/^[12]\d{7}$/.test(raw))return
+  const date=raw.slice(0,4)+'-'+raw.slice(4,6)+'-'+raw.slice(6)
+  const day=new Date(date+'T00:00:00Z')
+  return Number.isFinite(day.getTime())&&day.toISOString().startsWith(date)?date:undefined
 }
 
 function buildingInfo(p:Feature['properties'],integrated:boolean){
@@ -27,7 +40,9 @@ function buildingInfo(p:Feature['properties'],integrated:boolean){
   const below=/^\d{1,2}$/.test(basement)&&+basement>0?+basement:undefined
   const use=integrated?text(p?.usability):''
   const useCode=/^\d{5}$/.test(use)?use:undefined
-  return {name,road,floors,height,registered,below,useCode}
+  const base={name,road,floors,height,registered,below,useCode}
+  if(!integrated)return base
+  return {...base,area:floorArea(p?.archarea),totalArea:floorArea(p?.totalarea),approved:approvalDate(text(p?.useapr_day))}
 }
 
 export function toBuildings(features:Feature[],center:XY,layer:'LT_C_SPBD'|'LT_C_BLDGINFO'='LT_C_SPBD'){

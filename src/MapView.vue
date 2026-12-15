@@ -15,14 +15,30 @@ const props=defineProps<{features:Feature[],sheets?:Sheet[],statistics?:Feature[
 const emit=defineEmits<{click:[p:XY],status:[p:XY,z:number],error:[text:string],flat:[],extent:[box:number[]],identify:[id:string],pickFace:[id:number]}>()
 const StreetView=defineAsyncComponent(()=>import('./StreetView.vue'))
 const street=ref<XY>()
+const pickingStreet=ref(false)
+const picked=ref<{automatic:boolean,dataset:string}>()
+function pickStreet(automatic:boolean,dataset:string){
+  picked.value={automatic,dataset}
+  pickingStreet.value=true
+  street.value=undefined
+}
 const clock=ref<InstanceType<typeof SceneClock>>()
 function globeClick(p:XY){
+  if(pickingStreet.value){
+    pickingStreet.value=false
+    rainfall.value=false
+    street.value=p
+    return
+  }
   if(!clock.value?.takePick()){emit('click',p);return}
+  picked.value=undefined
   rainfall.value=true
   street.value=p
 }
 const rainfall=ref(window.location.hash==='#flood')
 function openStreet(flood=false){
+  picked.value=undefined
+  pickingStreet.value=false
   rainfall.value=flood
   street.value=focus()
 }
@@ -242,6 +258,7 @@ onMounted(()=>{
 watch(()=>props.statistics,rows=>{if(map)showOverlays(rows||[])})
 watch(()=>props.features,()=>{draw();globe?.draw(props.features,props.location)})
 watch(()=>[props.mode,props.token,props.three] as const,([m,k],[old,prior,was3D])=>{
+  if(!active.value||k!==prior){pickingStreet.value=false;picked.value=undefined}
   const crossing=(old==='예제')!==(m==='예제')
   if(globe&&(!active.value||k!==prior))stopGlobe()
   if(crossing){
@@ -279,8 +296,9 @@ onBeforeUnmount(()=>{animate=undefined;tagVisibility.disconnect();observer.disco
       <button aria-label="오른쪽 회전" title="오른쪽 30도 회전" @click="navigate(0,30)"><RotateCw/></button>
     </template>
   </div>
-  <StreetView v-if="three&&street" :center="street" :token="token" :real="active" :flood="rainfall" :terrain="sampleTerrain" :terrain-ready="ready&&!loading" @target="streetTarget" @original="originalStreet" @close="street=undefined"/>
-  <SceneClock ref="clock" v-if="three&&ready&&!loading" :key="String(active)" :real="active" :suspended="!!street" @frame="frame" @locate="locate" @simulate="openStreet(true)"/>
+  <button v-if="pickingStreet" class="street-pick" @click="openStreet()">거리 중심을 지도에서 누르세요 · 선택 취소</button>
+  <StreetView v-if="three&&street" :picked="picked" @pick="pickStreet" :center="street" :token="token" :real="active" :flood="rainfall" :terrain="sampleTerrain" :terrain-ready="ready&&!loading" @target="streetTarget" @original="originalStreet" @close="street=undefined"/>
+  <SceneClock ref="clock" v-show="!pickingStreet" v-if="three&&ready&&!loading" :key="String(active)" :real="active" :suspended="!!street||pickingStreet" @frame="frame" @locate="locate" @simulate="openStreet(true)"/>
   <div v-if="three" class="scene-tools" aria-label="3D 보기 설정">
     <select v-if="active" aria-label="전국 주요 시점" class="region" :disabled="loading" @change="region">
       <option value="" disabled selected>지역 이동</option>
@@ -291,3 +309,7 @@ onBeforeUnmount(()=>{animate=undefined;tagVisibility.disconnect();observer.disco
     <label>기울기<input aria-label="기울기" v-model.number="tilt" type="range" min="0" max="68" step="1"><span>{{tilt}}°</span></label>
   </div>
 </template>
+
+<style scoped>
+.street-pick{position:absolute;z-index:4;bottom:15%;left:50%;transform:translateX(-50%);background:var(--action);color:var(--paper);max-width:95%;white-space:normal}
+</style>
