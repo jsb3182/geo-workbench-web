@@ -1,11 +1,15 @@
 <script setup lang="ts">
-import {computed,ref,watch} from 'vue'
+import {computed,ref,shallowRef,watch} from 'vue'
 import {ChevronLeft,ChevronRight,Download,LocateFixed} from 'lucide-vue-next'
 import type {Revision,HistoryState} from './revisionHistory'
 import ParcelHistory from './ParcelHistory.vue'
+import {parcelHistory,type ParcelTrack} from './parcelHistory'
 
 const props=defineProps<{steps:Revision[],busy:boolean}>()
-const emit=defineEmits<{save:[],clear:[],jump:[face:number]}>()
+const emit=defineEmits<{save:[tracks?:ParcelTrack[]],clear:[],jump:[face:number]}>()
+// 보기 방식을 바꿔도 같은 항목을 가리키도록 이력과 선택을 함께 유지한다.
+const tracks=computed(()=>parcelHistory(props.steps))
+const picked=shallowRef(new Set<ParcelTrack>())
 const number=ref(props.steps.length),filter=ref<HistoryState|''>('')
 const confirming=ref(false),page=ref(0)
 const byParcel=ref(false),startRow=ref<number>()
@@ -17,7 +21,12 @@ const size=5
 const step=computed(()=>props.steps[number.value-1])
 const matches=computed(()=>filter.value?step.value.items.filter(i=>i.state===filter.value):step.value.items)
 const visible=computed(()=>matches.value.slice(page.value*size,(page.value+1)*size))
-watch(()=>props.steps,()=>{number.value=props.steps.length;filter.value='';page.value=0})
+watch(()=>props.steps,()=>{
+  number.value=props.steps.length
+  filter.value=''
+  page.value=0
+  picked.value=new Set()
+})
 watch([number,filter],()=>page.value=0)
 watch([number,filter,byParcel,()=>props.busy],()=>confirming.value=false)
 </script>
@@ -30,7 +39,8 @@ watch([number,filter,byParcel,()=>props.busy],()=>confirming.value=false)
         <button :aria-pressed="!byParcel" @click="byParcel=false">회차별 보기</button>
         <button :aria-pressed="byParcel" @click="!byParcel&&showParcels()">필지별 보기</button>
       </div>
-      <ParcelHistory v-if="byParcel" :steps="steps" :start-row="startRow" @jump="face=>emit('jump',face)"/>
+      <ParcelHistory v-if="byParcel" v-model:picked="picked" :tracks="tracks" :start-row="startRow" :busy="busy"
+        @jump="face=>emit('jump',face)" @save="emit('save',$event)"/>
       <template v-else>
         <div class="row">
           <label>비교 회차
@@ -74,7 +84,7 @@ watch([number,filter,byParcel,()=>props.busy],()=>confirming.value=false)
         </div>
       </template>
       <template v-else>
-        <p>저장할 때는 전체 이력이 포함됩니다. 탭을 닫으면 이력이 사라집니다. <a :href="'guides/spatial-analysis/#'+(byParcel?'parcel-history':'revision-history')" target="_blank" rel="noopener noreferrer">{{byParcel?'필지별 도움말':'판정 기준'}}</a></p>
+        <p><strong>전체 저장</strong>은 선택하지 않은 항목도 포함합니다. 탭을 닫기 전에 저장하세요. <a :href="'guides/spatial-analysis/#'+(byParcel?'selected-history':'revision-history')" target="_blank" rel="noopener noreferrer">{{byParcel?'저장 범위':'판정 기준'}}</a></p>
         <div class="row">
           <button :disabled="busy" @click="emit('save')"><Download/>수정 이력 엑셀 저장</button>
           <button :disabled="busy" @click="confirming=true">이력 지우기</button>

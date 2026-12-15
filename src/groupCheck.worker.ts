@@ -1,7 +1,8 @@
 import {checkGroupBook,issueWorkbook,type GroupCheck} from './groupCheck'
 import {compareIssues,changeWorkbook,reviewWorkbook,type GroupChanges,type ReviewedChange} from './groupChanges'
 import {trackRevision,HistoryLimitError,type RevisionHistory,type Revision} from './revisionHistory'
-import {historyWorkbook} from './historyWorkbook'
+import {historyWorkbook,selectedHistoryWorkbook} from './historyWorkbook'
+import type {ParcelTrack} from './parcelHistory'
 import type {SavedGroups} from './savedGroups'
 import {webLimit,type Layer} from './snap'
 import init from 'sql.js'
@@ -14,11 +15,12 @@ type SelectionTask={selected:ReviewedChange[]}&(
 )
 export type SelectionReport=SelectionTask['output']
 export type GroupTask={file:File,saved:SavedGroups,base?:GroupCheck,history?:RevisionHistory}
-  |{report:GroupResult}|{steps:Revision[]}|SelectionTask
+  |{report:GroupResult}|{steps:Revision[]}|{tracks:ParcelTrack[],rounds:number,output:'selectedHistory'}|SelectionTask
 export type GroupReply={result:GroupResult,history?:RevisionHistory,limit?:string}|Uint8Array|null
 
 async function exportReview(task:Exclude<GroupTask,{file:File}>){
   if('steps' in task)return historyWorkbook(task.steps)
+  if('tracks' in task)return selectedHistoryWorkbook(task.tracks,task.rounds)
   if('report' in task)return 'changes' in task.report?changeWorkbook(task.report):issueWorkbook(task.report.issues)
   if(task.output!=='groupParcels')return reviewWorkbook(task.selected)
   const SQL=await init({locateFile:()=>wasm})
