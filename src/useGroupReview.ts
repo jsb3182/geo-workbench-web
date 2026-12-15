@@ -2,11 +2,13 @@ import {markRaw,onBeforeUnmount,ref,type Ref} from 'vue'
 import {webBudget,webLimit} from './snap'
 import type {SavedGroups} from './savedGroups'
 import type {GroupCheck} from './groupCheck'
+import {createReview,type IssueReview} from './groupReview'
 import type {GroupResult,GroupTask} from './groupCheck.worker'
 
-export type GroupSession={base:GroupCheck,result?:GroupResult}
+export type GroupSession={base:GroupCheck,result?:GroupResult,review?:IssueReview}
+export type GroupReport='groupIssues'|'groupChanges'|'groupSelection'
 
-export function useGroupReview(session:Ref<GroupSession|undefined>,download:(bytes:Uint8Array,changes:boolean)=>void){
+export function useGroupReview(session:Ref<GroupSession|undefined>,download:(bytes:Uint8Array,report:GroupReport)=>void){
   const message=ref(''),busy=ref(false)
   let worker:Worker|undefined,timer:number|undefined
   function stop(){
@@ -22,7 +24,7 @@ export function useGroupReview(session:Ref<GroupSession|undefined>,download:(byt
     message.value=''
     const fail=()=>{
       stop()
-      message.value='report' in task?'검토표를 저장하지 못했습니다. 다시 시도하세요.':'엑셀을 확인하세요. 수식이나 매크로가 없는 선택 그룹 엑셀이 필요합니다.'
+      message.value='file' in task?'엑셀을 확인하세요. 수식이나 매크로가 없는 선택 그룹 엑셀이 필요합니다.':'검토표를 저장하지 못했습니다. 다시 시도하세요.'
     }
     try{
       busy.value=true
@@ -31,12 +33,12 @@ export function useGroupReview(session:Ref<GroupSession|undefined>,download:(byt
         if(worker!==current)return
         if(!data){fail();return}
         stop()
-        if('report' in task){
-          if(data instanceof Uint8Array)download(data,'changes' in task.report)
+        if(!('file' in task)){
+          if(data instanceof Uint8Array)download(data,'selected' in task?'groupSelection':'changes' in task.report?'groupChanges':'groupIssues')
           else fail()
         }else if(!(data instanceof Uint8Array)){
           const base='issues' in data?data:task.base
-          if(base)session.value=markRaw({base,result:data})
+          if(base)session.value=markRaw({base,result:data,review:'changes' in data?createReview(data):undefined})
         }
       }
       current.onerror=()=>{if(worker===current)fail()}
@@ -61,5 +63,9 @@ export function useGroupReview(session:Ref<GroupSession|undefined>,download:(byt
     const base=session.value?.base
     if(base)session.value=markRaw({base,result:base})
   }
-  return {compare,restore,busy,message,save:(report:GroupResult)=>run({report})}
+  function saveSelected(){
+    const review=session.value?.review
+    if(review?.selected.size&&!busy.value)run({selected:review.rows()})
+  }
+  return {compare,restore,busy,message,saveSelected,save:(report:GroupResult)=>run({report})}
 }
