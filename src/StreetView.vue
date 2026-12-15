@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import {computed,defineAsyncComponent,nextTick,onBeforeUnmount,onMounted,ref,shallowRef} from 'vue'
+import {computed,defineAsyncComponent,nextTick,onBeforeUnmount,onMounted,ref,shallowRef,watch} from 'vue'
 import {FolderOpen,ArrowLeft,Building2,Camera,Route,Layers,Footprints,Landmark,MapPinned,Moon,Pause,Play,Sun,X} from 'lucide-vue-next'
 import {seoul,type XY} from './geo'
 import {streets} from './sceneTime'
@@ -15,11 +15,13 @@ import {basin,terrainPoints,type District,type Terrain} from './floodModel'
 import FloodView from './FloodView.vue'
 import {practiceDistrict} from './floodPractice'
 
-const props=defineProps<{center:XY,token:string,real:boolean,flood:boolean,terrainReady:boolean,terrain:(points:XY[])=>Promise<Terrain>}>()
+const props=defineProps<{center:XY,picked?:{automatic:boolean,dataset:string},token:string,real:boolean,flood:boolean,terrainReady:boolean,terrain:(points:XY[])=>Promise<Terrain>}>()
 const IndoorView=defineAsyncComponent(()=>import('./IndoorView.vue'))
 const PanoramaView=defineAsyncComponent(()=>import('./PanoramaView.vue'))
 const district=shallowRef<District>()
-const dataset=ref('integrated')
+const dataset=ref(props.picked?.dataset??'integrated')
+const automatic=ref(props.picked?.automatic??true)
+const queued=ref(false)
 const details=ref('')
 const tool=ref<'route'|'photo'>()
 const indoor=ref(false),photo=shallowRef<File>()
@@ -45,12 +47,13 @@ function cancel(){
   if(photo.value||tool.value||indoor.value)closeTool()
   else emit('close')
 }
-const emit=defineEmits<{close:[],target:[point:XY],original:[point:XY]}>()
+const emit=defineEmits<{close:[],pick:[automatic:boolean,dataset:string],target:[point:XY],original:[point:XY]}>()
 const dialog=ref<HTMLDialogElement>(),host=ref<HTMLElement>()
 const views=[['도시 전경',Landmark],['거리 상세',Building2],['보행 시점',Footprints]] as const
 const active=ref<View>('거리 상세'),night=ref(false),available=ref(false),walking=ref(false)
 const playing=ref(!matchMedia('(prefers-reduced-motion: reduce)').matches)
 const selected=shallowRef<Building>(),source=ref(''),busy=ref(false),warning=ref('')
+const compact=ref(false)
 const cacheFile=ref<HTMLInputElement>()
 const cached=ref(false)
 const backdrops=computed<Backdrop[]>(()=>cached.value?['건물 타일','평면']:['위성영상','기본지도','지형'])
@@ -78,7 +81,7 @@ function view(next:View){
 function open(rows:Building[]|null,surface?:StreetSurface){
   warning.value=''
   try{
-    model=streetScene(host.value!,rows,b=>selected.value=b,surface,state=>path.value=state)
+    model=streetScene(host.value!,rows,b=>{compact.value=false;selected.value=b},surface,state=>path.value=state)
     if(surface?.cache){
       terrainLabel.value='평면 지형 · 기기에서만 처리'
       void changeMap('건물 타일')
@@ -96,7 +99,16 @@ const searching=ref(false),region=ref<keyof typeof streets|''>('')
 const kind=ref('place'),query=ref(''),results=shallowRef<Target[]>([]),chosen=shallowRef<Target>()
 const current=shallowRef<Target>({label:Math.hypot(props.center[0]-seoul[0],props.center[1]-seoul[1])<.0001?'서울 시청':'선택 지점',point:props.center})
 const target=computed<Target|undefined>(()=>searching.value?chosen.value:region.value?{point:streets[region.value],label:region.value}:current.value)
+// 처음 열거나 글자를 입력할 때는 조회하지 않는다. 지형 준비 중에는 마지막 선택만 보관한다.
+function autoLoad(){
+  queued.value=false
+  if(!props.real||props.flood||!automatic.value||!target.value||busy.value||closed||available.value)return
+  if(!props.terrainReady){queued.value=true;return}
+  void load()
+}
+watch(()=>props.terrainReady,ready=>{if(ready&&queued.value)autoLoad()})
 function resetSearch(){
+  queued.value=false
   chosen.value=undefined;results.value=[];warning.value=''
 }
 function switchMode(search:boolean){
@@ -117,10 +129,12 @@ async function find(){
   }catch(e){
     warning.value=e instanceof Error&&/^(주소를|장소를|브이월드)/.test(e.message)?e.message:'위치를 찾지 못했습니다. 지역명과 검색어를 확인하세요.'
   }finally{busy.value=false}
+  if(chosen.value)autoLoad()
 }
 async function loadCache(){
   const file=cacheFile.value?.files?.[0]
   if(busy.value||!file)return
+  queued.value=false
   cacheFile.value!.value=''
   busy.value=true;warning.value=''
   try{
@@ -159,10 +173,11 @@ function chooseAgain(){
 async function load(simulation=false){
   const place=target.value
   if(!place||busy.value)return
+  queued.value=false
   busy.value=true;warning.value=''
   try{
     const points=terrainPoints(place.point)
-    const [{buildings,layer,fallback},terrain]=await Promise.all([
+    const [{buildings,layer,fallback,viaWfs},terrain]=await Promise.all([
       streetBuildings(props.token,place.point,!simulation&&dataset.value==='integrated'),
       props.terrain(points).catch(error=>{if(simulation)throw error;return undefined})
     ])
@@ -176,7 +191,7 @@ async function load(simulation=false){
       return
     }
     if(!terrain&&!buildings.length)throw Error('주변에 표시할 지형과 건물이 없습니다. 다른 지점을 선택하세요.')
-    details.value=layer==='LT_C_BLDGINFO'?'통합건물정보 · 등록 높이 '+buildings.filter(b=>b.registered).length+'개':
+    details.value=layer==='LT_C_BLDGINFO'?(viaWfs?'통합건물 WFS':'통합건물정보')+' · 등록 높이 '+buildings.filter(b=>b.registered).length+'개':
       (fallback?'통합정보 미수신 · ':'')+'도로명주소 건물'
     open(buildings,{points,terrain,token:props.token})
     if(available.value){
@@ -189,6 +204,7 @@ async function load(simulation=false){
 }
 onMounted(()=>{
   dialog.value!.showModal()
+  if(props.picked)autoLoad()
   if(!props.real&&!props.flood)open(null)
 })
 onBeforeUnmount(()=>{closed=true;model?.dispose();dialog.value?.close()})
@@ -233,9 +249,10 @@ onBeforeUnmount(()=>{closed=true;model?.dispose();dialog.value?.close()})
           <div class="pick-mode">
             <button :aria-pressed="!searching" :disabled="busy" @click="switchMode(false)">지역 선택</button>
             <button :aria-pressed="searching" :disabled="busy" @click="switchMode(true)">주소·장소 검색</button>
+            <button v-if="!flood" :disabled="busy||!terrainReady" aria-label="지도에서 지점 선택" @click="emit('pick',automatic,dataset)">지도에서 선택</button>
           </div>
           <label v-if="!searching">지역 바로가기
-            <select v-model="region" :disabled="busy" @change="resetSearch">
+            <select v-model="region" :disabled="busy" @change="resetSearch();autoLoad()">
               <option value="">{{current.label}} (지도 중심)</option>
               <option v-for="(_,name) in streets" :key="name" :value="name">{{name}}</option>
             </select>
@@ -251,7 +268,7 @@ onBeforeUnmount(()=>{closed=true;model?.dispose();dialog.value?.close()})
               <button :disabled="busy||!query.trim()">검색</button>
             </div>
             <div v-if="results.length" class="matches">
-              <button type="button" v-for="(item,i) in results" :key="i" :disabled="busy" :aria-pressed="chosen===item" @click="chosen=item;warning=''">
+              <button type="button" v-for="(item,i) in results" :key="i" :disabled="busy" :aria-pressed="chosen===item" @click="chosen=item;warning='';autoLoad()">
                 {{item.label}}<span v-if="item.detail">{{item.detail}}</span>
               </button>
             </div>
@@ -263,32 +280,44 @@ onBeforeUnmount(()=>{closed=true;model?.dispose();dialog.value?.close()})
               <option value="address">도로명주소 건물 (층수 기준)</option>
             </select>
           </label>
-          <p class="caption">{{searching?'검색어는 검색할 때 브이월드로 보냅니다. ':''}}선택한 곳 주변 약 320m × 320m의 건물과 지형을 브이월드에서 직접 읽습니다. <template v-if="!flood">거리 상세에는 위성영상이 함께 표시됩니다.</template></p>
+          <label v-if="!flood" class="automatic">
+            <input type="checkbox" v-model="automatic" :disabled="busy" @change="queued=false">선택하면 자동으로 열기
+          </label>
+          <p v-if="queued" role="status">지형 준비가 끝나면 선택한 곳을 엽니다.</p>
+          <p class="caption">{{searching?'검색어는 검색할 때 브이월드로 보냅니다. ':''}}선택한 곳 주변 약 320m × 320m의 건물과 지형을 브이월드에서 직접 읽습니다.</p>
           <p v-if="flood" class="caption">같은 지형에서 두 가지 강우 조건을 비교하고 시간별 집계를 저장합니다. 합성 지형은 QGIS용 격자도 저장할 수 있습니다. 재난 예보나 대피 판단에 사용하지 마세요.</p>
-          <p v-else class="caption">학교나 주변 장소를 찾은 뒤 통학로를 직접 그릴 수 있습니다. 통합정보 미수신 시 도로명주소 건물을 조회합니다. 높이가 없으면 층당 3.2m로 추정하며 외벽은 가상입니다.</p>
+          <p v-else class="caption">파일 없이 통합건물 WFS를 조회하고, 자료가 없으면 도로명주소 건물을 사용합니다. 등록 높이가 없으면 층당 3.2m로 추정합니다. 외벽과 지붕 마감은 가상입니다.</p>
         </template>
         <p v-if="!real&&flood" class="caption">수림동의 합성 지형에서 강우 조건을 비교하고 QGIS용 격자를 저장할 수 있습니다. 실제 지형은 <a href="https://geo-workbench-33r.pages.dev/#flood" target="_blank" rel="noopener noreferrer">운영 지도</a>에서 확인하세요.</p>
         <div v-if="!flood" class="cache-open">
           <button :disabled="busy" @click="cacheFile?.click()"><FolderOpen/>GeoServer 캐시 열기</button>
-          <span>건물과 평면 타일을 기기에서만 엽니다. <a href="guides/spatial-analysis/#building-cache" target="_blank" rel="noopener noreferrer">캐시 만들기</a></span>
+          <span>선택 사항 · 파일은 기기에서만 엽니다. <a href="guides/spatial-analysis/#building-cache" target="_blank" rel="noopener noreferrer">캐시 만들기</a></span>
         </div>
         <p v-if="warning" role="alert">{{warning}}</p>
         <div v-if="real" class="choices">
           <button v-if="!flood" class="primary" :disabled="busy||!target||!terrainReady" @click="load()">{{busy?'조회 중…':'브이월드 건물 불러오기'}}</button>
           <button :class="flood?'primary':'preview'" :disabled="busy||!target||!terrainReady" @click="load(true)">{{busy?'자료 조회 중…':terrainReady?'침수 시뮬레이션 시작':'지형 준비 중…'}}</button>
-          <button v-if="!flood" class="preview" :disabled="busy" @click="open(null)">가상 거리 보기</button>
+          <button v-if="!flood" class="preview" :disabled="busy" @click="queued=false;open(null)">가상 거리 보기</button>
         </div>
         <button v-if="flood" :disabled="busy" class="practice" @click="district=practiceDistrict()">합성 지형으로 연습</button>
       </div>
       <template v-else>
         <div v-if="selected" class="panel info" role="status">
-          <div>
+          <div v-if="compact">
+            <strong>{{selected.name||'이름 미등록 건물'}}</strong>
+            <button class="zoom-in" @click="compact=false">건물 정보 펼치기</button>
+          </div>
+          <div v-else>
             <strong>{{selected.name||'이름 미등록 건물'}}</strong>
             <span v-if="selected.road">{{selected.road}}</span>
             <span v-if="selected.floors||selected.below">{{selected.floors?'지상 '+selected.floors+'층':''}} {{selected.below?'지하 '+selected.below+'층':''}}</span>
             <span v-if="selected.height">{{selected.registered?'등록 높이':source?'높이 추정':'예제 높이'}} {{selected.height.toFixed(1)}}m</span>
             <span v-else>높이와 지상 층수가 없어 윤곽만 표시합니다.</span>
+            <span v-if="selected.area">건축면적 {{selected.area.toLocaleString('ko-KR',{maximumFractionDigits:2})}}㎡</span>
+            <span v-if="selected.totalArea">연면적 {{selected.totalArea.toLocaleString('ko-KR',{maximumFractionDigits:2})}}㎡</span>
+            <span v-if="selected.approved">사용승인 {{selected.approved}}</span>
             <span v-if="selected.useCode">건물용도 코드 {{selected.useCode}}</span>
+            <button v-if="source&&!tool" class="zoom-in" @click="active='거리 상세';compact=true;model?.focus()">건물 확대</button>
           </div>
           <button aria-label="건물 정보 닫기" @click="model?.clear()"><X/></button>
         </div>
@@ -365,7 +394,8 @@ button{font-size:14px;padding:8px 12px}
 .actions button[aria-pressed=true]{background:var(--action);color:var(--paper)}
 .tip{display:inline-block;background:var(--scene-panel);color:var(--scene-white);padding:4px 12px;border-radius:4px;font-size:13px;margin-top:8px}
 .tip span{margin-left:12px;border-left:1px solid var(--scene-edge);padding-left:12px}
-.info{position:absolute;top:136px;right:16px;max-width:calc(100% - 32px);overflow-wrap:anywhere;padding:12px}
+.info .zoom-in{color:var(--action);background:var(--selected);margin-top:8px}
+.info{position:absolute;top:156px;max-height:calc(100% - 330px);overflow:auto;align-items:flex-start;right:16px;max-width:calc(100% - 32px);overflow-wrap:anywhere;padding:12px}
 @media(max-width:650px){
   .street-head{top:8px;left:8px;right:8px}
   .info{right:8px;top:100px}
@@ -379,7 +409,10 @@ button{font-size:14px;padding:8px 12px}
 @media(max-height:440px){.tip{display:none}.dock{bottom:4px}.street-head{top:4px}}
 .pick-mode,.find{display:flex;gap:8px;align-items:center}
 .pick-mode{margin:20px 0 16px}
-.pick-mode button{flex:1}
+.pick-mode button{flex:1;padding-inline:4px}
+.prompt .automatic{display:flex;align-items:center;gap:8px;margin-top:12px;cursor:pointer}
+.prompt .automatic input{width:17px;height:17px;min-height:0;accent-color:var(--action)}
+@media(max-width:410px){.pick-mode{gap:4px}.pick-mode button{white-space:normal;word-break:keep-all;padding:4px;min-height:46px}}
 .pick-mode button[aria-pressed=true],.matches button[aria-pressed=true]{color:var(--action);border-color:var(--action);background:var(--selected)}
 .prompt select,.prompt input{font-size:14px;padding:8px;min-height:40px;margin:0}
 .prompt label select{margin-top:8px}
@@ -410,7 +443,8 @@ button{font-size:14px;padding:8px 12px}
   .street-head .back{flex-direction:column;gap:4px}
   .source{max-width:calc(100% - 136px);padding:8px}
   .cartography{top:144px;left:8px;gap:4px}
-  .info{top:228px;max-height:23vh;overflow:auto}
+  .info{top:224px;max-height:min(36vh,calc(100% - 400px));overflow:auto}
+  .cartography:has(.notice-text)~.info{top:256px;max-height:max(90px,calc(100% - 440px))}
   .base-options button{font-size:12px;padding:4px 8px;min-height:32px}
 }
 @media(max-height:530px){
@@ -418,13 +452,13 @@ button{font-size:14px;padding:8px 12px}
   .cartography{top:56px;left:8px}
   .street-head .back{flex-direction:row;flex-shrink:1}
   .base-options button{min-height:28px;padding:4px}
-  .info{top:144px;max-height:24vh;overflow:auto}
+  .info,.cartography:has(.notice-text)~.info{top:144px;max-height:24vh;overflow:auto}
 }
 @media(max-width:620px) and (max-height:530px){
   .street-head .back{flex-direction:column}
   .street-head .back button{min-height:28px;padding:4px}
   .cartography{top:112px}
-  .info{top:104px;z-index:1;max-height:22vh}
+  .info,.cartography:has(.notice-text)~.info{top:104px;z-index:1;max-height:22vh}
   .actions{gap:0;padding:2px}
   .actions button{padding:4px;min-height:30px}
 }

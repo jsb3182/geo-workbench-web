@@ -83,6 +83,8 @@ export function streetScene(host:HTMLElement,buildings:Building[]|null,select:(b
   let mark:T.Mesh|undefined
   function clear(){
     if(mark)group.remove(mark)
+    focused=false
+    highlight.opacity=.55
     mark=undefined;select();invalidate()
   }
   const path=schoolPath(city.footprints.map(f=>f.data),ground?half:115)
@@ -196,6 +198,29 @@ export function streetScene(host:HTMLElement,buildings:Building[]|null,select:(b
     }
     invalidate()
   }
+  let focused=false
+  function frameBuilding(){
+    if(!mark||!ground||path.mode!=='street')return
+    const bounds=new T.Box3().setFromObject(mark)
+    // 지도 가장자리에서는 잘리지 않고 보이는 부분을 중심에 둔다.
+    bounds.min.x=Math.max(-half,bounds.min.x);bounds.max.x=Math.min(half,bounds.max.x)
+    bounds.min.z=Math.max(-half,bounds.min.z);bounds.max.z=Math.min(half,bounds.max.z)
+    if(bounds.isEmpty())return
+    bounds.getCenter(controls.target)
+    const angle=Math.atan(Math.tan(T.MathUtils.degToRad(camera.fov/2))*Math.min(1,camera.aspect))
+    const radius=bounds.getSize(new T.Vector3()).length()/2
+    const distance=T.MathUtils.clamp(1.29*radius/Math.sin(angle),12,controls.maxDistance)
+    camera.position.copy(controls.target).addScaledVector(new T.Vector3(.55,.78,1).normalize(),distance)
+    fog.near=Math.max(fog.near,distance);fog.far=fog.near+360
+    controls.update();invalidate()
+  }
+  function focus(){
+    if(!mark||!ground||path.mode!=='street')return
+    preset('거리 상세')
+    focused=true
+    highlight.opacity=.2
+    resize()
+  }
   function night(on:boolean){
     sky.material.uniforms.sky.value.set(on?'#233769':'#70b9ec')
     fog.color.set(on?'#efab95':'#edf3fa')
@@ -214,7 +239,9 @@ export function streetScene(host:HTMLElement,buildings:Building[]|null,select:(b
     }
     camera.aspect=w/h
     camera.fov=view==='도시 전경'?Math.max(52,2*Math.atan(.6/camera.aspect)*180/Math.PI):52
-    camera.updateProjectionMatrix();invalidate()
+    camera.updateProjectionMatrix()
+    if(focused)frameBuilding()
+    invalidate()
   }
   function draw(now:number){
     raf=0
@@ -260,7 +287,7 @@ export function streetScene(host:HTMLElement,buildings:Building[]|null,select:(b
   return {
     hasTerrain:!!surface?.terrain,hasBuildings:city.footprints.length>0,canWalk:!!trail,night,clear,layer:ground?.layer,
     buildings(on:boolean){group.visible=on;renderer.shadowMap.needsUpdate=true;clear()},
-    route,seek,
+    route,seek,focus,
     view(next:View){
       if(path.mode!=='street'){path.action('exit');drawing(false);publish()}
       clear();preset(next);resize()
