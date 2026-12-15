@@ -14,6 +14,11 @@ export const rowNumber=(n:unknown):n is number=>positive(n)&&Number.isSafeIntege
 
 // 한 행이라도 불일치하면 일반 경계 레이어만 유지하고 잘못된 합계는 표시하지 않는다.
 export function restoreGroups(layer:Layer):SavedGroups{
+  return validatedGroups(layer).saved
+}
+
+// 내보낼 때 면적을 검증한 바로 그 도형을 재사용한다. 복원 화면에는 도형을 보관하지 않는다.
+export function validatedGroups(layer:Layer){
   const rows=layer.rows
   if(!rows?.length||rows.length!==layer.faces.length||rows.length>webBudget.features||layer.warning||!layer.xyOnly)
     throw Error('그룹별 2차원 필지와 원본 행을 확인하세요.')
@@ -53,5 +58,6 @@ export function restoreGroups(layer:Layer):SavedGroups{
     overlap+=amount
   }
   if(!Number.isFinite(area+overlap))throw Error('그룹의 면적 합계를 확인하세요.')
-  return {from,to,count:rows.length,area,overlap,groups:[...groups.values()].sort((a,b)=>a.no-b.no),records}
+  const saved:SavedGroups={from,to,count:rows.length,area,overlap,groups:[...groups.values()].sort((a,b)=>a.no-b.no),records}
+  return {saved,faces}
 }
