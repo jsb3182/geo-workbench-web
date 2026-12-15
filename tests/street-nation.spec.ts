@@ -47,6 +47,7 @@ async function streetFixture(page:Page,baseURL:string|undefined,start:string){
   await page.addInitScript(()=>{
     const requests:string[]=[]
     ;(window as any).requests=requests
+    ;(window as any).layers=[]
     const d=Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype,'srcdoc')!
     Object.defineProperty(HTMLIFrameElement.prototype,'srcdoc',{...d,set(html:string){
       if(!html.includes('api.vworld.kr/req/'))return d.set!.call(this,html)
@@ -55,11 +56,14 @@ async function streetFixture(page:Page,baseURL:string|undefined,start:string){
       requests.push(box||q.get('type')||'')
       const response:any={status:'OK'}
       const point={x:'126.55',y:'33.25'}
-      if(box){
+      if(box)(window as any).layers.push(q.get('data'))
+      if(q.get('data')==='LT_C_DESCH'){
+        response.result={featureCollection:{features:[{geometry:{type:'Polygon',coordinates:[]},properties:{hakgudo_nm:'예시학구',edu_nm:'교육지원청'}}]}}
+      }else if(box){
         const [w,s,e,n]=box.slice(4,-1).split(',').map(Number)
         const x=(w+e)/2+.00007,z=(s+n)/2,a=.00015
         const ring=[[x-a,z-a],[x+a,z-a],[x+a,z+a],[x-a,z+a],[x-a,z-a]]
-        response.result={featureCollection:{features:[{geometry:{type:'Polygon',coordinates:[ring]},properties:{gro_flo_co:3,rd_nm:'가상길',buld_nm:'건물 예시'}}]}}
+        response.result={featureCollection:{features:[{geometry:{type:'Polygon',coordinates:[ring]},properties:q.get('data')==='LT_C_BLDGINFO'?{grnd_flr:3,height:12.6,bld_nm:'건물 예시'}:{gro_flo_co:3,rd_nm:'가상길',buld_nm:'건물 예시'}}]}}
       }else if(q.get('query')==='없는장소')response.status='NOT_FOUND'
       else if(q.get('query'))response.result={items:[{title:'서귀포 예시',point,address:{road:'가상길 5'}}]}
       else response.result={point}
@@ -152,6 +156,7 @@ test('거리 실제 지형과 위성·기본지도 전환, 건물 표시, 원본
   await streetFixture(page,baseURL,'street')
   const modal=page.getByRole('dialog',{name:'3D 거리 상세'})
   const btn=(name:string)=>modal.getByRole('button',{name,exact:true})
+  await modal.getByLabel('건물 자료').selectOption('address')
   const calls:string[]=[]
   const tile=await page.evaluate(()=>{
     const canvas=document.createElement('canvas')
@@ -277,4 +282,43 @@ test('브이월드 비교는 구역을 다시 요청하지 않고 요약에 검�
   expect(areas).not.toMatch(/서울 시청|가상길|건물 예시|https?:|BOX\(/)
   expect(await page.evaluate(()=>(window as any).requests.length)).toBe(1)
   expect(text).not.toMatch(/서울 시청|가상길|건물 예시|https?:|BOX\(/)
+})
+
+test('통합건물 높이를 반영하고 사용자가 요청한 중심 학구와 로드뷰 한 지점만 연결한다',async({page,baseURL})=>{
+  await streetFixture(page,baseURL,'street')
+  const modal=page.getByRole('dialog',{name:'3D 거리 상세'})
+  const btn=(name:string)=>modal.getByRole('button',{name,exact:true})
+  await modal.getByLabel('지역 바로가기').selectOption({label:'부산 해운대'})
+  await btn('브이월드 건물 불러오기').click()
+  await expect(modal.locator('.source')).toContainText('등록 높이 1개',{timeout:15000})
+  const canvas=modal.locator('.viewport canvas')
+  await canvas.click({position:{x:440,y:280}})
+  await expect(modal.locator('.info')).toContainText('등록 높이 12.6m')
+  await btn('거리뷰').click()
+  await expect(modal.getByLabel('로드뷰 위치')).toHaveValue('building')
+  await btn('건물 정보 닫기').click()
+  await expect(modal.getByLabel('로드뷰 위치')).toHaveValue('center')
+  await btn('거리뷰 닫기').click()
+  await btn('통학로').click()
+  await canvas.click({position:{x:440,y:280}})
+  await expect(modal.getByRole('region',{name:'통학로 거리'})).toContainText('외벽')
+  await canvas.click({position:{x:330,y:341}})
+  await canvas.click({position:{x:550,y:341}})
+  await btn('그리기 완료').click()
+  await expect(modal.getByRole('region',{name:'통학로 거리'})).toContainText('2점')
+  await btn('초등 통학구역').click()
+  await expect(modal.getByText(/예시학구/)).toBeVisible()
+  expect(await page.evaluate(()=>(window as any).requests.at(-1))).toBe('POINT(129.1603000 35.1587000)')
+  expect(await page.evaluate(()=>(window as any).layers)).toEqual(['LT_C_BLDGINFO','LT_C_DESCH'])
+  await btn('거리뷰').click()
+  await modal.getByLabel('로드뷰 위치').selectOption('end')
+  await page.evaluate(()=>{(window as any).open=(...args:unknown[])=>{(window as any).opened=args}})
+  await btn('카카오 로드뷰 열기').click()
+  const [url,target,policy]=await page.evaluate(()=>(window as any).opened)
+  expect(url).toMatch(/^https:\/\/map\.kakao\.com\/link\/roadview\/35\.\d{6},129\.\d{6}$/)
+  expect(target).toBe('_blank')
+  expect(policy).toBe('noopener,noreferrer')
+  await btn('거리뷰 닫기').click()
+  await btn('다른 지역').click()
+  await expect(modal.getByRole('region',{name:'통학로 거리'})).toHaveCount(0)
 })

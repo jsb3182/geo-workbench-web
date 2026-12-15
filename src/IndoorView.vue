@@ -224,7 +224,7 @@ code{font:13px var(--number);color:var(--action)}
 .sources a{color:var(--action);min-height:32px}
 .sources svg.lucide{width:14px;height:14px}
 @media(max-width:600px){
-  .indoor-head,.files,.options,.readout,.sources{padding:8px;gap:6px}
+  .indoor-head,.files,.options,.readout,.sources{padding:8px;gap:8px}
   .files button,.options button,.options select{padding:8px;min-height:40px;font-size:13px}
   .files span{margin-left:0;font-size:13px}
   .options select:first-child{flex:1 1 74px}

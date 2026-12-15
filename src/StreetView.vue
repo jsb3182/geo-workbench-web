@@ -1,10 +1,13 @@
 <script setup lang="ts">
-import {computed,onBeforeUnmount,onMounted,ref,shallowRef} from 'vue'
-import {ArrowLeft,Building2,Footprints,Landmark,MapPinned,Moon,Pause,Play,Sun,X} from 'lucide-vue-next'
+import {computed,defineAsyncComponent,nextTick,onBeforeUnmount,onMounted,ref,shallowRef} from 'vue'
+import {ArrowLeft,Building2,Camera,Route,Layers,Footprints,Landmark,MapPinned,Moon,Pause,Play,Sun,X} from 'lucide-vue-next'
 import {seoul,type XY} from './geo'
 import {streets} from './sceneTime'
-import {addressLookup,dataLookup,placeLookup} from './vworld'
-import {streetBox,toBuildings,type Building} from './streetData'
+import {addressLookup,placeLookup} from './vworld'
+import type {Building} from './streetData'
+import {streetBuildings} from './streetSources'
+import type {RouteState} from './schoolPath'
+import StreetTools from './StreetTools.vue'
 import {streetScene,type View} from './streetScene'
 import {buildingPoint} from './streetGround'
 import type {StreetSurface,Backdrop} from './streetMap'
@@ -13,7 +16,35 @@ import FloodView from './FloodView.vue'
 import {practiceDistrict} from './floodPractice'
 
 const props=defineProps<{center:XY,token:string,real:boolean,flood:boolean,terrainReady:boolean,terrain:(points:XY[])=>Promise<Terrain>}>()
+const IndoorView=defineAsyncComponent(()=>import('./IndoorView.vue'))
+const PanoramaView=defineAsyncComponent(()=>import('./PanoramaView.vue'))
 const district=shallowRef<District>()
+const dataset=ref('integrated')
+const details=ref('')
+const tool=ref<'route'|'photo'>()
+const indoor=ref(false),photo=shallowRef<File>()
+const path=shallowRef<RouteState>({points:[],length:0,distance:0,walking:false,editing:false,message:''})
+let lastFocus:HTMLElement|undefined
+function showTool(next:'route'|'photo'|'indoor'){
+  lastFocus=document.activeElement as HTMLElement
+  model?.play(false)
+  if(next==='indoor')indoor.value=true
+  else{
+    tool.value=next
+    if(next==='route')model?.route('edit')
+  }
+}
+function closeTool(){
+  if(photo.value){photo.value=undefined;return}
+  if(tool.value==='route'){model?.route('exit');active.value='거리 상세'}
+  tool.value=undefined;indoor.value=false
+  model?.play(playing.value)
+  nextTick(()=>lastFocus?.focus({preventScroll:true}))
+}
+function cancel(){
+  if(photo.value||tool.value||indoor.value)closeTool()
+  else emit('close')
+}
 const emit=defineEmits<{close:[],target:[point:XY],original:[point:XY]}>()
 const dialog=ref<HTMLDialogElement>(),host=ref<HTMLElement>()
 const views=[['도시 전경',Landmark],['거리 상세',Building2],['보행 시점',Footprints]] as const
@@ -44,7 +75,7 @@ function view(next:View){
 function open(rows:Building[]|null,surface?:StreetSurface){
   warning.value=''
   try{
-    model=streetScene(host.value!,rows,b=>selected.value=b,surface)
+    model=streetScene(host.value!,rows,b=>selected.value=b,surface,state=>path.value=state)
     if(surface){
       terrainLabel.value=surface.terrain?'브이월드 지형 L'+surface.terrain.level:'지형 미수신 (평면 표시)'
       void changeMap('위성영상')
@@ -83,6 +114,8 @@ async function find(){
 }
 function chooseAgain(){
   district.value=undefined
+  tool.value=undefined;photo.value=undefined;indoor.value=false;details.value=''
+  path.value={points:[],length:0,distance:0,walking:false,editing:false,message:''}
   revision++
   visible.value=true;terrainLabel.value=mapNotice.value='';background.value='지형'
   model?.dispose();model=undefined
@@ -98,13 +131,11 @@ async function load(simulation=false){
   busy.value=true;warning.value=''
   try{
     const points=terrainPoints(place.point)
-    const [rows,terrain]=await Promise.all([
-      dataLookup(props.token,'LT_C_SPBD',{geomFilter:streetBox(place.point)},1000),
+    const [{buildings,layer,fallback},terrain]=await Promise.all([
+      streetBuildings(props.token,place.point,!simulation&&dataset.value==='integrated'),
       props.terrain(points).catch(error=>{if(simulation)throw error;return undefined})
     ])
     if(closed)return
-    if(rows.length>=1000)throw Error('건물 수가 조회 한도에 도달했습니다. 위치를 조금 옮겨 주세요.')
-    const buildings=rows.length?toBuildings(rows,place.point):[]
     if(simulation){
       if(!terrain)throw Error('지형 높이를 확인할 수 없습니다.')
       const field=basin(terrain.heights,buildings)
@@ -114,6 +145,8 @@ async function load(simulation=false){
       return
     }
     if(!terrain&&!buildings.length)throw Error('주변에 표시할 지형과 건물이 없습니다. 다른 지점을 선택하세요.')
+    details.value=layer==='LT_C_BLDGINFO'?'통합건물정보 · 등록 높이 '+buildings.filter(b=>b.registered).length+'개':
+      (fallback?'통합정보 미수신 · ':'')+'도로명주소 건물'
     open(buildings,{points,terrain,token:props.token})
     if(available.value){
       current.value=place
@@ -132,10 +165,11 @@ onBeforeUnmount(()=>{closed=true;model?.dispose();dialog.value?.close()})
 
 <template>
   <Teleport to="body">
-    <dialog ref="dialog" class="street-dialog" aria-label="3D 거리 상세" @cancel.prevent="emit('close')">
+    <dialog ref="dialog" class="street-dialog" aria-label="3D 거리 상세" @cancel.prevent="cancel">
       <FloodView v-if="district" :district="district" :label="district.source==='practice'?'수림동 합성 지형':current.label" @choose="chooseAgain" @close="emit('close')"/>
       <template v-else>
-      <div ref="host" class="viewport"></div>
+      <div class="scene-frame" :inert="indoor||!!photo">
+      <div ref="host" class="viewport" :class="{drawing:tool==='route'&&path.editing}"></div>
       <div class="street-head">
         <div class="back">
           <button class="panel" @click="emit('close')"><ArrowLeft/>지도 복귀</button>
@@ -146,8 +180,8 @@ onBeforeUnmount(()=>{closed=true;model?.dispose();dialog.value?.close()})
           <strong>{{source?current.label:'수림동 가상 거리'}}</strong>
           <span v-if="source">{{source}}</span>
           <span v-if="source">{{terrainLabel}}</span>
-          <span v-if="source">층당 3.2m 추정 · 가상 외벽</span>
-          <span>{{walking?'가상 보행':'보행 공간 부족'}}</span>
+          <span v-if="source">{{details}}</span>
+          <span>{{tool==='route'?'직접 그린 통학로':walking?'가상 보행':'보행 공간 부족'}}</span>
         </div>
       </div>
       <div v-if="available&&source" class="cartography">
@@ -188,9 +222,15 @@ onBeforeUnmount(()=>{closed=true;model?.dispose();dialog.value?.close()})
             </div>
             <p v-if="chosen" role="status">선택한 위치 <strong>{{chosen.label}}</strong></p>
           </form>
+          <label v-if="!flood" class="dataset">건물 자료
+            <select v-model="dataset" aria-label="건물 자료" :disabled="busy">
+              <option value="integrated">통합건물정보 (등록 높이 우선)</option>
+              <option value="address">도로명주소 건물 (층수 기준)</option>
+            </select>
+          </label>
           <p class="caption">{{searching?'검색어는 검색할 때 브이월드로 보냅니다. ':''}}선택한 곳 주변 약 320m × 320m의 건물과 지형을 브이월드에서 직접 읽습니다. <template v-if="!flood">거리 상세에는 위성영상이 함께 표시됩니다.</template></p>
           <p v-if="flood" class="caption">같은 지형에서 두 가지 강우 조건을 비교하고 시간별 집계를 저장합니다. 합성 지형은 QGIS용 격자도 저장할 수 있습니다. 재난 예보나 대피 판단에 사용하지 마세요.</p>
-          <p v-else class="caption">층수가 없는 건물은 윤곽만 표시합니다. 외벽과 보행은 가상 표현이며 실제 보행 경로와 다릅니다.</p>
+          <p v-else class="caption">학교나 주변 장소를 찾은 뒤 통학로를 직접 그릴 수 있습니다. 통합정보 미수신 시 도로명주소 건물을 조회합니다. 높이가 없으면 층당 3.2m로 추정하며 외벽은 가상입니다.</p>
         </template>
         <p v-if="!real&&flood" class="caption">수림동의 합성 지형에서 강우 조건을 비교하고 QGIS용 격자를 저장할 수 있습니다. 실제 지형은 <a href="https://geo-workbench-33r.pages.dev/#flood" target="_blank" rel="noopener noreferrer">운영 지도</a>에서 확인하세요.</p>
         <p v-if="warning" role="alert">{{warning}}</p>
@@ -206,12 +246,22 @@ onBeforeUnmount(()=>{closed=true;model?.dispose();dialog.value?.close()})
           <div>
             <strong>{{selected.name||'이름 미등록 건물'}}</strong>
             <span v-if="selected.road">{{selected.road}}</span>
-            <span v-if="selected.floors">지상 {{selected.floors}}층 ({{source?'높이 추정':'예제 높이'}} {{selected.height?.toFixed(1)}}m)</span>
-            <span v-else>층수가 없어 바닥 윤곽만 표시합니다.</span>
+            <span v-if="selected.floors||selected.below">{{selected.floors?'지상 '+selected.floors+'층':''}} {{selected.below?'지하 '+selected.below+'층':''}}</span>
+            <span v-if="selected.height">{{selected.registered?'등록 높이':source?'높이 추정':'예제 높이'}} {{selected.height.toFixed(1)}}m</span>
+            <span v-else>높이와 지상 층수가 없어 윤곽만 표시합니다.</span>
+            <span v-if="selected.useCode">건물용도 코드 {{selected.useCode}}</span>
           </div>
           <button aria-label="건물 정보 닫기" @click="model?.clear()"><X/></button>
         </div>
-        <div class="dock">
+        <StreetTools v-if="tool" :mode="tool" :path="path" :center="current.point" :real="!!source" :token="token"
+          :building="source&&selected?buildingPoint(current.point,selected):undefined"
+          @close="closeTool" @action="name=>model?.route(name)" @seek="n=>model?.seek(n)" @photo="file=>photo=file"/>
+        <div v-else class="dock">
+          <div class="panel places-tools" role="group" aria-label="거리 탐색">
+            <button @click="showTool('route')"><Route/>통학로</button>
+            <button @click="showTool('indoor')"><Layers/>실내지도</button>
+            <button @click="showTool('photo')"><Camera/>거리뷰</button>
+          </div>
           <div class="panel actions">
             <div class="view-modes">
               <button v-for="[name,icon] in views" :key="name" :aria-pressed="active===name" :disabled="name==='보행 시점'&&!walking" @click="view(name)">
@@ -226,6 +276,9 @@ onBeforeUnmount(()=>{closed=true;model?.dispose();dialog.value?.close()})
           <span class="tip">{{active==='보행 시점'?'보행 눈높이 1.65m':'드래그로 회전하고 휠로 확대'}}<span v-if="visible&&(!source||model?.hasBuildings)">건물을 눌러 층수 확인</span></span>
         </div>
       </template>
+      </div>
+      <IndoorView v-if="indoor" @close="closeTool"/>
+      <PanoramaView v-if="photo" :file="photo" @close="closeTool"/>
       </template>
     </dialog>
   </Teleport>
@@ -235,6 +288,15 @@ onBeforeUnmount(()=>{closed=true;model?.dispose();dialog.value?.close()})
 .street-dialog{position:fixed;inset:0;max-width:none;max-height:none;width:100%;height:100%;padding:0;margin:0;border:0;border-radius:0;overflow:hidden;background:var(--scene-menu);color:var(--scene-white);font:14px var(--body)}
 .viewport{position:absolute;inset:0;cursor:grab}
 .viewport:active{cursor:grabbing}
+.viewport.drawing{cursor:crosshair}
+.scene-frame{position:absolute;inset:0}
+.dataset{display:block;margin-top:12px}
+.places-tools{display:inline-flex;padding:4px;margin-bottom:8px;gap:4px}
+.places-tools button{border:none;padding-inline:8px}
+@media(max-width:650px),(max-height:530px){
+  .places-tools{margin-bottom:4px;padding:0}
+  .places-tools button{min-height:32px}
+}
 .panel{color:var(--ink);box-shadow:0 4px 16px var(--scene-shadow);border:1px solid var(--edge);background:var(--paper);border-radius:8px}
 .street-head,.info,.choices,.actions,.view-modes,.time-modes,h2{display:flex;align-items:center;gap:8px}
 .street-head{position:absolute;top:16px;left:16px;right:16px;justify-content:space-between;align-items:flex-start;pointer-events:none}
@@ -305,7 +367,7 @@ button{font-size:14px;padding:8px 12px}
   .street-head .back{flex-direction:column;gap:4px}
   .source{max-width:calc(100% - 136px);padding:8px}
   .cartography{top:144px;left:8px;gap:4px}
-  .info{top:236px;max-height:28vh;overflow:auto}
+  .info{top:228px;max-height:23vh;overflow:auto}
   .base-options button{font-size:12px;padding:4px 8px;min-height:32px}
 }
 @media(max-height:530px){
