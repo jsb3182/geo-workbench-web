@@ -1,7 +1,7 @@
 import type {Feature,Polygon} from 'geojson'
 import {xy,type XY} from './geo'
 
-export type Building={rings:XY[][],floors:number|null,height:number|null,name:string,road?:string}
+export type Building={rings:XY[][],floors:number|null,height:number|null,name:string,road?:string,registered?:boolean,below?:number,useCode?:string}
 export type Path={x:number,z:number,dx:number,dz:number}
 
 export function streetBox(center:XY){
@@ -13,17 +13,31 @@ export function streetBox(center:XY){
   return 'BOX('+[Math.min(...xs),Math.min(...ys),Math.max(...xs),Math.max(...ys)].map(v=>v.toFixed(7)).join(',')+')'
 }
 
-export function toBuildings(features:Feature[],center:XY){
+function buildingInfo(p:Feature['properties'],integrated:boolean){
+  const text=(v:unknown)=>typeof v==='string'||typeof v==='number'?String(v).trim().slice(0,64):''
+  const raw=text(integrated?p?.grnd_flr:p?.gro_flo_co)
+  const floors=/^\d{1,3}$/.test(raw)&&+raw>0&&+raw<=200?+raw:null
+  const names=integrated?[text(p?.bld_nm),text(p?.dong_nm)]:[text(p?.buld_nm)]
+  const name=[...new Set(names.filter(Boolean))].join(' ').slice(0,80)
+  const road=integrated?'':text(p?.rd_nm)
+  const h=integrated?text(p?.height):''
+  const registered=/^\d{1,4}(?:\.\d+)?$/.test(h)&&+h>=.5&&+h<=1000
+  const height=registered?+h:floors?floors*3.2:null
+  const basement=text(integrated?p?.ugrnd_flr:p?.und_flo_co)
+  const below=/^\d{1,2}$/.test(basement)&&+basement>0?+basement:undefined
+  const use=integrated?text(p?.usability):''
+  const useCode=/^\d{5}$/.test(use)?use:undefined
+  return {name,road,floors,height,registered,below,useCode}
+}
+
+export function toBuildings(features:Feature[],center:XY,layer:'LT_C_SPBD'|'LT_C_BLDGINFO'='LT_C_SPBD'){
   streetBox(center)
   const [east,north]=xy(center,4326,5186),result:Building[]=[]
   let n=0
   const invalid=()=>Error('도형의 범위 또는 복잡도가 거리 보기 한도를 초과했습니다. 다른 지점을 선택하세요.')
   for(const f of features){
     const geom=f.geometry,p=f.properties
-    const raw=String(p?.gro_flo_co??'').trim()
-    const floors=/^\d{1,3}$/.test(raw)&&Number(raw)>0&&Number(raw)<=200?Number(raw):null
-    const name=typeof p?.buld_nm==='string'?p.buld_nm.trim().slice(0,50):''
-    const road=typeof p?.rd_nm==='string'?p.rd_nm.trim().slice(0,60):''
+    const info=buildingInfo(p,layer==='LT_C_BLDGINFO')
     const polygons:Polygon['coordinates'][]=geom.type==='MultiPolygon'?geom.coordinates:geom.type==='Polygon'?[geom.coordinates]:[]
     for(const polygon of polygons){
       if(!polygon.length||polygon.length>40||result.length>=650)throw invalid()
@@ -38,7 +52,7 @@ export function toBuildings(features:Feature[],center:XY){
           return [x-east,north-y] as XY
         })
       })
-      result.push({rings,name,road,floors,height:floors?floors*3.2:null})
+      result.push({rings,...info})
     }
   }
   if(!result.length)throw Error('주변에 표시할 건물이 없습니다. 시점을 옮겨 주세요.')

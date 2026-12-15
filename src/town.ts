@@ -83,7 +83,7 @@ export function town(scene:T.Group,buildings:Building[]|null,at:HeightAt){
     outline.holes=holes.map(r=>new T.Path(points(r)))
     const g=new T.ExtrudeGeometry(outline,{depth:h,bevelEnabled:false})
     g.rotateX(-Math.PI/2)
-    // 층수가 있는 건물은 지붕을 수평으로 두고 기초는 지면 아래로 내린다.
+    // 높이가 있는 건물은 지붕을 수평으로 두고 기초는 지면 아래로 내린다.
     const levels=ring.map(([x,z])=>at(x,z))
     const top=Math.max(...levels),bottom=Math.min(...levels)
     const base=(top+bottom)/2
@@ -113,10 +113,11 @@ export function town(scene:T.Group,buildings:Building[]|null,at:HeightAt){
       const s=Math.sin(yaw),c=Math.cos(yaw),mx=(x+xx)/2,mz=(z+zz)/2
       const ledge=(color:string,t:number,y:number,offset:number,w:number,b:number,d:number)=>
         cube(color,mx+t*c+offset*s,base+y,mz-t*s+offset*c,w,b,d,yaw)
-      const ground=near&&length>5&&detailCount<=620
-      const start=ground?3.2:0
+      const floorHeight=h/floors
+      const ground=near&&length>5&&detailCount<=620&&floorHeight>=2.8
+      const start=ground?Math.min(floorHeight,3.4):0
       if(h>start)plane(panes[style],mx+s*.028,base+(h+start)/2,mz+c*.028,length,h-start,yaw,Math.max(1,Math.round(length/3.3))/2,(floors-(ground?1:0))/2)
-      if(!near||detailCount>620)continue
+      if(!near||detailCount>620||floorHeight<2.2)continue
       ledge('#eee6d9',0,h+.16,0,length+.2,.34,.32)
       ledge('#61656a',0,h+.36,0,length+.29,.08,.42)
       if(!ground)continue
@@ -152,7 +153,7 @@ export function town(scene:T.Group,buildings:Building[]|null,at:HeightAt){
       }
       if(style%3===1&&length>=7&&detailCount<290){
         for(let j=1;j<Math.min(floors,9);j++){
-          const y=j*3.2+.16
+          const y=j*floorHeight+.16
           const w=Math.min(5.2,length-.4)
           ledge('#dfdfd7',0,y,.5,w,.16,1.04)
           ledge('#40494c',0,y+1,.99,w,.06,.06)
@@ -160,7 +161,7 @@ export function town(scene:T.Group,buildings:Building[]|null,at:HeightAt){
           if(j%2)ledge('#41674b',w*.26,y+.28,.68,1.3,.35,.36)
         }
       }else{
-        for(let j=2;j<Math.min(floors,12);j+=2)ledge('#f2eadd',0,j*3.2,.09,length,.16,.24)
+        for(let j=2;j<Math.min(floors,12);j+=2)ledge('#f2eadd',0,j*floorHeight,.09,length,.16,.24)
       }
     }
   }
