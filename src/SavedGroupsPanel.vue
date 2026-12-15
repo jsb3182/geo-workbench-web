@@ -3,12 +3,12 @@ import {computed,onMounted,ref} from 'vue'
 import {Eye,EyeOff,FileSpreadsheet,ScanSearch} from 'lucide-vue-next'
 import {groupColors} from './bandSelection'
 import type {SavedGroups} from './savedGroups'
-import {useGroupReview,type GroupSession} from './useGroupReview'
+import {useGroupReview,type GroupSession,type GroupReport} from './useGroupReview'
 import GroupIssues from './GroupIssues.vue'
 
 const props=defineProps<{name:string,saved:SavedGroups,book?:File,visible:boolean}>()
 const hidden=defineModel<number[]>({required:true})
-const emit=defineEmits<{zoom:[],consumed:[],jump:[face?:number],download:[bytes:Uint8Array,changes:boolean]}>()
+const emit=defineEmits<{zoom:[],consumed:[],jump:[face?:number],download:[bytes:Uint8Array,report:GroupReport]}>()
 const visibleGroups=computed(()=>props.saved.groups.filter(g=>!hidden.value.includes(g.no)))
 const count=computed(()=>visibleGroups.value.reduce((n,g)=>n+g.count,0))
 const overlap=computed(()=>visibleGroups.value.reduce((n,g)=>n+g.overlap,0))
@@ -21,7 +21,7 @@ function toggle(no:number){
 const input=ref<HTMLInputElement>(),edited=ref<HTMLInputElement>()
 const session=defineModel<GroupSession>('review')
 const result=computed(()=>session.value?.result)
-const {compare,restore,busy,message,save}=useGroupReview(session,(bytes,changes)=>emit('download',bytes,changes))
+const {compare,restore,busy,message,save,saveSelected}=useGroupReview(session,(bytes,report)=>emit('download',bytes,report))
 function pick(control?:HTMLInputElement){
   const file=control?.files?.[0]
   if(!file)return
@@ -71,7 +71,7 @@ onMounted(()=>{if(props.book){compare(props.book,props.saved,false);emit('consum
     <button v-if="session&&session.base!==result" @click="emit('jump');restore()">기준 결과 보기</button>
     <template v-if="result">
       <strong v-if="'issues' in result" role="status">{{result.count?'불일치 '+result.count.toLocaleString()+'건':saved.count.toLocaleString()+'필지 일치'}}</strong>
-      <GroupIssues v-if="'changes' in result||result.count" :result="result" :saving="busy"
+      <GroupIssues v-if="'changes' in result||result.count" :result="result" :saving="busy" :review="session?.review" @save-selected="saveSelected"
         @jump="face=>emit('jump',face)" @save="save(result)"/>
     </template>
   </section>
