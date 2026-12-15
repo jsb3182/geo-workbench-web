@@ -3,10 +3,11 @@ import {webBudget,webLimit,type Layer} from './snap'
 import type {SavedGroups} from './savedGroups'
 import type {GroupCheck} from './groupCheck'
 import {createReview,type IssueReview} from './groupReview'
-import type {GroupResult,GroupTask,SelectionReport} from './groupCheck.worker'
+import type {RevisionHistory} from './revisionHistory'
+import type {GroupResult,GroupReply,GroupTask,SelectionReport} from './groupCheck.worker'
 
-export type GroupSession={base:GroupCheck,result?:GroupResult,review?:IssueReview}
-export type GroupReport='groupIssues'|'groupChanges'|SelectionReport
+export type GroupSession={base:GroupCheck,result?:GroupResult,review?:IssueReview,history?:RevisionHistory,notice?:string}
+export type GroupReport='groupIssues'|'groupChanges'|'groupHistory'|SelectionReport
 
 export function useGroupReview(session:Ref<GroupSession|undefined>,download:(bytes:Uint8Array,report:GroupReport)=>void){
   const message=ref(''),busy=ref(false)
@@ -31,17 +32,27 @@ export function useGroupReview(session:Ref<GroupSession|undefined>,download:(byt
     try{
       busy.value=true
       const current=worker=new Worker(new URL('./groupCheck.worker.ts',import.meta.url),{type:'module'})
-      current.onmessage=({data}:MessageEvent<GroupResult|Uint8Array|null>)=>{
+      current.onmessage=({data}:MessageEvent<GroupReply>)=>{
         if(worker!==current)return
         if(!data){fail();return}
         stop()
         if(!('file' in task)){
-          if(data instanceof Uint8Array)download(data,'selected' in task?task.output:'changes' in task.report?'groupChanges':'groupIssues')
-          else fail()
-        }else if(!(data instanceof Uint8Array)){
-          const base='issues' in data?data:task.base
-          if(base)session.value=markRaw({base,result:data,review:'changes' in data?createReview(data):undefined})
+          if(!(data instanceof Uint8Array)){fail();return}
+          const report='selected' in task?task.output:'steps' in task?'groupHistory':
+            'changes' in task.report?'groupChanges':'groupIssues'
+          download(data,report)
+          return
         }
+        if(data instanceof Uint8Array){fail();return}
+        const {result,history,limit}=data
+        const base='issues' in result?result:task.base
+        if(!base){fail();return}
+        let notice=''
+        if(limit)notice=limit+' 이번 비교는 이력에 추가하지 않았습니다.'+
+          (history?' 이력을 엑셀로 저장한 뒤 지우면 새로 시작할 수 있습니다.':'')
+        else if(history&&history.steps.length===task.history?.steps.length)
+          notice='직전과 오류 내역이 같아 회차를 추가하지 않았습니다.'
+        session.value=markRaw({base,result,history,notice,review:'changes' in result?createReview(result):undefined})
       }
       current.onerror=()=>{if(worker===current)fail()}
       timer=window.setTimeout(()=>{if(worker===current)fail()},webBudget.timeout)
@@ -50,20 +61,25 @@ export function useGroupReview(session:Ref<GroupSession|undefined>,download:(byt
   }
   function compare(file:File,saved:SavedGroups,revision:boolean){
     // 수정본 오류와 저장 실패가 최초 기준을 덮어쓰지 않도록 한다.
-    const base=revision?session.value?.base:undefined
-    session.value=base?markRaw({base}):undefined
+    const prior=session.value
+    if(prior)session.value=markRaw({base:prior.base,history:prior.history})
     if(!/\.xlsx$/i.test(file.name)||file.size>webLimit){
       stop()
       message.value='20MB 이내의 그룹 비교 엑셀을 확인하세요.'
       return
     }
-    run({file,saved,base})
+    run({file,saved,base:revision?prior?.base:undefined,history:revision?prior?.history:undefined})
   }
-  function restore(){
+  function restore(clearHistory=false){
     stop()
     message.value=''
-    const base=session.value?.base
-    if(base)session.value=markRaw({base,result:base})
+    if(!session.value)return
+    const {base,history}=session.value
+    session.value=markRaw({base,result:base,history:clearHistory?undefined:history})
+  }
+  function saveHistory(){
+    const history=session.value?.history
+    if(history&&!busy.value)run({steps:history.steps})
   }
   function saveSelected(output:SelectionReport,layer:Layer){
     const review=session.value?.review
@@ -74,5 +90,5 @@ export function useGroupReview(session:Ref<GroupSession|undefined>,download:(byt
       if(selected.some(i=>i.face!==undefined))run({selected,output,layer})
     }else run({selected,output})
   }
-  return {compare,restore,busy,message,saveSelected,save:(report:GroupResult)=>run({report})}
+  return {compare,restore,busy,message,saveHistory,saveSelected,save:(report:GroupResult)=>run({report})}
 }

@@ -15,7 +15,7 @@ function key(issue:GroupIssue){
 }
 
 // 누락으로 수치를 확인하지 못한 경우에는 오류가 해결됐다고 단정하지 않는다.
-function unavailable(issues:GroupIssue[]){
+function unavailable(issues:Iterable<GroupIssue>){
   const rows=new Set<number>(),invalidGroups=new Set<number>()
   const groups=new Set<number>(),settings=new Set<string>()
   let totalMissing=false
@@ -33,6 +33,8 @@ function unavailable(issues:GroupIssue[]){
     return i.group===undefined?totalMissing:groups.has(i.group)
   }
 }
+
+export {key as issueKey,unavailable}
 
 export function compareIssues(before:GroupIssue[],after:GroupIssue[]):GroupChanges{
   const changes:Change[]=[]

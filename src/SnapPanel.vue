@@ -186,7 +186,7 @@ function download(format:Format){
 }
 const reportNames={
   groupIssues:'그룹-대조-오류',groupChanges:'그룹-오류-전후',groupSelection:'그룹-선택-검토',
-  groupParcels:'그룹-검토-필지',groupMissing:'그룹-도형없음',
+  groupParcels:'그룹-검토-필지',groupMissing:'그룹-도형없음',groupHistory:'그룹-수정-이력',
   comparisonExcel:'선택-그룹-비교',parcelExport:'구간-선택-필지',bandExcel:'거리-구간-비교',impactExcel:'영향권-필지',
   groupClip:'선택-그룹-교차-부분',groupFull:'선택-그룹-전체-필지'
 }

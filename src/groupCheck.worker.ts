@@ -1,5 +1,7 @@
 import {checkGroupBook,issueWorkbook,type GroupCheck} from './groupCheck'
 import {compareIssues,changeWorkbook,reviewWorkbook,type GroupChanges,type ReviewedChange} from './groupChanges'
+import {trackRevision,HistoryLimitError,type RevisionHistory,type Revision} from './revisionHistory'
+import {historyWorkbook} from './historyWorkbook'
 import type {SavedGroups} from './savedGroups'
 import {webLimit,type Layer} from './snap'
 import init from 'sql.js'
@@ -11,9 +13,12 @@ type SelectionTask={selected:ReviewedChange[]}&(
   {output:'groupSelection'|'groupMissing'}|{output:'groupParcels',layer:Layer}
 )
 export type SelectionReport=SelectionTask['output']
-export type GroupTask={file:File,saved:SavedGroups,base?:GroupCheck}|{report:GroupResult}|SelectionTask
+export type GroupTask={file:File,saved:SavedGroups,base?:GroupCheck,history?:RevisionHistory}
+  |{report:GroupResult}|{steps:Revision[]}|SelectionTask
+export type GroupReply={result:GroupResult,history?:RevisionHistory,limit?:string}|Uint8Array|null
 
 async function exportReview(task:Exclude<GroupTask,{file:File}>){
+  if('steps' in task)return historyWorkbook(task.steps)
   if('report' in task)return 'changes' in task.report?changeWorkbook(task.report):issueWorkbook(task.report.issues)
   if(task.output!=='groupParcels')return reviewWorkbook(task.selected)
   const SQL=await init({locateFile:()=>wasm})
@@ -29,7 +34,19 @@ self.onmessage=async({data}:MessageEvent<GroupTask>)=>{
     }
     if(data.file.size>webLimit)throw Error()
     const checked=await checkGroupBook(data.saved,new Uint8Array(await data.file.arrayBuffer()))
-    self.postMessage(data.base?compareIssues(data.base.issues,checked.issues):checked)
+    if(!data.base){self.postMessage({result:checked});return}
+    const before=data.base.issues
+    const result=compareIssues(before,checked.issues)
+    let history:RevisionHistory
+    try{
+      history=trackRevision(before,data.history,checked.issues)
+    }catch(error){
+      // 이력이 가득 차도 기존 전후 비교와 선택 검토는 계속 제공한다.
+      if(!(error instanceof HistoryLimitError))throw error
+      self.postMessage({result,history:data.history,limit:error.message})
+      return
+    }
+    self.postMessage({result,history})
   }catch{
     self.postMessage(null)
   }
