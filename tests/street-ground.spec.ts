@@ -1,9 +1,9 @@
 import {expect,test} from '@playwright/test'
-import {side,terrainPoints} from '../src/floodModel'
-import {groundAt,textureGrid,buildingPoint} from '../src/streetGround'
-import {streetBox,toBuildings} from '../src/streetData'
-import {xy,type XY} from '../src/geo'
-import {streets} from '../src/sceneTime'
+import {side,terrainPoints} from '../src/features/flood/floodModel'
+import {groundAt,textureGrid,buildingPoint} from '../src/features/street/streetGround'
+import {streetBox,toBuildings} from '../src/features/street/streetData'
+import {xy,type XY} from '../src/core/geo'
+import {streets} from '../src/features/scene/sceneTime'
 
 test('전국 거리 바로가기에서 건물 범위와 위성지도 좌표가 3D 지형의 같은 꼭짓점을 덮는다',()=>{
   for(const center of Object.values(streets)){

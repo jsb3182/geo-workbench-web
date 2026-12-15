@@ -1,7 +1,7 @@
 import {test,expect,type Page} from '@playwright/test'
 import {readFile} from 'node:fs/promises'
-import {excel} from '../src/tableReport'
-import {readTable} from '../src/tableIO'
+import {excel} from '../src/features/table/tableReport'
+import {readTable} from '../src/features/table/tableIO'
 import init from 'sql.js'
 
 const click=(page:Page,name:string)=>page.getByRole('button',{name,exact:true}).click()

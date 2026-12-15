@@ -1,7 +1,7 @@
 import {test,expect} from '@playwright/test'
 import type {Polygon} from 'geojson'
-import {inspect} from '../src/snapEngine'
-import type {Layer,Surface} from '../src/snap'
+import {inspect} from '../src/features/snap/snapEngine'
+import type {Layer,Surface} from '../src/features/snap/snap'
 
 function face(points:number[][]):Polygon{
   return {type:'Polygon',coordinates:[points.map(([x,y])=>[200000+x,600000+y])]}

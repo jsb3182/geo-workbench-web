@@ -1,6 +1,6 @@
 import {test,expect} from '@playwright/test'
-import {roadNetwork,parseRequest,verifyIntent} from '../src/routing'
-import {readRoadFiles} from '../src/roadFiles'
+import {roadNetwork,parseRequest,verifyIntent} from '../src/features/roads/routing'
+import {readRoadFiles} from '../src/features/roads/roadFiles'
 
 const nodes='NODE_ID,NODE_NAME\n001,시청역\n002,공원\n003,종점\n004,공원\n005,외딴역'
 const links='LINK_ID,F_NODE,T_NODE,LENGTH\n긴길,001,003,5000\n동문,001,002,305.5\n지름길,001,002,300.25\n서문,002,003,580'

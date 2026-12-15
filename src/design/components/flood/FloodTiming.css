@@ -1,0 +1,36 @@
+/* Hallmark · theme: KRDS · scope: app · idea: 공간정보 작업실 FloodTiming · posture: restrained · surface: absolute */
+.timing{font-size:var(--type-13)}
+.switches,.modes,.plans,.summary,label{display:flex;align-items:center;gap:var(--space-1)}
+.switches{gap:var(--space-4)}
+button{background:var(--scene-menu);color:var(--scene-white);border:1px solid var(--scene-edge);padding:var(--space-2) var(--space-3);font-size:var(--type-14);white-space:nowrap}
+button[aria-pressed=true],button:active{background:var(--scene-selected);color:var(--scene-ink)}
+button:hover{border-color:var(--scene-white)}
+.back{margin-left:auto}
+.summary{flex-wrap:wrap;gap:var(--space-2) var(--space-5);margin:var(--space-2) 0}
+.summary b,.timing p{color:var(--scene-hint)}
+strong{font:600 14px var(--number)}
+label{margin-left:auto;cursor:pointer;min-height:28px}
+input{width:16px;height:16px;margin:0;accent-color:var(--scene-water);cursor:pointer}
+.bands{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:var(--space-1)}
+.bands div{display:grid;gap:var(--space-1);text-align:center}
+.bands i{height:8px;border:1px solid var(--scene-edge)}
+.bands span{color:var(--scene-hint)}
+p{margin:var(--space-3) 0 0;line-height:1.45}
+@media(max-width:760px),(max-height:540px){
+  .timing,.summary,button,strong{font-size:var(--type-12)}
+  .switches{display:grid;grid-template-columns:1fr auto;gap:var(--space-1)}
+  .modes{grid-column:1/-1}
+  .modes button{flex:1}
+  button{padding:var(--space-1) var(--space-2);min-height:32px}
+  .back{grid-column:2}
+  .summary{gap:var(--space-1) var(--space-2);justify-content:space-between}
+  label{margin-left:0}
+  .bands{gap:2px}
+  .bands strong,.bands span{font-size:11px}
+  p{margin-top:var(--space-2)}
+}
+@media(max-width:380px),(max-height:540px){
+  .bands strong{font-size:10px}
+  .bands span{font-size:10px}
+  .summary{margin:var(--space-1) 0}
+}

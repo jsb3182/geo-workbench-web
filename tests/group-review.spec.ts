@@ -1,7 +1,7 @@
 import {test,expect} from '@playwright/test'
 import {effect} from 'vue'
-import {compareIssues} from '../src/groupChanges'
-import {createReview} from '../src/groupReview'
+import {compareIssues} from '../src/features/review/groupChanges'
+import {createReview} from '../src/features/review/groupReview'
 
 const issue={sheet:'선택 필지' as const,kind:'면적 다름',excelRow:3,row:42,face:1}
 

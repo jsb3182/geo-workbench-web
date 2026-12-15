@@ -1,9 +1,9 @@
 import {test,expect} from '@playwright/test'
 import {unzipSync,strFromU8} from 'fflate'
-import {groupBands} from '../src/bandGroups'
-import type {BandStats} from '../src/distanceBands'
-import {bandWorkbook} from '../src/bandWorkbook'
-import type {SourceRow} from '../src/snap'
+import {groupBands} from '../src/features/analysis/bandGroups'
+import type {BandStats} from '../src/features/analysis/distanceBands'
+import {bandWorkbook} from '../src/features/analysis/bandWorkbook'
+import type {SourceRow} from '../src/features/snap/snap'
 
 const stats:BandStats={
   checked:8,sources:2,multiple:2,overlap:44,

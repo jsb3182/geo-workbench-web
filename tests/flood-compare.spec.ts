@@ -1,9 +1,9 @@
 import {expect,test} from '@playwright/test'
 import init from 'sql.js'
 import Papa from 'papaparse'
-import {calculate,wetDepth,simulate,wetChange,changeAreas,type Basin} from '../src/floodModel'
-import {practiceDistrict} from '../src/floodPractice'
-import {floodCSV,floodPackage} from '../src/floodExport'
+import {calculate,wetDepth,simulate,wetChange,changeAreas,type Basin} from '../src/features/flood/floodModel'
+import {practiceDistrict} from '../src/features/flood/floodPractice'
+import {floodCSV,floodPackage} from '../src/features/flood/floodExport'
 
 const field:Basin={size:4,ground:new Float64Array(16),blocked:new Uint8Array(16)}
 const a={rain:60,duration:30,loss:10},b={rain:0,duration:120,loss:0}

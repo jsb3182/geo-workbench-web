@@ -1,9 +1,9 @@
 import {test,expect} from '@playwright/test'
 import {unzipSync,strFromU8} from 'fflate'
-import {bufferLayer,distanceBands,impactedParcels} from '../src/layerIntersection'
-import {parseDistances} from '../src/distanceBands'
-import {bandWorkbook} from '../src/bandWorkbook'
-import type {Layer,Surface} from '../src/snap'
+import {bufferLayer,distanceBands,impactedParcels} from '../src/features/analysis/layerIntersection'
+import {parseDistances} from '../src/features/analysis/distanceBands'
+import {bandWorkbook} from '../src/features/analysis/bandWorkbook'
+import type {Layer,Surface} from '../src/features/snap/snap'
 
 const ring=(x:number,w:number,y=2,h=4)=>[[x,y],[x+w,y],[x+w,y+h],[x,y+h],[x,y]].map(([u,v])=>[200000+u,600000+v])
 const box=(x:number,w:number,y=2,h=4):Surface=>({type:'Polygon',coordinates:[ring(x,w,y,h)]})

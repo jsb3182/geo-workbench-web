@@ -16,7 +16,7 @@ const result=await build({
         import {createApp,h,ref} from 'vue'
         import 'maplibre-gl/dist/maplibre-gl.css'
         import '/src/style.css'
-        import MapView from '/src/MapView.vue'
+        import MapView from '/src/features/map/MapView.vue'
         const three=ref(true)
         const help=()=>document.querySelector('dialog').showModal()
         createApp({render(){

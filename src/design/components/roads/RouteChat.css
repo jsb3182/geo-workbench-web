@@ -1,0 +1,20 @@
+/* Hallmark · theme: KRDS · scope: app · idea: 공간정보 작업실 RouteChat · posture: restrained · surface: absolute */
+.routes {margin-top:var(--space-4)}
+.network {padding:var(--space-4);background:var(--surface);margin-bottom:var(--space-4);border:1px solid var(--edge);border-radius:6px}
+.network p,.guide {font-size:var(--type-13);margin:var(--space-2) 0 var(--space-3)}
+.network button {min-height:40px}
+.network .row button {flex:none;font-size:var(--type-13)}
+.browse {width:100%}
+details {margin-top:var(--space-3);padding:var(--space-3) 0 0;font-size:var(--type-13)}
+a {color:var(--action)}
+.primary {height:44px}
+.trip {border-top:1px solid var(--edge);padding:var(--space-3) 0;margin:var(--space-4) 0}
+.caption {display:block;margin-top:var(--space-2)}
+.trip small {color:var(--secondary);font-weight:450;font-size:var(--type-13)}
+.distance {display:block;color:var(--action);font:600 24px var(--number);margin:var(--space-1) 0 var(--space-4)}
+ol {list-style:none;margin:0;padding:0;max-height:300px;overflow:auto}
+li>small {display:flex;align-items:center;gap:var(--space-2);margin:var(--space-2) 0}
+li svg {color:var(--action);width:16px}
+[role=alert] {color:var(--ink);border:1px solid var(--error);padding:var(--space-2)}
+.national {min-height:44px;white-space:normal}
+code {font:13px var(--number)}

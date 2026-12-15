@@ -1,6 +1,6 @@
 import {test,expect} from '@playwright/test'
-import {toBuildings,walkingPaths,streetBox,poseAt} from '../src/streetData'
-import {shape,feature} from '../src/geo'
+import {toBuildings,walkingPaths,streetBox,poseAt} from '../src/features/street/streetData'
+import {shape,feature} from '../src/core/geo'
 
 function model(level:unknown){
   const ring=(m:number)=>[[-m,-m],[m,-m],[m,m],[-m,m],[-m,-m]].map(([x,y])=>[200000+x,600000+y])

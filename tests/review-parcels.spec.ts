@@ -1,9 +1,9 @@
 import {expect,test} from '@playwright/test'
 import init from 'sql.js'
 import proj4 from 'proj4'
-import {reviewParcels} from '../src/reviewParcels'
-import {webLimit,type Layer} from '../src/snap'
-import type {ReviewedChange} from '../src/groupChanges'
+import {reviewParcels} from '../src/features/review/reviewParcels'
+import {webLimit,type Layer} from '../src/features/snap/snap'
+import type {ReviewedChange} from '../src/features/review/groupChanges'
 
 const big=Number.MAX_SAFE_INTEGER
 function fixture(clip=false):Layer{

@@ -1,5 +1,7 @@
 # geo-workbench 지도 작업실
 
+[화면·기능·디자인 파일 안내](src/design/README.md)에서 Vue 컴포넌트와 스타일, API의 위치와 수정 후 검증 순서를 확인할 수 있다.
+
 Node 24에서 `npm ci`, `npm run dev`로 실행한다. 개발용 API는 로컬 18761 포트다. 백엔드를 LOCAL_PORT=18761로 실행한 뒤 http://127.0.0.1:5179 를 연다. Chrome 설치 후 `npm test`로 조작을 검사한다.
 
 - [Cloudflare 운영 지도](https://geo-workbench-33r.pages.dev/)는 서울시청 주변의 2D 하이브리드 지도를 연다. [GitHub Pages 예비 주소](https://jsb3182.github.io/geo-workbench-web/)는 합성 지도로 시작한다.
@@ -354,7 +356,7 @@ CSV 두 개(각 48 MiB 이하) 또는 DBF 두 개(각 400 MiB 이하)를 함께 
 
 [공간분석 열기](https://geo-workbench-33r.pages.dev/#chat)에서 한국어로 도로 최단거리, 직선거리, 반경, 면적 합계, 위치·좌표와 교통소통을 요청한다. [질문 예시](https://geo-workbench-33r.pages.dev/guides/chat/)와 [제작자 및 출처](https://geo-workbench-33r.pages.dev/guides/about/)를 함께 제공한다.
 
-- [한국어 도구 선택과 계산](src/spatial.ts)은 문자 2~3그램과 가까운 예문을 쓰는 경량 분류기다. 생성형 답변을 만들지 않고 확인한 인자만 계산기에 넘긴다. 직전 장소와 최대 6개 결과는 메모리에만 둔다. 5개 예시 장소에는 고정 좌표를 사용하고 그 밖의 주소·장소는 브이월드에서 검색한다.
+- [한국어 도구 선택과 계산](src/features/chat/spatial.ts)은 문자 2~3그램과 가까운 예문을 쓰는 경량 분류기다. 생성형 답변을 만들지 않고 확인한 인자만 계산기에 넘긴다. 직전 장소와 최대 6개 결과는 메모리에만 둔다. 5개 예시 장소에는 고정 좌표를 사용하고 그 밖의 주소·장소는 브이월드에서 검색한다.
 - 도로 분석은 [공개 도로망 빌드](https://github.com/jsb3182/geo-workbench-infra/blob/main/scripts/roads.py)에서 생성한 파일을 처음 요청할 때만 받는다. 개발용 미리보기에는 빌드 후 dist/roads에 생성물을 복사해야 한다. 브라우저 작업 스레드가 파일 해시를 대조하고 다익스트라 알고리즘으로 거리 합을 최소화한다. 반올림한 노드와 길이를 사용하며 교차로 사이의 선은 단순화한다.
 - 기본 공개판에서 설치나 로컬 접근 권한이 필요하지 않다. 개인 도로 파일과 KTDB, Qwen을 사용하는 별도 탭은 그대로 유지한다. 공개 교통 조회는 운영 도메인의 /traffic으로 지역 코드만 전송한다.
 

@@ -1,9 +1,9 @@
 import {test,expect} from '@playwright/test'
 import {unzipSync,strFromU8} from 'fflate'
-import {impactFilter,filterSheet,type ImpactCriteria} from '../src/impactFilter'
-import {impactWorkbook} from '../src/impactWorkbook'
-import type {AnalysisSheet} from '../src/snapLayers'
-import type {SourceRow,Surface} from '../src/snap'
+import {impactFilter,filterSheet,type ImpactCriteria} from '../src/features/analysis/impactFilter'
+import {impactWorkbook} from '../src/features/analysis/impactWorkbook'
+import type {AnalysisSheet} from '../src/features/snap/snapLayers'
+import type {SourceRow,Surface} from '../src/features/snap/snap'
 
 const criteria=(a='',r='',any=false)=>impactFilter(a,r,any).filter!
 function row(row_b:number,area_m2:number,overlap_m2:number,face:number):SourceRow{

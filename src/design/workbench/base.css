@@ -1,0 +1,16 @@
+/* Hallmark · theme: KRDS · scope: app · idea: 공간정보 작업실 base · posture: restrained · surface: absolute */
+:root {
+ font:14px/1.5 var(--body);word-break:keep-all;overflow-wrap:anywhere;color:var(--ink);background:var(--paper);font-variant-numeric:tabular-nums;
+}
+*{box-sizing:border-box}
+html,body{margin:0;overflow-x:clip}
+#app{height:100dvh;display:grid;grid-template-rows:var(--header-height) minmax(0,1fr) var(--status-height)}
+button,input,select,textarea{font:inherit;color:inherit;border:1px solid var(--edge);border-radius:var(--control-radius);background:var(--paper);min-width:0;padding:var(--space-2) var(--space-3)}
+input,select,textarea,progress{width:100%;margin:var(--space-2) 0 var(--space-3)}
+input[type=radio]{margin:0 var(--space-2) 0 0;width:auto;accent-color:var(--action)}
+textarea{display:block;resize:vertical;min-height:76px}
+button{display:inline-flex;align-items:center;justify-content:center;gap:var(--space-2);font-weight:600;cursor:pointer;white-space:nowrap;min-height:var(--control-height)}
+button:hover:not(:disabled){background:var(--selected);color:var(--action)}
+button:disabled{background:var(--surface);color:var(--secondary);cursor:not-allowed}
+:focus-visible{outline:var(--focus-width) solid var(--primary);outline-offset:1px}
+svg.lucide{height:18px;width:18px;stroke-width:1.5;flex:none}

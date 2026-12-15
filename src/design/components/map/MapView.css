@@ -1,0 +1,2 @@
+/* Hallmark · theme: KRDS · scope: app · idea: 공간정보 작업실 MapView · posture: restrained · surface: absolute */
+.street-pick{position:absolute;z-index:4;bottom:15%;left:50%;transform:translateX(-50%);background:var(--action);color:var(--paper);max-width:95%;white-space:normal}

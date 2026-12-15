@@ -1,9 +1,9 @@
 import {expect,test} from '@playwright/test'
 import readXlsxFile from 'read-excel-file/universal-single-thread'
 import {strFromU8,unzipSync} from 'fflate'
-import {selectedHistoryWorkbook} from '../src/historyWorkbook'
-import {parcelHistory} from '../src/parcelHistory'
-import {trackRevision,type HistoryItem} from '../src/revisionHistory'
+import {selectedHistoryWorkbook} from '../src/features/review/historyWorkbook'
+import {parcelHistory} from '../src/features/review/parcelHistory'
+import {trackRevision,type HistoryItem} from '../src/features/review/revisionHistory'
 
 const area:HistoryItem={sheet:'선택 필지',kind:'면적 다름',state:'지속',row:2,group:1,face:0,count:2}
 const missing:HistoryItem={sheet:'선택 필지',kind:'공간자료 누락',state:'신규',row:99,count:1}

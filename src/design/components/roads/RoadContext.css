@@ -1,0 +1,12 @@
+/* Hallmark · theme: KRDS · scope: app · idea: 공간정보 작업실 RoadContext · posture: restrained · surface: absolute */
+.traffic{margin:var(--space-3) 0;padding:var(--space-3) 0;font-size:var(--type-14);border-bottom:1px solid var(--edge)}
+.traffic p,small{display:block;font-size:var(--type-13);line-height:1.55;color:var(--secondary);margin:var(--space-2) 0}
+.choices{display:flex;gap:var(--space-2);margin-top:var(--space-3)}
+.choices button{flex:1;padding:var(--space-2) var(--space-1);font-size:var(--type-13);min-height:40px}
+button[aria-pressed=true]{border-color:var(--action);color:var(--action)}
+.entry{display:block;padding:var(--space-3) 0;border-top:1px solid var(--edge);overflow-wrap:anywhere}
+.speed{display:flex;justify-content:space-between;gap:var(--space-2)}
+.speed span:last-child{white-space:nowrap;font-family:var(--number)}
+.entry small{margin:2px 0 0;font-weight:400}
+button.entry{width:100%;margin-top:var(--space-2);padding:var(--space-2);text-align:left;white-space:normal;color:var(--action)}
+.entry svg{width:15px;height:15px;margin-right:var(--space-1);vertical-align:middle}

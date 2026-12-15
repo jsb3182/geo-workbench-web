@@ -1,7 +1,7 @@
 import {test,expect} from '@playwright/test'
-import {addPoint,pointLines,placeLabels,type Point} from '../src/floodPoints'
-import {calculate} from '../src/floodModel'
-import {practiceDistrict} from '../src/floodPractice'
+import {addPoint,pointLines,placeLabels,type Point} from '../src/features/flood/floodPoints'
+import {calculate} from '../src/features/flood/floodModel'
+import {practiceDistrict} from '../src/features/flood/floodPractice'
 
 test('같은 칸과 건물을 거부하고 3곳에서 빈 번호만 다시 사용한다',()=>{
   const blocked=Uint8Array.of(0,1,0,0,0)

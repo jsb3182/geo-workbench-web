@@ -1,5 +1,5 @@
 import {expect,test} from '@playwright/test'
-import {clockText,koreaTime,readFlood,exampleFlood,connectedDepth,lightAt,summary,regionView} from '../src/sceneTime'
+import {clockText,koreaTime,readFlood,exampleFlood,connectedDepth,lightAt,summary,regionView} from '../src/features/scene/sceneTime'
 
 test('한국 시각 자정·윤일, 조명과 전국 원경의 높이를 확인한다',()=>{
   expect(koreaTime('2024-02-29',0).toISOString()).toBe('2024-02-28T15:00:00.000Z')

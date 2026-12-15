@@ -1,8 +1,8 @@
 import {test,expect} from '@playwright/test'
-import {distanceBands,comparisonLayer} from '../src/layerIntersection'
-import {groupBands} from '../src/bandGroups'
-import {compareBands} from '../src/bandSelection'
-import type {Layer,Surface} from '../src/snap'
+import {distanceBands,comparisonLayer} from '../src/features/analysis/layerIntersection'
+import {groupBands} from '../src/features/analysis/bandGroups'
+import {compareBands} from '../src/features/analysis/bandSelection'
+import type {Layer,Surface} from '../src/features/snap/snap'
 import proj4 from 'proj4'
 
 const ring=(x:number,w:number,y=2,h=4)=>[[x,y],[x+w,y],[x+w,y+h],[x,y+h],[x,y]].map(([a,b])=>[200000+a,600000+b])

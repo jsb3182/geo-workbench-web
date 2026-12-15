@@ -1,0 +1,18 @@
+/* Hallmark · theme: KRDS · scope: app · idea: 공간정보 작업실 PanoramaView · posture: restrained · surface: absolute */
+.panorama{position:absolute;inset:0;z-index:6;overflow:hidden;background:var(--scene-menu);color:var(--scene-white)}
+canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
+canvas:active{cursor:grabbing}
+canvas:focus-visible{outline:3px solid var(--scene-focus);outline-offset:-3px}
+.bar,.control,p{position:absolute;left:50%;transform:translateX(-50%)}
+.bar,.control div{display:flex;align-items:center;gap:var(--space-1)}
+.bar{top:max(12px,env(safe-area-inset-top));width:calc(100% - 32px);justify-content:space-between;pointer-events:none}
+.bar strong,.control small,p{border-radius:4px;background:var(--scene-panel);padding:var(--space-2) var(--space-3)}
+button{padding:var(--space-2);min-height:44px;min-width:44px;pointer-events:auto}
+.control{bottom:max(16px,env(safe-area-inset-bottom));width:max-content;max-width:calc(100% - 16px);text-align:center}
+.control div{border:1px solid var(--edge);background:var(--paper);color:var(--ink);padding:var(--space-1);border-radius:8px;justify-content:center}
+.control button{border:0}
+.control small{display:block;font-size:var(--type-13);margin-top:var(--space-2)}
+.control span{min-width:76px;font-variant-numeric:tabular-nums}
+p{top:50%;transform:translate(-50%,-50%);width:max-content;max-width:calc(100% - 32px);margin:0;line-height:1.5}
+@media(max-width:480px){.bar{width:calc(100% - 16px)}.control small{font-size:var(--type-12);padding:var(--space-1) var(--space-2)}}
+@media(max-height:420px){.control{bottom:8px}.control small{display:none}.bar{top:8px}}

@@ -1,6 +1,6 @@
 import {test,expect} from '@playwright/test'
-import {sample} from '../src/geo'
-import {indexParcels,joinRow,review,guessColumn,prepareSheet,normalize,lotId,properties} from '../src/tableJoin'
+import {sample} from '../src/core/geo'
+import {indexParcels,joinRow,review,guessColumn,prepareSheet,normalize,lotId,properties} from '../src/features/table/tableJoin'
 
 const pnu=sample[0].properties!.pnu
 const input=prepareSheet([['번호','지번주소','행 번호'],['001','수림동 4-1','기존'],['002','수림동  4 – 1'],[],['003','수림동 4-5'],['004','수림동 4-2']])

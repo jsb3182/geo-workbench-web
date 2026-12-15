@@ -1,7 +1,7 @@
 import {test,expect} from '@playwright/test'
-import {basin,simulate,terrainPoints,side,spacing,type Basin} from '../src/floodModel'
-import {xy,type XY} from '../src/geo'
-import type {Building} from '../src/streetData'
+import {basin,simulate,terrainPoints,side,spacing,type Basin} from '../src/features/flood/floodModel'
+import {xy,type XY} from '../src/core/geo'
+import type {Building} from '../src/features/street/streetData'
 
 const square=(dist:number):XY[]=>[[-dist,-dist],[dist,-dist],[dist,dist],[-dist,dist]]
 const rule={rain:60,duration:60,loss:0}

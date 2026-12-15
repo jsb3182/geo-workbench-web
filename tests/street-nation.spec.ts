@@ -1,6 +1,6 @@
 import {expect,test,type Page} from '@playwright/test'
-import {places,regionView} from '../src/sceneTime'
-import {streetBox} from '../src/streetData'
+import {places,regionView} from '../src/features/scene/sceneTime'
+import {streetBox} from '../src/features/street/streetData'
 
 test('전국 대표 도시와 섬의 바로가기는 서로 다른 거리 조회 범위를 만든다',()=>{
   const labels=['서울','부산','대구','인천','광주','대전','울산','세종','경기','강원','충북','충남','전북','전남','경북','경남','제주']

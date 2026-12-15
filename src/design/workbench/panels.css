@@ -1,0 +1,16 @@
+/* Hallmark · theme: KRDS · scope: app · idea: 공간정보 작업실 panels · posture: restrained · surface: absolute */
+.heading{justify-content:space-between;gap:var(--space-2)}
+.heading>*{margin:0}
+.settings{right:10px;top:4px;width:min(324px,95%);border:1px solid var(--edge);border-radius:6px;padding:var(--space-5);z-index:6;background:var(--paper)}
+.notice{z-index:5;bottom:54px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--paper);padding:var(--space-2) var(--space-3);border-radius:var(--control-radius);gap:var(--space-2);width:max-content;max-width:95%}
+.notice button{border:0;background:transparent;padding:var(--space-1)}
+.list{max-height:190px;overflow:auto;margin:var(--space-3) 0}
+.list button,.issue{border:0;border-bottom:1px solid var(--edge);border-radius:0;margin-bottom:var(--space-1)}
+.issue{margin-bottom:var(--space-3)}.issue svg:first-child{color:var(--error)}
+dl{display:grid;grid-template-columns:auto 1fr;gap:var(--space-3);padding-block:var(--space-3);border-block:1px solid var(--edge)}
+dd{margin:0;text-align:right}
+output,dd,pre,.list button,footer span{font-family:var(--number);font-size:var(--type-13)}
+pre,output,.response{display:block;overflow-wrap:anywhere;white-space:pre-wrap;padding:var(--space-3);background:var(--surface);margin-top:var(--space-3)}
+details{padding-block:var(--space-4)}summary{font-weight:600;cursor:pointer}
+footer{background:var(--ink);color:var(--paper);gap:var(--space-6);padding-inline:var(--space-4)}
+footer span,footer small{font-size:var(--type-12)}footer small{margin-left:auto}

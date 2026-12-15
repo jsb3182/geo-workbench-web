@@ -1,7 +1,7 @@
 import {test,expect} from '@playwright/test'
-import {calculate,wetDepth} from '../src/floodModel'
-import {depthTrace,depthLabel,floodTiming} from '../src/floodTiming'
-import {practiceDistrict} from '../src/floodPractice'
+import {calculate,wetDepth} from '../src/features/flood/floodModel'
+import {depthTrace,depthLabel,floodTiming} from '../src/features/flood/floodTiming'
+import {practiceDistrict} from '../src/features/flood/floodPractice'
 
 function samples(...values:number[]){
   return values.map(v=>({depth:Float32Array.of(v),area:0,max:v}))

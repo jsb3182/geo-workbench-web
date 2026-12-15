@@ -1,7 +1,7 @@
 import {test,expect} from '@playwright/test'
 import readXlsxFile from 'read-excel-file/universal-single-thread'
 import {strFromU8,unzipSync} from 'fflate'
-import {reviewWorkbook,type ReviewedChange} from '../src/groupChanges'
+import {reviewWorkbook,type ReviewedChange} from '../src/features/review/groupChanges'
 
 const item:ReviewedChange={state:'잔여',kind:'면적 다름',sheet:'선택 필지',beforeRow:2,excelRow:4,row:1,group:2,face:0,review:'미검토'}
 

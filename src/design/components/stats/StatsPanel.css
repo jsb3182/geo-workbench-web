@@ -1,0 +1,45 @@
+/* Hallmark · theme: KRDS · scope: app · idea: 공간정보 작업실 StatsPanel · posture: restrained · surface: absolute */
+.stats-panel{display:flex;flex:1;flex-direction:column;min-height:0;min-width:0;line-height:1.45}
+.stats-body{overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;flex:1}
+.panel-head,.tally,.subheading,h2,.grid-option,.tree label,.ramp,.ramp label,.nearest button{display:flex;gap:var(--space-2);align-items:center}
+.panel-head{border-bottom:1px solid var(--edge);padding:var(--space-1) var(--space-2);gap:var(--space-1)}
+h1{flex:1;font-size:17px;margin:0}
+h2{font-size:15px;margin:0 0 var(--space-2)}
+.panel-head button,.tally button,.subheading button{border:0;background:transparent;padding:var(--space-1);min-height:32px;font-size:var(--type-13)}
+.panel-head button:last-child,.panel-head button:first-child,.subheading button{width:32px}
+.paused,.overview,section{padding:var(--space-3) var(--space-4)}
+.overview{background:var(--selected);font-size:var(--type-13);border-bottom:1px solid var(--edge)}
+.tally{font-size:var(--type-14);font-weight:600;gap:var(--space-1)}
+.tally strong{font:700 23px/1.3 var(--number);color:var(--action);margin-left:var(--space-1);letter-spacing:-1px}
+.tally button{margin-left:auto;color:var(--action);gap:var(--space-1)}
+.tally svg{width:16px}
+details{margin:0;border:0;padding:0}
+.extent{font-size:var(--type-12);margin-top:var(--space-1);color:var(--secondary)}
+.extent summary{font-weight:500}
+section+section{border-top:1px solid var(--edge)}
+.tree summary{background:var(--surface);padding:var(--space-1) var(--space-2);font-size:var(--type-13);color:var(--secondary);margin-bottom:2px}
+.tree details+details{margin-top:var(--space-2)}
+.tree label,.grid-option{cursor:pointer;min-height:32px;padding:var(--space-1) var(--space-2) var(--space-1) var(--space-4);font-weight:500}
+.tree label:hover,.nearest button:hover{background:var(--selected)}
+input[type=checkbox]{cursor:pointer;accent-color:var(--action);height:16px;width:16px;flex:none;margin:0 var(--space-1) 0 0}
+.tree i,.nearest i{height:10px;width:10px;border-radius:50%;flex:none}
+.tree i.area{border-radius:1px;opacity:.8}
+output{background:none;padding:0;margin:0 0 0 auto;color:var(--secondary)}
+small,:deep(.forecasts small){color:var(--secondary);font-size:var(--type-12);font-weight:400;display:block;line-height:1.5;margin-top:var(--space-1)}
+.tree small{padding-left:var(--space-2)}
+.renew{min-height:24px;padding:0 var(--space-1);font-size:var(--type-12);color:var(--action)}
+p,:deep(.forecasts p){font-size:var(--type-13);margin:var(--space-2) 0}
+.identified{border-bottom:1px solid var(--edge);background:var(--surface)}
+.subheading{justify-content:space-between;font-size:var(--type-13);color:var(--secondary)}
+.identified strong,.identified a{display:block;margin-bottom:var(--space-2)}
+.identified a svg{width:14px;vertical-align:middle}
+.grid-option{padding-left:0;font-weight:600}
+.grid-option span,.nearest small{margin-left:auto;color:var(--secondary);font-size:var(--type-12)}
+.ramp{flex-wrap:wrap;font-size:var(--type-12);color:var(--secondary);padding-bottom:var(--space-2)}
+.ramp label{width:100%;white-space:nowrap}
+.ramp input{margin:0;padding:0;min-height:24px;flex:1;accent-color:var(--action)}
+.swatches{flex:1;height:11px;display:flex}
+.swatches i{flex:1}
+.analytics select,.analytics input[type=number],:deep(.forecasts select){margin:var(--space-1) 0 var(--space-2)}
+.nearest button{width:100%;border:0;font-weight:500;font-size:var(--type-13);padding:var(--space-1) var(--space-1);text-align:left}
+.nearest span{flex:1;text-overflow:ellipsis;overflow:hidden}

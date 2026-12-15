@@ -1,5 +1,5 @@
 import {test,expect,type Page} from '@playwright/test'
-import {readTable} from '../src/tableIO'
+import {readTable} from '../src/features/table/tableIO'
 import {readFile} from 'node:fs/promises'
 const click=(page:Page,name:string)=>page.getByRole('button',{name,exact:true}).click()
 async function enter(page:Page){
@@ -71,8 +71,8 @@ test('중단 후 도착한 지오코딩 응답은 다음 주소를 요청하거�
   await expect(page.getByRole('group',{name:'처리 상태'})).toHaveCount(0)
 })
 test('공용 조회 잔량 0일 때 후속 네트워크를 건너뛰고 재처리 사유를 남긴다',async()=>{
-  const {lookup}=await import('../src/tableLookup')
-  const {publicQueries}=await import('../src/vworld')
+  const {lookup}=await import('../src/features/table/tableLookup')
+  const {publicQueries}=await import('../src/api/vworld')
   const row={line:2,cells:[],values:{}}
   publicQueries.value=20
   try{

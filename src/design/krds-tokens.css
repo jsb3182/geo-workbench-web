@@ -1,0 +1,75 @@
+/* Hallmark · theme: KRDS · scope: app · idea: 지도와 안내 화면의 공통 규격 · posture: restrained · surface: absolute */
+/* Hallmark · waive 7b · KRDS 지정 색상 · KRDS Panel 토큰의 흰색은 geo-workbench 주소 검색과 GeoPackage 출력 폼에 공통으로 적용한다 */
+/* KRDS 스타일 가이드에 따라 기본값과 용도, 작업실 구성 요소의 값을 구분한다. */
+:root {
+  --gw-blue-5:#edf4ff;
+  --gw-blue-50:#256ef4;
+  --gw-blue-60:#0b50d0;
+  --gw-gray-0:#fff;
+  --gw-gray-5:#f4f5f6;
+  --gw-gray-20:#cdd1d5;
+  --gw-gray-90:#192534;
+
+  --space-1:4px;
+  --space-2:8px;
+  --space-3:12px;
+  --space-4:16px;
+  --space-5:20px;
+  --space-6:24px;
+  --space-8:32px;
+  --type-12:12px;
+  --type-13:13px;
+  --type-14:14px;
+  --type-16:16px;
+  --body:'Pretendard GOV Variable','Pretendard GOV',Pretendard,sans-serif;
+  --number:'JetBrains Mono Variable',monospace;
+  --guide-number:'JetBrains Mono Variable','Pretendard GOV Variable',monospace;
+
+  /* 작업실과 공개 안내의 공통 의미 색상 */
+  --primary:var(--gw-blue-50);
+  --action:var(--gw-blue-60);
+  --paper:var(--gw-gray-0);
+  --surface:var(--gw-gray-5);
+  --edge:var(--gw-gray-20);
+  --ink:var(--gw-gray-90);
+  --selected:var(--gw-blue-5);
+  --scrim:rgb(14 27 43 / 48%);
+  --field:#778394;
+  --secondary:#4b5a6b;
+  --text:#37495c;
+  --hover:#073fa8;
+  --on-action:#f9fbff;
+  --tint:var(--selected);
+  --error:#d63d4a;
+  --caution:#ffb114;
+  --success:#008a1e;
+  --park:#22623b;
+  --water:#185d81;
+  --issue-new:#a63817;
+
+  /* 지도 작업실 고유 규격 */
+  --control-radius:5px;
+  --control-height:36px;
+  --focus-width:3px;
+  --header-height:56px;
+  --header-mobile:92px;
+  --status-height:28px;
+  --sidebar-width:320px;
+  --drawer-width:360px;
+  --scene-panel:#132338;
+  --scene-white:#f5f8ff;
+  --scene-edge:#536882;
+  --scene-shadow:#12213b30;
+  --scene-hint:#d3e3fa;
+  --scene-over:#354760;
+  --scene-selected:#d9e9ff;
+  --scene-ink:#102e54;
+  --scene-input:#7286a3;
+  --scene-menu:#203551;
+  --scene-focus:#ffd079;
+  --scene-night:#5479af;
+  --scene-dawn:#f09b67;
+  --scene-noon:#ffeeba;
+  --scene-water:#7ac9fa;
+  --scene-mint:#87e6b7;
+}

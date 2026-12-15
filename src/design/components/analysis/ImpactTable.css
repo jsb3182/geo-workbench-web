@@ -1,0 +1,11 @@
+/* Hallmark · theme: KRDS · scope: app · idea: 공간정보 작업실 ImpactTable · posture: restrained · surface: absolute */
+table{width:100%;table-layout:fixed;border-collapse:collapse;font-size:var(--type-13)}
+caption{text-align:left;color:var(--secondary);font-weight:600;padding-bottom:var(--space-2)}
+th,td{padding:var(--space-1) 2px;text-align:right;border-bottom:1px solid var(--edge);overflow-wrap:anywhere}
+thead{color:var(--secondary);background:var(--surface)}
+th:first-child{text-align:left}
+td,.pages{font:13px var(--number)}
+th button{width:100%;font:inherit;padding:var(--space-1) 0;border:0;color:var(--action);gap:var(--space-1);background:transparent}
+th svg{width:14px;flex-shrink:0}
+tr.active{background:var(--selected)}
+.pages{display:flex;align-items:center;justify-content:space-between}

@@ -1,6 +1,6 @@
 import {test,expect} from '@playwright/test'
-import {feature,xy} from '../src/geo'
-import {summarize,tiles} from '../src/statistics'
+import {feature,xy} from '../src/core/geo'
+import {summarize,tiles} from '../src/features/stats/statistics'
 
 test('화면 경계·구멍·교차선을 판정하고 한 객체는 한 칸만 집계',()=>{
   const rows=[

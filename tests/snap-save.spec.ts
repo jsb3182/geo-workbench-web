@@ -2,8 +2,8 @@ import {test,expect,type Page} from '@playwright/test'
 import init from 'sql.js'
 import {unzipSync} from 'fflate'
 import {readFile} from 'node:fs/promises'
-import {inspect} from '../src/snapEngine'
-import type {Layer,Surface} from '../src/snap'
+import {inspect} from '../src/features/snap/snapEngine'
+import type {Layer,Surface} from '../src/features/snap/snap'
 
 const face=(x:number):Surface=>({type:'Polygon',coordinates:[[[x,600000],[x,600010],[x+10,600010],[x+10,600000],[x,600000]]]})
 const files=['기준','대상'].map((label,i)=>({name:label+'.geojson',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({

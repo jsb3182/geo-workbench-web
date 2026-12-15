@@ -1,9 +1,9 @@
 import {expect,test} from '@playwright/test'
 import * as T from 'three'
-import {schoolTrail} from '../src/schoolTrail'
-import type {XY} from '../src/geo'
-import type {Building} from '../src/streetData'
-import {schoolPath,routePose} from '../src/schoolPath'
+import {schoolTrail} from '../src/features/street/schoolTrail'
+import type {XY} from '../src/core/geo'
+import type {Building} from '../src/features/street/streetData'
+import {schoolPath,routePose} from '../src/features/street/schoolPath'
 
 const box=(x:number,z:number,w:number,h:number):XY[]=>[[x,z],[x+w,z],[x+w,z+h],[x,z+h]]
 const block=(rings:XY[][]):Building=>({name:'예제',rings,floors:null,height:null})

@@ -1,0 +1,7 @@
+/* Hallmark · theme: KRDS · scope: app · idea: 공간정보 작업실 FloodSave · posture: restrained · surface: absolute */
+.save{position:relative}
+.save button{min-height:36px;padding:var(--space-2) var(--space-3);gap:var(--space-1);font-size:var(--type-14)}
+.menu{position:absolute;z-index:3;top:calc(100% + 8px);right:0;width:236px;max-height:70vh;overflow:auto;background:var(--paper);padding:var(--space-3);border:1px solid var(--edge);border-radius:8px;box-shadow:0 4px 16px var(--scene-shadow)}
+.menu button{margin-top:var(--space-2);width:100%}
+.menu p{margin:var(--space-2) 0 0;line-height:1.55;color:var(--secondary);font-size:var(--type-13)}
+@media(max-width:600px){.save button{padding:var(--space-1);font-size:var(--type-12)}.menu{right:-40px}.save>button svg{display:none}}

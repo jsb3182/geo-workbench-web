@@ -1,0 +1,29 @@
+/* Hallmark · theme: KRDS · scope: app · idea: 공간정보 작업실 ParcelHistory · posture: restrained · surface: absolute */
+.tracks{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-2);overflow-wrap:anywhere}
+.lookup,.track-row,.options,.pages,.choices,.picked-head{display:flex;align-items:center;gap:var(--space-2)}
+.lookup{align-items:end}
+.lookup label{flex:1;display:grid;gap:var(--space-1);min-width:0;font-weight:600}
+button,input{margin:0;min-height:36px;font-size:var(--type-13);padding:var(--space-1) var(--space-2)}
+input{font-weight:400}
+.options{gap:var(--space-4)}
+.options label,.picked label,.pick{display:flex;align-items:center;gap:var(--space-1);min-height:28px;cursor:pointer}
+.tracks input[type=checkbox]{padding:0;width:17px;height:17px;min-height:0;accent-color:var(--action)}
+.pick{align-self:stretch;justify-content:center;min-width:24px}
+.choices button{flex:1;padding-inline:var(--space-1)}
+.entry:has(.pick input:checked){background:var(--selected)}
+.picked{display:grid;gap:var(--space-1);background:var(--surface);padding:var(--space-2)}
+.picked-head{justify-content:space-between}
+.save-picked:enabled{color:var(--paper);background:var(--action)}
+.entry{border-bottom:1px solid var(--edge);padding:var(--space-1) 0}
+.track-title{flex:1;border:0;padding-inline:var(--space-1);white-space:normal;text-align:left;justify-content:start}
+.track-title span{min-width:0}
+.track-title svg{flex:none}
+.track-title[aria-expanded=true]{color:var(--action)}
+.track-title[aria-expanded=true] svg{transform:rotate(180deg)}
+p,small{margin:0;font-size:var(--type-13);color:var(--secondary)}
+small{display:inline-block;margin-left:var(--space-2);font-weight:400;white-space:nowrap}
+.again{color:var(--issue-new);font-weight:600}
+ul{margin:var(--space-1) 0;padding:var(--space-1) var(--space-2);background:var(--surface);list-style:none;max-height:240px;overflow:auto}
+li{display:grid;grid-template-columns:36px 56px 1fr;gap:var(--space-1);padding:var(--space-1) 0}
+.pages{justify-content:center}
+@media(pointer:coarse){button,input[type=search],.options label,.picked label{min-height:44px}.pick{min-width:32px}}

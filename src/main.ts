@@ -4,7 +4,7 @@ import '@fontsource-variable/jetbrains-mono'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import './style.css'
 import App from './App.vue'
-import {publicMapKey} from './vworld'
+import {publicMapKey} from './api/vworld'
 async function start(){
   const app=createApp(App,{sharedKey:await publicMapKey()})
   if(import.meta.env.VITE_SENTRY_DSN){

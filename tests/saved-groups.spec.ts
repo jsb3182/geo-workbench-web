@@ -1,10 +1,10 @@
 import {test,expect} from '@playwright/test'
 import {unzipSync,zipSync,strFromU8,strToU8} from 'fflate'
-import {comparisonWorkbook,type BandComparison} from '../src/bandSelection'
-import {restoreGroups} from '../src/savedGroups'
-import {checkGroupBook,issueWorkbook} from '../src/groupCheck'
+import {comparisonWorkbook,type BandComparison} from '../src/features/analysis/bandSelection'
+import {restoreGroups} from '../src/features/review/savedGroups'
+import {checkGroupBook,issueWorkbook} from '../src/features/review/groupCheck'
 import readXlsxFile from 'read-excel-file/universal-single-thread'
-import type {Layer,Surface} from '../src/snap'
+import type {Layer,Surface} from '../src/features/snap/snap'
 
 function fixture(labels=false,clip=false,firstLabel='=2+2'){
   const box=(x:number,w:number):Surface=>({type:'Polygon',coordinates:[[[x,600000],[x+w,600000],[x+w,600004],[x,600004],[x,600000]]]})
