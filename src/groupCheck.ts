@@ -8,15 +8,17 @@ export type GroupIssue={
   excelRow?:number,row?:number,group?:number,face?:number
 }
 export type GroupCheck={count:number,issues:GroupIssue[]}
-const equal=(n:unknown,b:number)=>typeof n==='number'&&Number.isFinite(n)&&near(n,b)
+const positive=(value:unknown):value is number=>typeof value==='number'&&value>0&&Number.isFinite(value)
+const equal=(n:unknown,b:number)=>b===0?n===0:positive(n)&&near(n,b)
 
 // 파일명, 속성값, 좌표와 엑셀의 원문은 기록하지 않는다. 긴 행 번호는 숫자 반올림을 피한다.
+export const reportRow=(row?:number)=>row&&row>=1e15?String(row):row??''
 export function issueWorkbook(issues:GroupIssue[]){
   return workbook([{
     title:'대조 오류',widths:[26,16,14,21,14,14],filter:true,
     rows:[['오류 유형','비교 시트','엑셀 행','원본 행','그룹 번호','지도 이동'],
       ...issues.map(({kind,sheet,excelRow,row,group,face})=>[
-        kind,sheet,excelRow??'',row&&row>=1e15?String(row):row??'',group??'',face===undefined?'불가':'가능'
+        kind,sheet,excelRow??'',reportRow(row),group??'',face===undefined?'불가':'가능'
       ])]
   }])
 }
@@ -40,8 +42,6 @@ export async function checkGroupBook(saved:SavedGroups,bytes:Uint8Array):Promise
   return {count:issues.length,issues}
 }
 
-const positive=(value:unknown):value is number=>typeof value==='number'&&value>0&&Number.isFinite(value)
-
 function checkDetails(saved:SavedGroups,detail:unknown[][],issues:GroupIssue[]){
   // 엑셀 순서나 원본 행 번호로 지도 배열을 직접 조회하지 않는다.
   const faces=new Map(saved.records.map((r,i)=>[r.row,i]))
@@ -61,7 +61,7 @@ function checkDetails(saved:SavedGroups,detail:unknown[][],issues:GroupIssue[]){
     if(!groupNumber(no))issue('그룹 번호 오류')
     if(!item){issue('공간자료 누락');continue}
     if(groupNumber(no)&&no!==item.no)issue('그룹 다름')
-    if(!positive(source)||!positive(overlap)||!equal(source,item.source)||!equal(overlap,item.overlap))issue('면적 다름')
+    if(!equal(source,item.source)||!equal(overlap,item.overlap))issue('면적 다름')
     if(!positive(ratio)||ratio>1||!equal(ratio,Math.min(1,item.overlap/item.source)))issue('비율 다름')
   }
   for(const [face,{row,no}] of saved.records.entries())if(!seen.has(row))
@@ -94,12 +94,20 @@ function checkSummary(saved:SavedGroups,summary:unknown[][],issues:GroupIssue[])
   return numbers.size
 }
 
+// 대조 기준명과 오류 유형의 대응을 전후 비교에서도 사용한다.
+export const settingFields:Record<string,string>={
+  '시작 거리 다름':'시작(m)','끝 거리 다름':'끝(m)','그룹 수 다름':'선택 그룹 수',
+  '필지 수 다름':'고유 필지 수','교차 면적 합계 다름':'교차 면적 합계(㎡)'
+}
+
 function checkSettings(saved:SavedGroups,groups:number,settings:unknown[][],issues:GroupIssue[]){
-  const expected=new Map<string,[number,string]>([
-    ['시작(m)',[saved.from,'시작 거리 다름']],['끝(m)',[saved.to,'끝 거리 다름']],
-    ['선택 그룹 수',[groups,'그룹 수 다름']],['고유 필지 수',[saved.count,'필지 수 다름']],
-    ['교차 면적 합계(㎡)',[saved.overlap,'교차 면적 합계 다름']]
-  ])
+  const expected=new Map<string,[number,string]>()
+  function add(kind:string,value:number){expected.set(settingFields[kind],[value,kind])}
+  add('시작 거리 다름',saved.from)
+  add('끝 거리 다름',saved.to)
+  add('그룹 수 다름',groups)
+  add('필지 수 다름',saved.count)
+  add('교차 면적 합계 다름',saved.overlap)
   const keys=new Set<string>()
   for(const [i,[key,actual]] of settings.entries()){
     const issue=(kind:string)=>issues.push({sheet:'선택 기준',kind,excelRow:i+2})

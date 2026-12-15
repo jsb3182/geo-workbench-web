@@ -156,6 +156,14 @@ test('그룹 합계 행이 중간으로 옮겨져도 원래 그룹별 대조를 
     .replace(/(<row r="5">.*?<\/row>)(<row r="4">.*?<\/row>)/,'$2$1'))
   expect((await checkGroupBook(restoreGroups(layer),zipSync(parts))).issues).toEqual([])
 })
+test('교차 필지가 없는 빈 그룹의 면적은 정확히 0이어야 한다',async()=>{
+  const {layer,bytes}=fixture()
+  const saved=restoreGroups(layer)
+  for(const amount of ['-0.0000001','0.0000001']){
+    const changed=change(bytes,'r="E3" s="0"><v>0</v>','r="E3" s="0"><v>'+amount+'</v>',1)
+    expect((await checkGroupBook(saved,changed)).issues.map(i=>i.kind)).toEqual(['그룹 합계 다름'])
+  }
+})
 test('중복과 잘못된 그룹도 지도 도형이 있으면 원본 행으로 연결하고 합계 오류는 연결하지 않는다',async()=>{
   const {layer,bytes}=fixture()
   const saved=restoreGroups(layer)
