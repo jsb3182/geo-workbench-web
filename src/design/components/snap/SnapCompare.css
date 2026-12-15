@@ -1,0 +1,23 @@
+/* Hallmark · theme: KRDS · scope: app · idea: 공간정보 작업실 SnapCompare · posture: restrained · surface: absolute */
+dialog{border:1px solid var(--edge);border-radius:6px;padding:0;width:min(1160px,96vw);height:min(760px,94dvh);color:var(--ink);background:var(--paper)}
+dialog::backdrop{background:var(--scrim)}
+.compare{display:flex;flex-direction:column;gap:var(--space-2);padding:var(--space-4);height:100%}
+.actions,.pair section div{display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap}
+button{padding:var(--space-2) var(--space-3)}
+.pair{display:grid;flex:1;min-height:0;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:minmax(0,1fr);gap:var(--space-2)}
+section{display:flex;flex-direction:column;border:1px solid var(--edge);--tone:var(--error)}
+section+section{--tone:var(--success)}
+.pair section div{padding:var(--space-2) var(--space-3);background:var(--surface);justify-content:space-between;border-top:3px solid var(--tone)}
+.info{display:flex;flex-wrap:wrap;gap:var(--space-1) var(--space-4)}
+span,.info{font:13px var(--number),var(--body)}
+svg[role=img]{flex:1;min-height:0;width:100%;touch-action:none;cursor:grab}
+svg[role=img]:active{cursor:grabbing}
+.base,.target{stroke-width:2;fill-opacity:.2;stroke:currentColor;fill:currentColor}
+.base{color:var(--secondary)}
+.target{color:var(--tone);stroke-width:3}
+small{font-size:var(--type-13);color:var(--secondary)}
+@media(max-width:680px){
+ .pair{grid-template-columns:minmax(0,1fr);grid-template-rows:repeat(2,minmax(0,1fr))}
+ .compare{padding:var(--space-2);gap:var(--space-2)}
+ .actions button{font-size:var(--type-13);padding:var(--space-1);gap:var(--space-1)}
+}

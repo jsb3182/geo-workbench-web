@@ -1,7 +1,7 @@
 import {expect,test} from '@playwright/test'
-import {feature,shape,type XY} from '../src/geo'
-import {parseParcelsQuestion,measure,verifyIntent} from '../src/parcelAnalysis'
-import {rect} from '../src/statistics'
+import {feature,shape,type XY} from '../src/core/geo'
+import {parseParcelsQuestion,measure,verifyIntent} from '../src/features/chat/parcelAnalysis'
+import {rect} from '../src/features/stats/statistics'
 
 const parse=(s:string)=>parseParcelsQuestion(s)!
 test('범위, 포함 조건, 면적 비교와 단위를 한 번씩 해석한다',()=>{

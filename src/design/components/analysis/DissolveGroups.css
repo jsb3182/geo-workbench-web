@@ -1,0 +1,15 @@
+/* Hallmark · theme: KRDS · scope: app · idea: 공간정보 작업실 DissolveGroups · posture: restrained · surface: absolute */
+p{margin:0;font-size:var(--type-13);line-height:1.5;color:var(--secondary)}
+th button[aria-pressed=true]{background:var(--selected);color:var(--action);box-shadow:inset 3px 0 var(--action)}
+table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:var(--type-13)}
+caption{text-align:left;font-weight:700;padding:var(--space-1) 0}
+thead th{color:var(--secondary);font-weight:500;background:var(--surface)}
+td,th{text-align:right;padding:var(--space-2) var(--space-1)}
+tbody th{border-top:1px solid var(--edge);padding:var(--space-1) 0 0}
+td{font:13px var(--number);overflow-wrap:anywhere}
+td:nth-child(2){font-weight:700}
+th button{width:100%;min-width:0;text-align:left;padding:var(--space-2) var(--space-1);gap:var(--space-2);border:0}
+th strong{flex:1;white-space:pre;overflow:hidden;text-overflow:ellipsis}
+th span{font-size:var(--type-12);color:var(--secondary);font-weight:400}
+th svg{color:var(--action)}
+.pages{display:flex;align-items:center;justify-content:space-between;font:13px var(--number)}

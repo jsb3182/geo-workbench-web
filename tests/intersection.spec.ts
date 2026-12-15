@@ -1,7 +1,7 @@
 import {test,expect} from '@playwright/test'
 import proj4 from 'proj4'
-import {intersectLayers,partitionLayers} from '../src/layerIntersection'
-import type {Layer,Surface} from '../src/snap'
+import {intersectLayers,partitionLayers} from '../src/features/analysis/layerIntersection'
+import type {Layer,Surface} from '../src/features/snap/snap'
 
 function box(x:number,y=0,w=10,h=10){
   return {type:'Polygon' as const,coordinates:[[[x,y],[x+w,y],[x+w,y+h],[x,y+h],[x,y]].map(([a,b])=>[200000+a,600000+b])]}

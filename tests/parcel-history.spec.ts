@@ -1,7 +1,7 @@
 import {expect,test} from '@playwright/test'
-import type {GroupIssue} from '../src/groupCheck'
-import {trackRevision,type HistoryItem,type Revision} from '../src/revisionHistory'
-import {parcelHistory} from '../src/parcelHistory'
+import type {GroupIssue} from '../src/features/review/groupCheck'
+import {trackRevision,type HistoryItem,type Revision} from '../src/features/review/revisionHistory'
+import {parcelHistory} from '../src/features/review/parcelHistory'
 
 const area=(row:number,face?:number):GroupIssue=>({sheet:'선택 필지',kind:'면적 다름',row,face,group:1})
 const counts=()=>({지속:0,재발:0,신규:0,해결:0,'확인 필요':0})

@@ -1,21 +1,23 @@
 <script setup lang="ts">
 import {computed,onMounted,ref,nextTick,watch,defineAsyncComponent,shallowRef} from 'vue'
-import {Layers3,MapPin,Scan,PanelsTopLeft,FileDown,ScanLine,Waypoints,KeyRound,Search,Download,ChevronRight,PanelLeft,PanelRight,Flag,Locate,Combine,X,MapPinned,FolderOpen,BookOpen} from 'lucide-vue-next'
+import {Layers3,MapPin,Scan,FileDown,Waypoints,Search,Download,ChevronRight,PanelLeft,Flag,Locate,Combine,X,FolderOpen} from 'lucide-vue-next'
+import WorkbenchHeader from './shell/WorkbenchHeader.vue'
+import StatusBar from './shell/StatusBar.vue'
 import type {Feature} from 'geojson'
-import BatchPanel from './BatchPanel.vue'
-import SnapPanel from './SnapPanel.vue'
-import SpatialChat from './SpatialChat.vue'
-import RoadContext from './RoadContext.vue'
-import RouteChat from './RouteChat.vue'
-import MapView from './MapView.vue'
-import {xy,sample,center,feature,type XY} from './geo'
-import {request} from './api'
-import {parseParcels} from './parcels'
-import {publicQueries,validKey,addressLookup,placeLookup,dataLookup,polygonFilter} from './vworld'
+import BatchPanel from './features/table/BatchPanel.vue'
+import SnapPanel from './features/snap/SnapPanel.vue'
+import SpatialChat from './features/chat/SpatialChat.vue'
+import RoadContext from './features/roads/RoadContext.vue'
+import RouteChat from './features/roads/RouteChat.vue'
+import MapView from './features/map/MapView.vue'
+import {xy,sample,center,feature,type XY} from './core/geo'
+import {request} from './api/client'
+import {parseParcels} from './features/parcels/parcels'
+import {publicQueries,validKey,addressLookup,placeLookup,dataLookup,polygonFilter} from './api/vworld'
 const props=defineProps<{sharedKey?:string}>()
 const shared=props.sharedKey||''
 const three=ref(false)
-const StatsPanel=defineAsyncComponent(()=>import('./StatsPanel.vue'))
+const StatsPanel=defineAsyncComponent(()=>import('./features/stats/StatsPanel.vue'))
 const statsMode=ref(false),statsStarted=ref(false),showResults=ref(true),picked=ref('')
 const bounds=ref<number[]>([]),overlays=shallowRef<Feature[]>([])
 const emptyRows:Feature[]=[]
@@ -398,37 +400,16 @@ onMounted(async()=>{
 })
 </script>
 <template>
-<header>
-  <strong class="brand"><Layers3/>geo-workbench</strong>
-  <nav aria-label="예제">
-    <button @click="preset"><PanelsTopLeft/>필지 추출 예제</button>
-    <button @click="snapDemo"><ScanLine/>경계 검수 예제</button>
-    <button @click="run(()=>briefing(view?.focus()))"><MapPinned/>위치 브리핑 예제</button>
-  </nav>
-  <div class="spacer"></div>
-  <button class="help-button" popovertarget="guides" aria-label="GIS 사용법" title="GIS 사용법"><BookOpen/><span>GIS 사용법</span></button>
-  <nav id="guides" popover="auto" aria-label="GIS 사용법">
-    <strong>GIS 사용법</strong>
-    <small>작업을 유지하고 새 탭에서 엽니다.</small>
-    <a href="./guides/chat/" target="_blank" rel="noopener">AI 챗봇<ChevronRight aria-hidden="true"/></a>
-    <a href="./guides/creator/" target="_blank" rel="noopener">제작자 소개<ChevronRight aria-hidden="true"/></a>
-    <a href="./guides/about/" target="_blank" rel="noopener">제작자와 출처<ChevronRight aria-hidden="true"/></a>
-    <a href="./guides/geocoding/" target="_blank" rel="noopener">주소 지오코딩<ChevronRight aria-hidden="true"/></a>
-    <a href="./guides/coordinates/" target="_blank" rel="noopener">좌표 변환<ChevronRight aria-hidden="true"/></a>
-    <a href="./guides/gis-data/" target="_blank" rel="noopener">GIS 데이터 추출<ChevronRight aria-hidden="true"/></a>
-    <a href="./guides/spatial-analysis/" target="_blank" rel="noopener">공간분석<ChevronRight aria-hidden="true"/></a>
-  </nav>
-  <button class="key" title="브이월드 키 설정" aria-label="브이월드 키 설정" @click="config?closeKey():config=true"><KeyRound/></button>
-  <button class="brief" aria-label="AI 브리핑 / 공간분석 챗봇" @click="panel"><PanelRight/>AI 브리핑<span class="route-title"> / 공간분석 챗봇</span></button>
-</header>
-<main :aria-busy="busy" :class="{expanded:sidebar,statistics:statsMode}">
+<WorkbenchHeader @preset="preset" @snap="snapDemo" @brief="run(()=>briefing(view?.focus()))"
+  @settings="config?closeKey():config=true" @panel="panel"/>
+<main aria-label="공간정보 작업실" :aria-busy="busy" :class="{expanded:sidebar,statistics:statsMode}">
   <section v-show="sidebar" class="side">
     <StatsPanel v-if="statsStarted" v-show="statsMode" :box="bounds" :rows="features" :three="three"
       :token="real?key:''" :picked="picked" @close="statsMode=false" @hide="sidebar=false" @flat="three=false"
       @wider="view?.wider()" @fit="rows=>view?.fit(rows,16)" @draw="rows=>overlays=rows"
       @results="visible=>showResults=visible" @clear="picked=''"/>
-    <div v-show="!statsMode" class="tabs">
-      <button v-for="(t,i) in tools" :key="t" :class="{active:tab===i}" @click="tool(i)"><component :is="icons[i]"/>{{t}}</button>
+    <div v-show="!statsMode" class="tabs" role="group" aria-label="공간정보 도구">
+      <button v-for="(t,i) in tools" :key="t" :class="{active:tab===i}" :aria-pressed="tab===i" @click="tool(i)"><component :is="icons[i]"/>{{t}}</button>
     </div>
     <div v-show="!statsMode" class="scroll">
       <p class="demo-note" v-if="tab!==3&&offline&&mode==='예제'">공개 예제는 수림동 4-1부터 4-3까지 지원합니다. <a href="https://github.com/jsb3182/geo-workbench-desktop/releases/latest" target="_blank" rel="noopener">데스크톱 다운로드</a></p>
@@ -546,5 +527,5 @@ onMounted(async()=>{
   </div>
   <div v-if="message||busy||warning||mapWarning" role="status" class="notice" :data-map-warning="!!mapWarning">{{busy?'처리 중…':message||warning||mapWarning}}<button v-if="!busy" @click="message='';warning='';mapWarning=''" aria-label="알림 닫기"><X/></button></div>
 </main>
-<footer><a v-if="features.some(f=>f.properties?.osm)" class="osm-credit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a><span>EPSG:5186</span><span>X {{mouse[0].toFixed(2)}}　 Y {{mouse[1].toFixed(2)}}</span><span>줌 {{zoom.toFixed(1)}}</span><small :data-vworld="mode!=='예제'">{{mode==='예제'?'합성 공간 데이터':'국토교통부 브이월드(V-World)'}}</small></footer>
+<StatusBar :mouse="mouse" :zoom="zoom" :mode="mode" :osm="features.some(f=>f.properties?.osm)"/>
 </template>

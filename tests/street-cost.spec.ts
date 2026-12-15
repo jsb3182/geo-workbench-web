@@ -1,9 +1,9 @@
 import {expect,test} from '@playwright/test'
 import * as T from 'three'
-import {streetMotion} from '../src/streetScene'
-import {town} from '../src/town'
-import {flat} from '../src/streetGround'
-import type {Building} from '../src/streetData'
+import {streetMotion} from '../src/features/street/streetScene'
+import {town} from '../src/features/street/town'
+import {flat} from '../src/features/street/streetGround'
+import type {Building} from '../src/features/street/streetData'
 
 test('일시정지와 재생 직후에는 보행자 관절을 다시 계산하지 않는다',()=>{
   const scene=new T.Scene()

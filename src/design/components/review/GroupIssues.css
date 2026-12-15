@@ -1,0 +1,37 @@
+/* Hallmark · theme: KRDS · scope: app · idea: 공간정보 작업실 GroupIssues · posture: restrained · surface: absolute */
+.review{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-2);font-size:var(--type-13)}
+.states{display:flex;flex-wrap:wrap;gap:var(--space-1)}
+.states button{flex:1 1 28%;font-size:var(--type-13);padding:var(--space-1)}
+.states button[aria-pressed=true],.by-review button[aria-pressed=true]{color:var(--action);background:var(--selected);border-color:currentColor}
+.state{display:inline-block;color:var(--action);margin-right:var(--space-2)}
+.state[data-state="잔여"]{color:var(--secondary)}
+.state[data-state="해결"]{color:var(--park)}
+.state[data-state="신규"]{color:var(--issue-new)}
+.filters{display:grid;grid-template-columns:minmax(0,1fr) 96px;gap:var(--space-2)}
+label{display:grid;gap:var(--space-1);min-width:0;font-weight:600}
+select,input{margin:0;padding:var(--space-1) var(--space-2);min-width:0;width:100%;height:36px;font-size:var(--type-13);font-weight:400}
+ul{max-height:clamp(180px,35vh,390px);overflow:auto;list-style:none;margin:0;padding:0;border-top:1px solid var(--edge)}
+li,.results,.pages{display:flex;align-items:center;gap:var(--space-2);justify-content:space-between}
+li{padding:var(--space-2) 0;border-bottom:1px solid var(--edge);line-height:1.5;overflow-wrap:anywhere}
+small{display:block;color:var(--secondary);font-size:var(--type-13);line-height:1.5}
+.by-review{display:grid;grid-template-columns:minmax(0,1fr) 96px;align-items:end;gap:var(--space-2)}
+.description,.batch-row button{flex:1}
+.by-review button,.batch button{font-size:var(--type-13);padding:var(--space-1) var(--space-2);min-height:36px}
+.batch{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-2);padding:var(--space-2);background:var(--surface);border-block:1px solid var(--edge)}
+.batch-row{display:flex;gap:var(--space-1)}
+.batch strong{font-variant-numeric:tabular-nums}
+.pick{display:flex;align-self:stretch;align-items:center;justify-content:center;min-width:24px;cursor:pointer}
+.pick input[type=checkbox]{width:17px;height:17px;min-height:0;padding:0;accent-color:var(--action)}
+li:has(input:checked){background:var(--selected)}
+.mark{display:inline-block;margin-left:var(--space-2);font-weight:600;color:var(--secondary)}
+.mark[data-review="검토 완료"]{color:var(--park)}
+.mark[data-review="보류"]{color:var(--issue-new)}
+.parcel-export{display:grid;gap:var(--space-2);grid-template-columns:minmax(0,1fr);padding-block:var(--space-3);border-block:1px solid var(--edge)}
+.parcel-export a{color:var(--action);padding:var(--space-1)}
+.parcel-export button{white-space:normal;word-break:keep-all;padding-inline:var(--space-1)}
+.totals{display:flex;flex-wrap:wrap;gap:var(--space-1) var(--space-3);color:var(--secondary);font-variant-numeric:tabular-nums}
+.selected-save:enabled{color:var(--paper);background:var(--action)}
+li button:focus-visible{outline-offset:-3px}
+@media(pointer:coarse){.review button,.review input,.review select{min-height:44px}.pick{min-width:32px}}
+li button,.results button,.pages button{flex:none;font-size:var(--type-13);gap:var(--space-1);padding:var(--space-1) var(--space-2);min-height:34px}
+.pages{justify-content:center;font-family:var(--number)}

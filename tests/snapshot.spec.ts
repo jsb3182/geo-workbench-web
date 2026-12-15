@@ -1,5 +1,5 @@
 import {test,expect} from '@playwright/test'
-import {batchTime,readSnapshot} from '../src/snapshot'
+import {batchTime,readSnapshot} from '../src/api/snapshot'
 test('수집 시각은 한국 시간과 연월일을 포함하고 잘못된 자료는 거부',async()=>{
   expect(batchTime(Date.parse('2026-12-13T15:05:00Z'))).toBe('2026-12-14 00:05')
   for(const payload of [null,{at:0},{at:Date.now()+86400000},{at:Date.now(),items:'목록'}]){

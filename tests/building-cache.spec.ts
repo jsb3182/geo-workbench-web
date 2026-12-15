@@ -1,9 +1,9 @@
 import {expect,test} from '@playwright/test'
 import {crc32,deflateSync} from 'node:zlib'
-import {readBuildingCache} from '../src/buildingCache'
-import type {XY} from '../src/geo'
-import {textureGrid} from '../src/streetGround'
-import {terrainPoints} from '../src/floodModel'
+import {readBuildingCache} from '../src/features/street/buildingCache'
+import type {XY} from '../src/core/geo'
+import {textureGrid} from '../src/features/street/streetGround'
+import {terrainPoints} from '../src/features/flood/floodModel'
 
 // 256픽셀 흑백 합성 타일을 메모리에서만 만든다.
 function word(n:number){

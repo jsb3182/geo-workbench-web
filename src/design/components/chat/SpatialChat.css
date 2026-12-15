@@ -1,0 +1,20 @@
+/* Hallmark · theme: KRDS · scope: app · idea: 공간정보 작업실 SpatialChat · posture: restrained · surface: absolute */
+.analyst{font-size:var(--type-14);margin-bottom:var(--space-5)}
+p{margin:var(--space-2) 0 var(--space-3);line-height:1.6;white-space:pre-line;overflow-wrap:anywhere}
+a{color:var(--action)}
+.examples{display:flex;flex-wrap:wrap;gap:var(--space-2)}
+.examples button{white-space:normal;text-align:left;font-size:var(--type-13);padding:var(--space-2)}
+article{padding:var(--space-4) 0;border-top:1px solid var(--edge);overflow-wrap:anywhere}
+article strong{color:var(--action)}
+small{display:block;font-size:var(--type-13);color:var(--secondary);line-height:1.5}
+form,.select{display:block;font-weight:600;margin:var(--space-4) 0 var(--space-2)}
+.compose{position:relative;margin-top:var(--space-2)}
+textarea{padding:var(--space-3) 52px var(--space-3) var(--space-3);margin:0;font-weight:400;line-height:1.6}
+.compose button{position:absolute;bottom:8px;right:8px;padding:var(--space-2)}
+.compose button:enabled{background:var(--action);color:var(--paper)}
+.picker,.speed{display:flex;align-items:center;gap:var(--space-2)}
+.picker{margin:var(--space-2) 0}
+.picker select{margin:0}
+.speed{padding:var(--space-2) 0;flex-wrap:wrap;justify-content:space-between;border-top:1px solid var(--edge)}
+.speed small{width:100%}
+.reveal{margin-top:var(--space-3)}

@@ -1,0 +1,85 @@
+/* Hallmark · theme: KRDS · scope: app · idea: 공간정보 작업실 FloodChart · posture: restrained · surface: absolute */
+.profile{--strips:calc(var(--count)*14px);display:grid;grid-template-columns:408px minmax(0,1fr);gap:var(--space-1) var(--space-6);font-size:var(--type-13);align-items:center}
+.heading,.axis,.scale{display:flex;align-items:center;gap:var(--space-2)}
+.heading b{font-size:var(--type-14)}
+.heading button:first-child{background:var(--scene-selected);color:var(--scene-ink)}
+.heading button[aria-pressed=true]:not(:first-child){border-color:var(--scene-water);color:var(--scene-water)}
+.scale,.axis{color:var(--scene-hint)}
+button{background:var(--scene-menu);color:inherit;border:1px solid var(--scene-input);padding:var(--space-1) var(--space-2);min-height:32px}
+button:hover:not(:disabled){color:var(--scene-white);background:var(--scene-over)}
+button[aria-pressed=true]{border-color:currentColor;background:var(--scene-over)}
+button:focus-visible,.track:focus-within{outline:3px solid var(--scene-focus);outline-offset:3px}
+.heading button:last-child{margin-left:auto}
+.heading button{padding:var(--space-1) var(--space-2)}
+/* 지점을 추가하거나 삭제해도 지도 크기와 같은 격자의 화면 위치가 바뀌지 않게 한다. */
+.records{display:grid;gap:var(--space-1);--cols:112px 64px 1fr 52px;font-size:var(--type-13);white-space:nowrap;text-align:center}
+.samples{--cols:104px 64px 1fr 52px 32px;grid-template-rows:auto repeat(3,minmax(29px,auto))}
+.columns,.record{display:grid;grid-template-columns:var(--cols);align-items:center;column-gap:var(--space-1)}
+.columns,.vacant,.dry{color:var(--scene-hint);font-size:var(--type-12)}
+.record{border-bottom:1px solid var(--scene-edge)}
+.vacant{text-align:left;align-content:center;border-bottom:1px dashed var(--scene-edge)}
+.records button{min-height:28px;padding:0}
+.jump,.remove{background:transparent;border:0}
+.jump{text-decoration:underline;text-underline-offset:3px}
+.jump[aria-current=time]{background:var(--scene-over);font-weight:700;text-decoration:none}
+.remove,.duration{color:var(--scene-white)}
+.remove svg{width:16px;height:16px}
+.current,.current b{display:flex;align-items:center;gap:var(--space-1);justify-content:center}
+.current i{width:16px;border-top:2px solid}
+.point-2 b i{border-top-style:dashed}
+.point-3 b i{border-top-style:dotted}
+.current strong{font:600 13px var(--number)}
+.plot{grid-area:1/2/3/3;position:relative;padding:var(--space-2) var(--space-2) 0 56px}
+.scale{position:absolute;right:calc(100% - 48px);top:0;height:86px;flex-direction:column;align-items:end;white-space:nowrap}
+.scale,.axis{justify-content:space-between;font:12px var(--number)}
+.track{position:relative;height:70px;overflow:visible}
+.track svg{display:block;width:100%;height:100%;overflow:visible}
+.strip{position:relative;height:6px;background:var(--scene-over);margin-top:var(--space-2)}
+.strip b{position:absolute;right:calc(100% + 28px);font-size:11px;top:50%;transform:translateY(-50%)}
+.strip i{position:absolute;height:100%;min-width:2px;background:currentColor}
+.cursor{position:absolute;top:0;height:calc(100% + var(--strips));border-left:1px solid var(--scene-white)}
+.dot{position:absolute;width:9px;height:9px;background:currentColor;border:2px solid var(--scene-panel);border-radius:50%;transform:translate(-50%,-50%)}
+.track input{position:absolute;inset:0;margin:0;padding:0;height:calc(100% + var(--strips));border:0;opacity:0;cursor:crosshair;appearance:none}
+/* 그래프의 가로축과 입력 범위를 같은 위치에서 시작하고 끝낸다. */
+.track input::-webkit-slider-thumb{appearance:none;width:1px;height:100%}
+.track input::-moz-range-thumb{width:1px;border:0}
+.axis{margin-top:calc(var(--strips) + 4px)}
+.axis span:nth-child(2){font:12px var(--body);color:var(--scene-hint)}
+@media(max-width:820px),(max-height:540px){
+  .profile{display:block}
+  .records{margin:var(--space-1) 0}
+  .heading{gap:var(--space-1)}
+  .plot{margin-top:var(--space-2)}
+}
+@media(max-height:650px){
+  .track{height:44px}
+  .scale{height:60px}
+  .records{gap:0}
+  .samples{grid-template-rows:auto repeat(3,minmax(25px,auto))}
+  .records button{min-height:24px}
+}
+@media(max-width:460px),(max-height:540px){
+  .records{--cols:80px 48px 1fr 44px;font-size:var(--type-12)}
+  .samples{--cols:72px 48px 1fr 40px 24px}
+  .columns,.record{column-gap:0}
+  .columns,.dry,.current strong{font-size:11px}
+  .current b{gap:2px}
+  .current strong{font-family:var(--body);font-variant-numeric:tabular-nums}
+  .current i{width:8px}
+  .jump{font-size:var(--type-12)}
+  .samples .current{justify-content:space-between;padding-right:var(--space-1)}
+}
+@media(max-width:355px),(min-width:540px) and (max-width:640px) and (max-height:540px){
+  .jump,.duration{font-size:11px}
+}
+@media(min-width:540px) and (max-height:350px){
+  .heading button{min-height:28px;padding-block:2px}
+  .plot{margin-top:0}
+  .records{margin:0}
+  .multi{--strips:calc(var(--count)*12px)}
+  .multi .strip{height:4px}
+  .multi .axis{margin-top:var(--strips)}
+  .multi .track{height:24px}
+  .multi .scale{height:40px}
+  .multi .scale span:nth-child(2){display:none}
+}

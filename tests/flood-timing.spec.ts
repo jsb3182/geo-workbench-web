@@ -1,10 +1,10 @@
 import {test,expect} from '@playwright/test'
 import init from 'sql.js'
 import Papa from 'papaparse'
-import {calculate,wetDepth,type DepthFrame} from '../src/floodModel'
-import {floodTiming,timingBands} from '../src/floodTiming'
-import {practiceDistrict} from '../src/floodPractice'
-import {timingCSV,floodPackage} from '../src/floodExport'
+import {calculate,wetDepth,type DepthFrame} from '../src/features/flood/floodModel'
+import {floodTiming,timingBands} from '../src/features/flood/floodTiming'
+import {practiceDistrict} from '../src/features/flood/floodPractice'
+import {timingCSV,floodPackage} from '../src/features/flood/floodExport'
 
 function frame(...values:number[]):DepthFrame{
   const depth=Float32Array.from(values)

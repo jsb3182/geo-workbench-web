@@ -1,5 +1,5 @@
 import {expect,test} from '@playwright/test'
-import {inspectPanorama} from '../src/panoramaPhoto'
+import {inspectPanorama} from '../src/features/street/panoramaPhoto'
 
 const photo=(data:Uint8Array,type='image/jpeg')=>new File([data],type==='image/png'?'사진.png':'사진.jpg',{type})
 const word=(n:number)=>[n>>>8,n&255]

@@ -1,7 +1,7 @@
 import {test,expect} from '@playwright/test'
 import proj4 from 'proj4'
-import {bufferLayer} from '../src/layerIntersection'
-import type {Layer,Surface} from '../src/snap'
+import {bufferLayer} from '../src/features/analysis/layerIntersection'
+import type {Layer,Surface} from '../src/features/snap/snap'
 
 const ring=(x:number,w=10,y=0)=>[[x,y],[x+w,y],[x+w,y+w],[x,y+w],[x,y]].map(([a,b])=>[200000+a,600000+b])
 const box=(x:number):Surface=>({type:'Polygon',coordinates:[ring(x)]})

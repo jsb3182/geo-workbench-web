@@ -1,7 +1,7 @@
 import {test,expect} from '@playwright/test'
-import {feature,shape,xy,type XY} from '../src/geo'
-import {toBuildings} from '../src/streetData'
-import {streetBuildings,zoneNames,roadviewUrl,streetPoint} from '../src/streetSources'
+import {feature,shape,xy,type XY} from '../src/core/geo'
+import {toBuildings} from '../src/features/street/streetData'
+import {streetBuildings,zoneNames,roadviewUrl,streetPoint} from '../src/features/street/streetSources'
 
 const center:XY=[127,38]
 function sample(props:Record<string,unknown>){

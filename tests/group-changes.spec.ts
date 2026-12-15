@@ -1,7 +1,7 @@
 import {test,expect} from '@playwright/test'
 import readXlsxFile from 'read-excel-file/universal-single-thread'
-import {compareIssues,changeWorkbook} from '../src/groupChanges'
-import type {GroupIssue} from '../src/groupCheck'
+import {compareIssues,changeWorkbook} from '../src/features/review/groupChanges'
+import type {GroupIssue} from '../src/features/review/groupCheck'
 
 const item=(row:number,excelRow:number,kind='면적 다름'):GroupIssue=>({sheet:'선택 필지',kind,row,excelRow,group:1,face:row-1})
 

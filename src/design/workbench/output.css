@@ -1,0 +1,10 @@
+/* Hallmark · theme: KRDS · scope: app · idea: 공간정보 작업실 output · posture: restrained · surface: absolute */
+.snap .snap-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-2);margin:var(--space-2) 0}
+.snap .snap-options[role=group]{grid-template-columns:repeat(4,minmax(0,1fr))}
+.snap .snap-options button{padding:var(--space-2) 2px;justify-content:center;font-size:var(--type-13);transition:background-color .14s}
+.snap .snap-options [aria-pressed=true]{color:var(--action);border-color:var(--action);background:var(--selected);font-weight:700}
+.snap .snap-output{border-block:1px solid var(--edge);padding:var(--space-3) 0;margin:var(--space-3) 0;font-size:var(--type-14)}
+.snap .snap-output small{display:block;color:var(--secondary);overflow-wrap:anywhere}
+.snap .compare-action{width:100%;color:var(--action);margin-bottom:var(--space-3)}
+.snap .review .primary{width:100%;justify-content:center}
+.snap select{max-width:100%}

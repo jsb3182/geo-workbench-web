@@ -1,0 +1,51 @@
+/* Hallmark · theme: KRDS · scope: app · idea: 공간정보 작업실 IndoorView · posture: restrained · surface: absolute */
+.indoor-view{position:absolute;inset:0;z-index:6;display:flex;flex-direction:column;overflow:auto;background:var(--paper);color:var(--ink);font:14px/1.5 var(--body)}
+.indoor-head,.files,.options,.readout,.sources{display:flex;align-items:center;gap:var(--space-2);padding:var(--space-2) var(--space-4);flex-wrap:wrap}
+.indoor-head{background:var(--scene-panel);color:var(--scene-white);justify-content:space-between}
+.indoor-head h2{margin:0;display:flex;align-items:center;gap:var(--space-2)}
+.indoor-head button{padding:var(--space-2);color:var(--scene-white);background:transparent;border-color:var(--scene-edge)}
+.indoor-head button:hover{background:var(--scene-over)}
+.files,.options{border-bottom:1px solid var(--edge)}
+.files .load{background:var(--action);color:var(--paper);border-color:var(--action)}
+.files .load:hover{background:var(--primary)}
+.files span{font-weight:600;margin-left:var(--space-2)}
+.intro{flex:1;display:grid;place-items:center;background:var(--surface);padding:var(--space-6) var(--space-4)}
+.intro>div{max-width:540px}
+.intro .illustration{width:40px;height:40px;color:var(--action)}
+h3{font-size:21px;margin:var(--space-3) 0 var(--space-2)}
+p{margin:0;color:var(--secondary)}
+p[role=alert]{color:var(--issue-new);padding:var(--space-2) var(--space-4)}
+dl{display:grid;grid-template-columns:auto 1fr;gap:var(--space-3) var(--space-5);padding:var(--space-4) 0;margin:var(--space-5) 0;border-block:1px solid var(--edge)}
+dt{font-weight:600}
+dd{font:inherit;margin:0}
+code{font:13px var(--number);color:var(--action)}
+.options select{margin:0;width:auto;flex:0 1 220px;font-size:var(--type-14)}
+.options select:first-child{flex-basis:136px}
+.options button[aria-pressed=true]{color:var(--action);background:var(--selected);border-color:var(--action)}
+.drawing{position:relative;flex:1;min-height:200px;background:var(--surface);overflow:hidden}
+.indoor-map{position:absolute;inset:0}
+.room-name{position:absolute;transform:translate(-50%,-50%);pointer-events:none;font-weight:600;color:var(--ink);font-size:var(--type-12);white-space:nowrap;text-overflow:ellipsis;max-width:72px;overflow:hidden}
+.scale-tools{display:grid;gap:var(--space-1);position:absolute;right:12px;top:12px}
+.scale-tools button{height:38px;width:38px;padding:0}
+.readout{border-top:1px solid var(--edge);font-size:var(--type-13);gap:var(--space-2) var(--space-4)}
+.readout strong{overflow-wrap:anywhere}
+.key-list{margin-left:auto;display:flex;gap:var(--space-3);flex-wrap:wrap}
+.key-list span,.sources a{display:inline-flex;align-items:center;gap:var(--space-1)}
+.key-list i{height:12px;width:12px;border:1px solid var(--field)}
+.sources{background:var(--surface);border-top:1px solid var(--edge);font-size:var(--type-13);gap:var(--space-1) var(--space-4)}
+.sources span{color:var(--secondary)}
+.sources a{color:var(--action);min-height:32px}
+.sources svg.lucide{width:14px;height:14px}
+@media(max-width:600px){
+  .indoor-head,.files,.options,.readout,.sources{padding:var(--space-2);gap:var(--space-2)}
+  .files button,.options button,.options select{padding:var(--space-2);min-height:40px;font-size:var(--type-13)}
+  .files span{margin-left:0;font-size:var(--type-13)}
+  .options select:first-child{flex:1 1 74px}
+  .options select:last-of-type{flex:2 1 108px}
+  .options button{gap:var(--space-1)}
+  .key-list{margin:0;gap:var(--space-2);font-size:var(--type-12)}
+  .sources span{width:100%}
+  .sources a{font-size:var(--type-12)}
+  .intro{padding:var(--space-4)}
+  .scale-tools{right:8px;top:8px}
+}

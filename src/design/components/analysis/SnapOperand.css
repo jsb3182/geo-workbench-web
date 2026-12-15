@@ -1,0 +1,9 @@
+/* Hallmark · theme: KRDS · scope: app · idea: 공간정보 작업실 SnapOperand · posture: restrained · surface: absolute */
+.operand{display:grid;grid-template-columns:minmax(0,1fr) 36px;gap:var(--space-1)}
+.operand label,.scope{display:flex;align-items:center;gap:var(--space-2);min-width:0}
+.operand b{font:600 14px var(--number)}
+.operand select{margin:0;flex:1;min-width:0;width:0;padding:var(--space-2);font-size:var(--type-14)}
+.operand button{padding:var(--space-2)}
+.scope{grid-column:1/-1;justify-content:space-between}
+.scope small{font:12px var(--number);color:var(--secondary)}
+.scope select{flex:0 1 156px;background:var(--surface);font-size:var(--type-13)}

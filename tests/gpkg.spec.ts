@@ -2,7 +2,7 @@ import {test,expect} from '@playwright/test'
 import {readFile} from 'node:fs/promises'
 import init from 'sql.js'
 import type {Feature,Polygon} from 'geojson'
-import {geoPackage} from '../src/gpkgExport'
+import {geoPackage} from '../src/features/snap/gpkgExport'
 
 const point=(properties:Record<string,unknown>):Feature=>({type:'Feature',geometry:{type:'Point',coordinates:[127,38]},properties})
 const ring=(x:number)=>[[x,38],[x+0.01,38],[x+0.01,38.01],[x,38.01],[x,38]]

@@ -1,8 +1,8 @@
 import {expect,test} from '@playwright/test'
 import * as T from 'three'
-import {town} from '../src/town'
-import {flat} from '../src/streetGround'
-import type {Building} from '../src/streetData'
+import {town} from '../src/features/street/town'
+import {flat} from '../src/features/street/streetGround'
+import type {Building} from '../src/features/street/streetData'
 
 // 화면 없이 실제 합성 메시와 UV, 재질 공유, 선택 영역을 검사한다.
 function render(rows:Building[]){

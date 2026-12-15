@@ -1,0 +1,23 @@
+/* Hallmark · theme: KRDS · scope: app · idea: 공간정보 작업실 RevisionHistory · posture: restrained · surface: absolute */
+details{margin:0;padding:0;border-block:1px solid var(--edge);font-size:var(--type-13);min-width:0;font-variant-numeric:tabular-nums}
+summary{cursor:pointer;font-weight:600;padding-block:var(--space-3);color:var(--action)}
+summary span{margin-left:var(--space-2);color:var(--secondary);font-weight:400}
+.history{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-2);margin-bottom:var(--space-3);line-height:1.5}
+.row,li,.totals{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2)}
+label{display:grid;gap:var(--space-1);min-width:0;flex:1;font-weight:600}
+select,button{margin:0;min-width:0;min-height:36px;font-size:var(--type-13);padding:var(--space-1) var(--space-2)}
+select{width:100%;font-weight:400}
+.row button{flex:auto;white-space:normal;word-break:keep-all;padding-inline:var(--space-1)}
+.modes button[aria-pressed=true]{background:var(--selected);color:var(--action);border-color:currentColor}
+.open{margin-left:var(--space-1);min-height:28px;padding:0 var(--space-1);color:var(--action);border:0;text-decoration:underline;white-space:normal;overflow-wrap:anywhere}
+.totals{background:var(--surface);padding:var(--space-2);justify-content:flex-start;flex-wrap:wrap;gap:var(--space-1) var(--space-3)}
+.totals strong{width:100%}
+.again{font-weight:600;color:var(--issue-new)}
+ul,p{margin:0;padding:0}
+li{border-bottom:1px solid var(--edge);padding:var(--space-2) 0;overflow-wrap:anywhere}
+li button{flex:none}
+p{color:var(--secondary)}
+a{color:var(--action);white-space:nowrap}
+.pages{justify-content:center}
+.pages button{flex:none;padding-inline:var(--space-2)}
+@media(pointer:coarse){button,select{min-height:44px}}

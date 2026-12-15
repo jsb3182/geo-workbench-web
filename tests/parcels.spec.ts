@@ -1,5 +1,5 @@
 import {test,expect} from '@playwright/test'
-import {parseParcels} from '../src/parcels'
+import {parseParcels} from '../src/features/parcels/parcels'
 
 const district='1234567890'
 const parse=(lots:string)=>parseParcels(district,lots)

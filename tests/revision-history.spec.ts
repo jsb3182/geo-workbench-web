@@ -1,6 +1,6 @@
 import {expect,test} from '@playwright/test'
-import type {GroupIssue} from '../src/groupCheck'
-import {trackRevision,type RevisionHistory} from '../src/revisionHistory'
+import type {GroupIssue} from '../src/features/review/groupCheck'
+import {trackRevision,type RevisionHistory} from '../src/features/review/revisionHistory'
 
 const area=(row:number):GroupIssue=>({sheet:'선택 필지',kind:'면적 다름',row,face:row-1,group:1})
 const sum:GroupIssue={sheet:'그룹 비교',kind:'그룹 합계 다름',group:1}

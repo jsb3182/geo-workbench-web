@@ -1,6 +1,6 @@
 import {test,expect} from '@playwright/test'
-import {pathBetween} from '../src/publicGraph'
-import {understand} from '../src/spatial'
+import {pathBetween} from '../src/features/roads/publicGraph'
+import {understand} from '../src/features/chat/spatial'
 
 test('공개 그래프에서 일방통행과 짧은 우회 경로, 범위 밖 위치를 구분한다',()=>{
   const g=new Uint32Array([3,3,12700000,12700100,12700200,3700000,3700000,3700000,0,2,3,3,1,2,2,900,2200,900])

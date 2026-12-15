@@ -1,0 +1,40 @@
+/* Hallmark · theme: KRDS · scope: app · idea: 공간정보 작업실 SceneClock · posture: restrained · surface: absolute */
+.timeline{
+  position:absolute;bottom:44px;left:50%;transform:translateX(-50%);width:min(488px,calc(100% - 32px));padding:var(--space-3) var(--space-4);background:var(--scene-panel);color:var(--scene-white);border:1px solid var(--scene-edge);border-radius:8px;box-shadow:0 4px 16px var(--scene-shadow);font-size:var(--type-13);max-height:max(120px,calc(100% - 264px));overflow:auto}
+.timeline.folded{width:auto;padding:var(--space-1)}
+.bar,.transport,.modes,.settings-row,.measure,.scale,label,.scale span{display:flex;align-items:center;gap:var(--space-2)}
+.bar,.measure,.scale{justify-content:space-between}
+.settings-row,.measure,.transport,.scale,p{margin:var(--space-3) 0 0}
+.settings-row{flex-wrap:wrap}
+.measure,.context,.scale,p{color:var(--scene-hint)}
+.context{flex:1;text-align:right}
+.modes{gap:0}
+button,select,input[type=date],.load{background:transparent;color:inherit;min-height:32px;padding:var(--space-1) var(--space-2);gap:var(--space-1);width:auto;border:1px solid transparent;border-radius:4px;font:600 13px var(--body);white-space:nowrap}
+button:not(:disabled):hover,.load:hover{background:var(--scene-over);color:var(--scene-white)}
+button[aria-pressed=true],.play{background:var(--scene-selected);color:var(--scene-ink)}
+select,input[type=date],.load{color-scheme:dark;border-color:var(--scene-input);background:var(--scene-menu)}
+.timeline :focus-visible,.load:focus-within{outline:3px solid var(--scene-focus);outline-offset:2px}
+input[type=checkbox]{width:16px;height:16px;margin:0}
+.load{position:relative;cursor:pointer;overflow:hidden}
+.load input{position:absolute;inset:0;opacity:0;cursor:pointer}
+time{font:600 16px var(--number);white-space:nowrap}
+.scrub{flex:1;min-width:48px;height:28px;padding:0;margin:0;border:0;appearance:none;background:transparent;cursor:pointer}
+.scrub::-webkit-slider-runnable-track{height:8px;border-radius:4px;background:linear-gradient(90deg,var(--scene-night),var(--scene-dawn) 26%,var(--scene-noon) 50%,var(--scene-dawn) 76%,var(--scene-night))}
+.scrub.water::-webkit-slider-runnable-track{background:var(--scene-water)}
+.scrub::-webkit-slider-thumb{appearance:none;width:16px;height:16px;border:2px solid var(--scene-panel);border-radius:50%;background:var(--scene-white);margin-top:-4px;box-shadow:0 0 0 1px var(--scene-hint)}
+.scale{font:12px var(--number);border-top:1px solid var(--scene-edge);padding-top:var(--space-2)}
+.scale span{gap:var(--space-1);white-space:nowrap}
+.scale i{width:12px;height:12px;border:1px solid var(--scene-hint)}
+a{color:var(--scene-water);text-underline-offset:3px}
+@container (max-width:480px){
+  .timeline{width:calc(100% - 16px);padding:var(--space-2);bottom:48px}
+  .bar,.transport,.scale{gap:var(--space-1)}
+  .settings-row,.measure,.transport,.scale,p{margin-top:var(--space-2)}
+  .context,.scale{font-size:var(--type-12)}
+  button,.load,select{padding-inline:var(--space-1)}
+  time{font-size:var(--type-13)}
+  .transport{flex-wrap:wrap}
+  .scrub{order:4;flex-basis:100%}
+  .transport select{margin-left:auto}
+  .scale{flex-wrap:wrap}
+}

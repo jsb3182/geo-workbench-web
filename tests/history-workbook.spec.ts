@@ -1,8 +1,8 @@
 import {test,expect} from '@playwright/test'
 import readXlsxFile from 'read-excel-file/universal-single-thread'
 import {strFromU8,unzipSync} from 'fflate'
-import {historyWorkbook} from '../src/historyWorkbook'
-import {trackRevision,type HistoryItem,type Revision} from '../src/revisionHistory'
+import {historyWorkbook} from '../src/features/review/historyWorkbook'
+import {trackRevision,type HistoryItem,type Revision} from '../src/features/review/revisionHistory'
 
 const counts={지속:0,재발:0,신규:0,해결:0,'확인 필요':0}
 const empty:Revision={total:0,counts,items:[]}

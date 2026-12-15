@@ -1,9 +1,9 @@
 import {test,expect} from '@playwright/test'
 import {strToU8,unzipSync,zipSync} from 'fflate'
-import {readTable,reportRows} from '../src/tableIO'
-import {excel,csv} from '../src/tableReport'
-import {joinRow,indexParcels,review,properties} from '../src/tableJoin'
-import {sample} from '../src/geo'
+import {readTable,reportRows} from '../src/features/table/tableIO'
+import {excel,csv} from '../src/features/table/tableReport'
+import {joinRow,indexParcels,review,properties} from '../src/features/table/tableJoin'
+import {sample} from '../src/core/geo'
 
 test('첫 시트의 빈 행·앞자리 0·19자리 문자 PNU와 시도된 수식을 안전하게 왕복한다',async()=>{
   const pnu=sample[0].properties!.pnu

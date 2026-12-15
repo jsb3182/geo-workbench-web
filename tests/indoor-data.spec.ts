@@ -1,5 +1,5 @@
 import {expect,test} from '@playwright/test'
-import {indoorExample,readIndoor,readIndoorFile} from '../src/indoorData'
+import {indoorExample,readIndoor,readIndoorFile} from '../src/features/street/indoorData'
 
 const box=(x=127,y=37,w=.0001)=>[[x,y],[x+w,y],[x+w,y+w],[x,y+w],[x,y]]
 function feature(level:unknown,indoor='room',coordinates:unknown=[box()],type='Polygon'){

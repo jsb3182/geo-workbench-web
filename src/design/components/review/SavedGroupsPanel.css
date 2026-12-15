@@ -1,0 +1,19 @@
+/* Hallmark · theme: KRDS · scope: app · idea: 공간정보 작업실 SavedGroupsPanel · posture: restrained · surface: absolute */
+.restored{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-2);border-block:1px solid var(--edge);padding:var(--space-3) 0;margin:var(--space-3) 0;font-size:var(--type-14)}
+.books{display:flex;gap:var(--space-2)}
+.books button{flex:1;padding-inline:var(--space-1);font-size:var(--type-13)}
+.books button+button{background:var(--action);color:var(--paper)}
+header{display:flex;align-items:center;gap:var(--space-1)}
+h3{margin:0;flex:1;font-size:var(--type-14)}
+header button{font-size:var(--type-13);padding:var(--space-1)}
+p,small{color:var(--secondary);font-size:var(--type-13);overflow-wrap:anywhere;margin:0;line-height:1.5}
+table{border-collapse:collapse;table-layout:fixed;font-size:var(--type-13)}
+th,td{padding:var(--space-1);text-align:right;border-bottom:1px solid var(--edge);overflow-wrap:anywhere}
+th:first-child{text-align:left;width:38%}
+th:nth-child(2){width:21%}
+thead,tfoot{background:var(--surface);font-weight:600}
+td{font-family:var(--number)}
+th button{padding:var(--space-1);gap:var(--space-2)}
+th button[aria-pressed=false]{color:var(--secondary);background:var(--surface)}
+.swatch{display:inline-block;min-width:20px;text-align:center;color:var(--paper);font:600 13px/20px var(--number)}
+bdi,small{display:block;white-space:pre-wrap}

@@ -1,0 +1,15 @@
+/* Hallmark · theme: KRDS · scope: app · idea: 공간정보 작업실 BandMatches · posture: restrained · surface: absolute */
+section{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-2);border-block:1px solid var(--edge);padding-block:var(--space-3)}
+.tools,.pages{display:flex;align-items:center;gap:var(--space-1)}
+.tools strong{flex:1;overflow-wrap:anywhere;font-size:var(--type-14)}
+.tools button{padding:var(--space-2)}
+.summary{font-size:var(--type-14);line-height:1.6;font-weight:600}
+.pages{justify-content:space-between;font:13px var(--number)}
+p{color:var(--secondary);font-size:var(--type-13);line-height:1.5;margin:0}
+table{width:100%;table-layout:fixed;border-collapse:collapse;font-size:var(--type-13)}
+th,td{padding:var(--space-1);text-align:right;border-bottom:1px solid var(--edge);overflow-wrap:anywhere}
+th:first-child{text-align:left}
+thead{color:var(--secondary);background:var(--surface)}
+td{font-family:var(--number)}
+th button{width:100%;justify-content:flex-start;border:0;background:transparent;color:var(--action);font:inherit;padding:var(--space-1) 0;gap:var(--space-1)}
+th svg{width:14px;flex-shrink:0}

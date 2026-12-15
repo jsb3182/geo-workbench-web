@@ -1,9 +1,9 @@
 import {test,expect} from '@playwright/test'
 import {strFromU8,unzipSync} from 'fflate'
-import {groupBands} from '../src/bandGroups'
-import {bandSelection,parcelPackage,parcelWorkbook,compareBands,comparisonWorkbook} from '../src/bandSelection'
-import type {BandStats} from '../src/distanceBands'
-import type {Layer,Surface} from '../src/snap'
+import {groupBands} from '../src/features/analysis/bandGroups'
+import {bandSelection,parcelPackage,parcelWorkbook,compareBands,comparisonWorkbook} from '../src/features/analysis/bandSelection'
+import type {BandStats} from '../src/features/analysis/distanceBands'
+import type {Layer,Surface} from '../src/features/snap/snap'
 
 const stats:BandStats={
   checked:5,sources:1,overlap:30,multiple:1,
