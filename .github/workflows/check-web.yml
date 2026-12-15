@@ -1,7 +1,7 @@
 name: 웹 기능 브랜치 전체 시험
 on:
   push:
-    branches: ['feature/**', 'fix/**']
+    branches: ['feature/**', 'fix/**', 'refactor/**']
 permissions:
   contents: read
 concurrency:
