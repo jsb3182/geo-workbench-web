@@ -68,13 +68,42 @@ export function compareIssues(before:GroupIssue[],after:GroupIssue[]):GroupChang
   return {before:before.length,after:after.length,changes,counts}
 }
 
+const changeHeaders=['상태','오류 유형','비교 시트','수정 전 행','수정 후 행','원본 행','그룹 번호','지도 이동']
+const changeWidths=[18,30,16,16,16,21,14,14]
+function changeRow(i:Change){
+  return [i.state,i.kind,i.sheet,i.beforeRow??'',i.excelRow??'',reportRow(i.row),i.group??'',i.face===undefined?'불가':'가능']
+}
+
 export function changeWorkbook({before,after,counts,changes}:GroupChanges){
   return workbook([{
     title:'전후 요약',widths:[22,15],
     rows:[['구분','오류 건수'],['수정 전',before],['수정 후',after],...Object.entries(counts)]
   },{
-    title:'전후 오류',widths:[18,30,16,16,16,21,14,14],filter:true,
-    rows:[['상태','오류 유형','비교 시트','수정 전 행','수정 후 행','원본 행','그룹 번호','지도 이동'],
-      ...changes.map(i=>[i.state,i.kind,i.sheet,i.beforeRow??'',i.excelRow??'',reportRow(i.row),i.group??'',i.face===undefined?'불가':'가능'])]
+    title:'전후 오류',widths:changeWidths,filter:true,
+    rows:[changeHeaders,...changes.map(changeRow)]
+  }])
+}
+
+export type ReviewStatus='미검토'|'검토 완료'|'보류'
+export type ReviewedChange=Change&{review:ReviewStatus}
+
+export function reviewWorkbook(items:ReviewedChange[]){
+  if(!items.length)throw Error('저장할 오류를 선택하세요.')
+  const states={잔여:0,신규:0,'수정 전 확인':0,'수정 후 확인':0}
+  const reviews:Record<ReviewStatus,number>={미검토:0,'검토 완료':0,보류:0}
+  // 사람이 검토를 마쳐도 전후 비교의 오류 상태는 그대로 둔다.
+  const rows=items.map(i=>{
+    if(i.state==='해결'||typeof i.state!=='string'||!Object.hasOwn(states,i.state)||
+        typeof i.review!=='string'||!Object.hasOwn(reviews,i.review))throw Error('검토 상태를 확인하세요.')
+    states[i.state]++
+    reviews[i.review]++
+    return [...changeRow(i),i.review]
+  })
+  return workbook([{
+    title:'선택 요약',widths:[22,15],
+    rows:[['구분','오류 건수'],['선택 합계',items.length],...Object.entries(states),...Object.entries(reviews)]
+  },{
+    title:'선택 오류',widths:[...changeWidths,16],filter:true,
+    rows:[[...changeHeaders,'검토 상태'],...rows]
   }])
 }
