@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,defineAsyncComponent,nextTick,onBeforeUnmount,onMounted,ref,shallowRef} from 'vue'
-import {ArrowLeft,Building2,Camera,Route,Layers,Footprints,Landmark,MapPinned,Moon,Pause,Play,Sun,X} from 'lucide-vue-next'
+import {FolderOpen,ArrowLeft,Building2,Camera,Route,Layers,Footprints,Landmark,MapPinned,Moon,Pause,Play,Sun,X} from 'lucide-vue-next'
 import {seoul,type XY} from './geo'
 import {streets} from './sceneTime'
 import {addressLookup,placeLookup} from './vworld'
@@ -51,7 +51,9 @@ const views=[['도시 전경',Landmark],['거리 상세',Building2],['보행 시
 const active=ref<View>('거리 상세'),night=ref(false),available=ref(false),walking=ref(false)
 const playing=ref(!matchMedia('(prefers-reduced-motion: reduce)').matches)
 const selected=shallowRef<Building>(),source=ref(''),busy=ref(false),warning=ref('')
-const backdrops:Backdrop[]=['위성영상','기본지도','지형']
+const cacheFile=ref<HTMLInputElement>()
+const cached=ref(false)
+const backdrops=computed<Backdrop[]>(()=>cached.value?['건물 타일','평면']:['위성영상','기본지도','지형'])
 const background=ref<Backdrop>('지형'),visible=ref(true),terrainLabel=ref(''),mapNotice=ref('')
 let model:ReturnType<typeof streetScene>|undefined,closed=false,revision=0
 async function changeMap(name:Backdrop){
@@ -64,6 +66,7 @@ async function changeMap(name:Backdrop){
   mapNotice.value=ok?'':name+' 불러오기 실패 · '+(model?.hasTerrain?'지형':'평면')+' 표시'
 }
 function original(){
+  if(cached.value)return
   const p=selected.value?buildingPoint(current.value.point,selected.value):current.value.point
   emit('original',p)
   emit('close')
@@ -76,11 +79,14 @@ function open(rows:Building[]|null,surface?:StreetSurface){
   warning.value=''
   try{
     model=streetScene(host.value!,rows,b=>selected.value=b,surface,state=>path.value=state)
-    if(surface){
+    if(surface?.cache){
+      terrainLabel.value='평면 지형 · 기기에서만 처리'
+      void changeMap('건물 타일')
+    }else if(surface){
       terrainLabel.value=surface.terrain?'브이월드 지형 L'+surface.terrain.level:'지형 미수신 (평면 표시)'
       void changeMap('위성영상')
     }
-    source.value=rows?'브이월드 건물 '+rows.length+'개 · 층수 확인 '+rows.filter(b=>b.floors).length+'개':''
+    source.value=rows?(surface?.cache?'GeoServer':'브이월드')+' 건물 '+rows.length+'개 · 층수 확인 '+rows.filter(b=>b.floors).length+'개':''
     walking.value=model.canWalk;available.value=true
     model.play(playing.value)
   }catch{warning.value='3D 거리를 그릴 수 없습니다. 브라우저의 WebGL 2 지원과 그래픽 가속 설정을 확인하세요.'}
@@ -112,7 +118,32 @@ async function find(){
     warning.value=e instanceof Error&&/^(주소를|장소를|브이월드)/.test(e.message)?e.message:'위치를 찾지 못했습니다. 지역명과 검색어를 확인하세요.'
   }finally{busy.value=false}
 }
+async function loadCache(){
+  const file=cacheFile.value?.files?.[0]
+  if(busy.value||!file)return
+  cacheFile.value!.value=''
+  busy.value=true;warning.value=''
+  try{
+    const {readBuildingCache,cacheCanvas}=await import('./buildingCache')
+    const {center,tiles,buildings,created}=await readBuildingCache(file)
+    const points=terrainPoints(center)
+    const cache=await cacheCanvas(tiles,points)
+    if(closed)return
+    chooseAgain()
+    cached.value=true
+    details.value='타일 '+tiles.length+'장 · '+new Date(created).toLocaleDateString('ko-KR')+' 생성'
+    open(buildings,{points,token:'',cache})
+    if(!available.value)cached.value=false
+  }catch(e){
+    warning.value=e instanceof Error&&/^(통합건물 캐시|5MB 이내)/.test(e.message)?e.message:'건물 캐시를 열 수 없습니다. 파일을 확인하세요.'
+  }finally{busy.value=false}
+}
+function closeCache(){
+  chooseAgain()
+  if(!props.real)open(null)
+}
 function chooseAgain(){
+  cached.value=false;warning.value=''
   district.value=undefined
   tool.value=undefined;photo.value=undefined;indoor.value=false;details.value=''
   path.value={points:[],length:0,distance:0,walking:false,editing:false,message:''}
@@ -170,14 +201,17 @@ onBeforeUnmount(()=>{closed=true;model?.dispose();dialog.value?.close()})
       <template v-else>
       <div class="scene-frame" :inert="indoor||!!photo">
       <div ref="host" class="viewport" :class="{drawing:tool==='route'&&path.editing}"></div>
+      <input v-if="!flood" hidden ref="cacheFile" type="file" accept=".geojson" aria-label="GeoServer 캐시 파일" @change="loadCache">
       <div class="street-head">
         <div class="back">
           <button class="panel" @click="emit('close')"><ArrowLeft/>지도 복귀</button>
-          <button v-if="real&&available" class="panel" @click="chooseAgain"><MapPinned/>다른 지역</button>
-          <button v-if="available&&source" class="panel" @click="original" title="선택한 건물 또는 구역을 원본 3D 지도에서 열기"><Building2/>브이월드 원본 3D</button>
+          <button v-if="cached" class="panel" @click="closeCache"><X/>캐시 닫기</button>
+          <button v-else-if="!real&&available&&!tool&&!flood" class="panel" :disabled="busy" aria-label="GeoServer 캐시 열기" @click="cacheFile?.click()"><FolderOpen/>건물 캐시</button>
+          <button v-else-if="real&&available" class="panel" @click="chooseAgain"><MapPinned/>다른 지역</button>
+          <button v-if="available&&source&&!cached" class="panel" @click="original" title="선택한 건물 또는 구역을 원본 3D 지도에서 열기"><Building2/>브이월드 원본 3D</button>
         </div>
         <div v-if="available" class="panel source">
-          <strong>{{source?current.label:'수림동 가상 거리'}}</strong>
+          <strong>{{cached?'통합건물 캐시':source?current.label:'수림동 가상 거리'}}</strong>
           <span v-if="source">{{source}}</span>
           <span v-if="source">{{terrainLabel}}</span>
           <span v-if="source">{{details}}</span>
@@ -189,9 +223,10 @@ onBeforeUnmount(()=>{closed=true;model?.dispose();dialog.value?.close()})
           <button v-for="layer in backdrops" :key="layer" :aria-pressed="background===layer" @click="changeMap(layer)">{{layer}}</button>
           <button :disabled="!model?.hasBuildings" aria-label="건물 표시" :aria-pressed="visible&&model?.hasBuildings" @click="visible=!visible;model?.buildings(visible)"><Building2/>건물</button>
         </div>
-        <small>국토교통부 브이월드</small>
+        <small>{{cached?'국토교통부 GIS건물통합정보 · GeoWebCache':'국토교통부 브이월드'}}</small>
         <span v-if="mapNotice" class="panel notice-text" role="status">{{mapNotice}}</span>
       </div>
+      <p v-if="available&&warning" class="panel cache-warning" role="alert">{{warning}}<button aria-label="오류 닫기" @click="warning=''"><X/></button></p>
       <div v-if="!available" class="panel prompt">
         <h2><MapPinned/>{{flood?'전국 3D 침수 시뮬레이션':'전국 3D 거리 찾기'}}</h2>
         <template v-if="real">
@@ -233,6 +268,10 @@ onBeforeUnmount(()=>{closed=true;model?.dispose();dialog.value?.close()})
           <p v-else class="caption">학교나 주변 장소를 찾은 뒤 통학로를 직접 그릴 수 있습니다. 통합정보 미수신 시 도로명주소 건물을 조회합니다. 높이가 없으면 층당 3.2m로 추정하며 외벽은 가상입니다.</p>
         </template>
         <p v-if="!real&&flood" class="caption">수림동의 합성 지형에서 강우 조건을 비교하고 QGIS용 격자를 저장할 수 있습니다. 실제 지형은 <a href="https://geo-workbench-33r.pages.dev/#flood" target="_blank" rel="noopener noreferrer">운영 지도</a>에서 확인하세요.</p>
+        <div v-if="!flood" class="cache-open">
+          <button :disabled="busy" @click="cacheFile?.click()"><FolderOpen/>GeoServer 캐시 열기</button>
+          <span>건물과 평면 타일을 기기에서만 엽니다. <a href="guides/spatial-analysis/#building-cache" target="_blank" rel="noopener noreferrer">캐시 만들기</a></span>
+        </div>
         <p v-if="warning" role="alert">{{warning}}</p>
         <div v-if="real" class="choices">
           <button v-if="!flood" class="primary" :disabled="busy||!target||!terrainReady" @click="load()">{{busy?'조회 중…':'브이월드 건물 불러오기'}}</button>
@@ -253,7 +292,7 @@ onBeforeUnmount(()=>{closed=true;model?.dispose();dialog.value?.close()})
           </div>
           <button aria-label="건물 정보 닫기" @click="model?.clear()"><X/></button>
         </div>
-        <StreetTools v-if="tool" :mode="tool" :path="path" :center="current.point" :real="!!source" :token="token"
+        <StreetTools v-if="tool" :mode="tool" :path="path" :center="current.point" :real="!!source&&!cached" :cached="cached" :token="cached?'':token"
           :building="source&&selected?buildingPoint(current.point,selected):undefined"
           @close="closeTool" @action="name=>model?.route(name)" @seek="n=>model?.seek(n)" @photo="file=>photo=file"/>
         <div v-else class="dock">
@@ -291,6 +330,10 @@ onBeforeUnmount(()=>{closed=true;model?.dispose();dialog.value?.close()})
 .viewport.drawing{cursor:crosshair}
 .scene-frame{position:absolute;inset:0}
 .dataset{display:block;margin-top:12px}
+.cache-open,.cache-warning{display:flex;align-items:center;gap:8px}
+.cache-open{padding:12px 0;margin:12px 0;border-block:1px solid var(--edge);flex-wrap:wrap}
+.cache-open span{font-size:13px;color:var(--secondary);line-height:1.5;flex:1 1 160px}
+.cache-warning{position:absolute;inset:30% 16px auto;margin:auto;max-width:430px;padding:12px;justify-content:space-between}
 .places-tools{display:inline-flex;padding:4px;margin-bottom:8px;gap:4px}
 .places-tools button{border:none;padding-inline:8px}
 @media(max-width:650px),(max-height:530px){

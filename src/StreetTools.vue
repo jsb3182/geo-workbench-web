@@ -6,7 +6,7 @@ import {routePose,type RouteAction,type RouteState} from './schoolPath'
 import {roadviewUrl,streetPoint,zoneNames} from './streetSources'
 import {dataLookup} from './vworld'
 
-const props=defineProps<{mode:'route'|'photo',path:RouteState,center:XY,building?:XY,token:string,real:boolean}>()
+const props=defineProps<{mode:'route'|'photo',path:RouteState,center:XY,building?:XY,token:string,real:boolean,cached?:boolean}>()
 const emit=defineEmits<{close:[],action:[name:RouteAction],seek:[n:number],photo:[file:File]}>()
 const photos=ref(props.mode==='photo')
 const input=ref<HTMLInputElement>()
@@ -74,6 +74,7 @@ async function district(){
         </div>
         <p>열 때 선택한 한 지점의 좌표만 카카오에 보냅니다. 새 창에 표시되며 촬영 지점이 없을 수 있습니다.</p>
       </template>
+      <p v-else-if="cached">캐시에서 연 구역은 좌표를 외부로 보내지 않습니다. 내 360도 사진을 열 수 있습니다.</p>
       <p v-else>가상 거리에는 촬영 위치가 없습니다. 실제 구역을 불러오면 카카오 로드뷰와 연결됩니다.</p>
       <input hidden ref="input" type="file" accept="image/jpeg,image/png" aria-label="360도 거리 사진 파일" @change="openPhoto">
       <button @click="input?.click()"><ImagePlus/>내 360도 사진 열기</button>

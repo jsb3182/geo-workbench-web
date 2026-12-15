@@ -3,8 +3,8 @@ import {tileURL,type XY} from './geo'
 import {half,side,type Terrain} from './floodModel'
 import {textureGrid,type HeightAt} from './streetGround'
 
-export type Backdrop='위성영상'|'기본지도'|'지형'
-export type StreetSurface={points:XY[],terrain?:Terrain,token:string}
+export type Backdrop='위성영상'|'기본지도'|'지형'|'건물 타일'|'평면'
+export type StreetSurface={points:XY[],terrain?:Terrain,token:string,cache?:HTMLCanvasElement}
 
 // 브라우저에서 조회한 타일만 한 장으로 연결한다. 지역 전환 시 요청을 취소하고 텍스처를 해제한다.
 export function streetMap(scene:T.Scene,source:StreetSurface,at:HeightAt,invalidate:()=>void){
@@ -40,6 +40,11 @@ export function streetMap(scene:T.Scene,source:StreetSurface,at:HeightAt,invalid
   base.position.y=low-5;scene.add(base)
 
   const maps=new Map<Backdrop,T.CanvasTexture>()
+  if(source.cache){
+    const map=new T.CanvasTexture(source.cache)
+    map.colorSpace=T.SRGBColorSpace
+    maps.set('건물 타일',map)
+  }
   let request:AbortController|undefined
   function display(map?:T.CanvasTexture){
     material.map=map??null
@@ -49,7 +54,8 @@ export function streetMap(scene:T.Scene,source:StreetSurface,at:HeightAt,invalid
   }
   async function layer(name:Backdrop){
     request?.abort();request=undefined
-    if(name==='지형'||maps.has(name)){display(maps.get(name));return true}
+    if(name==='지형'||name==='평면'||maps.has(name)){display(maps.get(name));return true}
+    if(source.cache||name==='건물 타일')return false
     const controller=request=new AbortController()
     const signal=controller.signal
     const {cols,rows,left,top,zoom}=grid

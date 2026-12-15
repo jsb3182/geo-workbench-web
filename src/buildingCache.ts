@@ -1,5 +1,6 @@
 import type {Feature,MultiPolygon,Polygon} from 'geojson'
 import type {XY} from './geo'
+import {textureGrid} from './streetGround'
 import {streetBox,toBuildings,type Building} from './streetData'
 
 type Tile={x:number,y:number,png:string}
@@ -30,11 +31,11 @@ function checkPng(png:string){
   throw badTile()
 }
 
-// 320m 화면의 경위도 경계에 걸친 16단계 XYZ 타일만 한 번씩 받아야 한다.
+// 320m 화면의 경위도 경계에 걸친 18단계 XYZ 타일만 한 번씩 받아야 한다.
 function readTiles(tiles:Tile[],[west,south,east,north]:number[]){
-  if(!Array.isArray(tiles)||!tiles.length||tiles.length>4)throw badTile()
-  const col=(lon:number)=>Math.floor((lon+180)*65536/360)
-  const row=(lat:number)=>Math.floor((1-Math.asinh(Math.tan(lat*Math.PI/180))/Math.PI)*32768)
+  if(!Array.isArray(tiles)||!tiles.length||tiles.length>25)throw badTile()
+  const col=(lon:number)=>Math.floor((lon+180)*262144/360)
+  const row=(lat:number)=>Math.floor((1-Math.asinh(Math.tan(lat*Math.PI/180))/Math.PI)*131072)
   const pending=new Set<string>()
   for(let x=col(west);x<=col(east);x++)for(let y=row(north);y<=row(south);y++)pending.add(x+','+y)
   if(tiles.length!==pending.size)throw badTile()
@@ -70,6 +71,22 @@ function readFace(f:Face,[west,south,east,north]:number[]):Face{
   if(!overlaps)throw invalid()
   const {height,grnd_flr,ugrnd_flr,usability}=f.properties??{}
   return {type:'Feature',geometry:g,properties:{height,grnd_flr,ugrnd_flr,usability}}
+}
+
+// 모든 타일이 디코딩된 후에만 이전 장면을 새 장면으로 교체한다.
+export async function cacheCanvas(tiles:Tile[],points:XY[]){
+  const {left,top,cols,rows}=textureGrid(points)
+  const canvas=document.createElement('canvas')
+  canvas.width=cols*256;canvas.height=rows*256
+  const ctx=canvas.getContext('2d')!
+  ctx.fillStyle='#f1f3ec'
+  ctx.fillRect(0,0,canvas.width,canvas.height)
+  for(const {x,y,png} of tiles){
+    const bytes=Uint8Array.from(atob(png),s=>s.charCodeAt(0))
+    const tile=await createImageBitmap(new Blob([bytes],{type:'image/png'})).catch(()=>{throw badTile()})
+    try{ctx.drawImage(tile,(x-left)*256,(y-top)*256)}finally{tile.close()}
+  }
+  return canvas
 }
 
 export async function readBuildingCache(file:File):Promise<BuildingCache>{
