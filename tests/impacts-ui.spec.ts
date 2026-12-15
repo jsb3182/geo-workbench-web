@@ -659,7 +659,7 @@ test('비교 그룹의 전체 경계와 교차 부분을 저장하고 그룹 값
   expect(issues).toEqual([])
 })
 
-test('저장한 그룹을 다시 열어 색과 합계를 복원하고 엑셀의 누락·중복을 구분한다',async({page})=>{
+async function savedFiles(page:Page){
   test.setTimeout(75000)
   const errors:string[]=[]
   page.on('pageerror',e=>errors.push(e.name))
@@ -687,6 +687,91 @@ test('저장한 그룹을 다시 열어 색과 합계를 복원하고 엑셀의 
     if(r.method()!=='GET'||r.url().includes(encodeURIComponent('원본값제외'))||
       (['xhr','fetch','websocket','ping'].includes(r.resourceType())&&!new URL(r.url()).pathname.endsWith('.wasm')))errors.push(r.resourceType())
   })
+  return {book,full,clip,download,errors,input}
+}
+
+test('수정 전후 오류와 잔여 필지를 비교하고 재시도와 전체 해결 뒤에도 기준을 보존한다',async({page})=>{
+  const {input,book,full,errors,download}=await savedFiles(page)
+  const {unzipSync,strFromU8,strToU8,zipSync}=await import('fflate')
+  function altered(edits:Record<string,number>,reverse=false){
+    const parts=unzipSync(book.buffer),key='xl/worksheets/sheet2.xml'
+    let xml=strFromU8(parts[key])
+    for(const [cell,value] of Object.entries(edits)){
+      const pattern=new RegExp('(<c r="'+cell+'"[^>]*><v>)[^<]+')
+      expect(xml).toMatch(pattern)
+      xml=xml.replace(pattern,(_,open)=>open+value)
+    }
+    if(reverse)xml=xml.replace(/<row r="[23]">.*?<\/row>/g,row=>
+      row.replace(/r="([A-E]?)([23])"/g,(_,c,n)=>'r="'+c+(5-Number(n))+'"'))
+      .replace(/(<row r="3">.*?<\/row>)(<row r="2">.*?<\/row>)/,'$2$1')
+    parts[key]=strToU8(xml)
+    return {...book,buffer:Buffer.from(zipSync(parts))}
+  }
+  const before=altered({C2:19,D3:7,E3:.4})
+  const after=altered({C2:17,A3:1},true)
+  await input.setInputFiles([full,before])
+  const panel=page.getByRole('region',{name:'저장 그룹 복원'})
+  const edited=panel.getByLabel('수정본 엑셀 파일')
+  const review=panel.getByRole('region',{name:'대조 오류 검토'})
+  await expect(panel).toContainText('불일치 3건',{timeout:15000})
+  await edited.setInputFiles(after)
+  await expect(panel).toContainText('수정 전 3건 → 수정 후 2건')
+  const status=(s:string)=>review.getByRole('button',{name:s,exact:true})
+  await status('잔여 1건').click()
+  await expect(review.getByRole('listitem')).toHaveCount(1)
+  await expect(review).toContainText('수정 전 2행')
+  await expect(review).toContainText('수정 후 3행')
+  await btn(page,'원본 2행 지도 이동').click()
+  await expect(page.locator('.attributes tr[aria-current=true] input')).toHaveAttribute('aria-label','1행 선택')
+  await btn(page,'속성표 닫기').click()
+  await status('신규 1건').click()
+  await expect(review).toContainText('그룹 다름')
+  await status('해결 2건').click()
+  await expect(review.getByRole('listitem')).toHaveCount(2)
+  const report=await download('전후 비교 엑셀 저장')
+  expect(report.name).toBe('그룹-오류-전후.xlsx')
+  const sheets=unzipSync(report.buffer)
+  const body=strFromU8(sheets['xl/worksheets/sheet2.xml'])
+  expect(body.match(/<row /g)).toHaveLength(5)
+  expect(body).not.toMatch(/=2\+2|지목|원본값제외|<f\b/)
+  if(process.env.CHECK_QGIS==='1')await writeFile('build/p32-history.xlsx',report.buffer)
+
+  await btn(page,'경계 검수 예제').click()
+  await btn(page,'내 레이어로 돌아가기').click()
+  await expect(panel).toContainText('수정 전 3건 → 수정 후 2건')
+  await edited.setInputFiles({...book,buffer:Buffer.from([1,2,3])})
+  await expect(panel).toContainText('엑셀을 확인하세요')
+  await expect(review).toHaveCount(0)
+  await edited.setInputFiles(altered({B2:0}))
+  await expect(panel).toContainText('수정 전 확인')
+  await expect(panel).toContainText('수정 후 확인')
+  await edited.setInputFiles(after)
+  await edited.setInputFiles(book)
+  await expect(panel).toContainText('수정 전 3건 → 수정 후 0건')
+  await expect(status('해결 3건')).toBeEnabled()
+  await expect(review.getByRole('listitem')).toHaveCount(3)
+  await expect(btn(page,'전후 비교 엑셀 저장')).toBeEnabled()
+  await page.setViewportSize({width:320,height:740})
+  if(!await page.locator('.side').isVisible())await btn(page,'작업 패널 열기 또는 닫기').click()
+  expect(await panel.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThan(2)
+  await status('해결 3건').click()
+  await review.getByLabel('엑셀 행 번호').fill('2')
+  await btn(page,'기준 결과 보기').click()
+  await expect(panel).toContainText('불일치 3건')
+  await expect(review.getByRole('listitem')).toHaveCount(3)
+  await expect(review.getByLabel('엑셀 행 번호')).toHaveValue('')
+  await panel.getByLabel('그룹 비교 엑셀 파일').setInputFiles(book)
+  await expect(panel).toContainText('2필지 일치')
+  await edited.setInputFiles(after)
+  await expect(panel).toContainText('수정 전 0건 → 수정 후 2건')
+  await expect(status('신규 2건')).toBeEnabled()
+  await btn(page,'전체 삭제').click()
+  await expect(panel).toHaveCount(0)
+  expect(errors).toEqual([])
+})
+
+test('저장한 그룹을 다시 열어 색과 합계를 복원하고 엑셀의 누락·중복을 구분한다',async({page})=>{
+  const {book,full,clip,download,errors,input}=await savedFiles(page)
   await input.setInputFiles([book,full])
   const panel=page.getByRole('region',{name:'저장 그룹 복원'})
   await expect(panel).toBeVisible({timeout:5500})
