@@ -1,15 +1,14 @@
 <script setup lang="ts">
-import {computed,onBeforeUnmount,onMounted,ref,shallowRef} from 'vue'
+import {computed,onMounted,ref} from 'vue'
 import {Eye,EyeOff,FileSpreadsheet,ScanSearch} from 'lucide-vue-next'
 import {groupColors} from './bandSelection'
 import type {SavedGroups} from './savedGroups'
-import type {GroupCheck} from './groupCheck'
+import {useGroupReview,type GroupSession} from './useGroupReview'
 import GroupIssues from './GroupIssues.vue'
-import {webBudget,webLimit} from './snap'
 
 const props=defineProps<{name:string,saved:SavedGroups,book?:File,visible:boolean}>()
 const hidden=defineModel<number[]>({required:true})
-const emit=defineEmits<{zoom:[],consumed:[],jump:[face?:number],download:[bytes:Uint8Array]}>()
+const emit=defineEmits<{zoom:[],consumed:[],jump:[face?:number],download:[bytes:Uint8Array,changes:boolean]}>()
 const visibleGroups=computed(()=>props.saved.groups.filter(g=>!hidden.value.includes(g.no)))
 const count=computed(()=>visibleGroups.value.reduce((n,g)=>n+g.count,0))
 const overlap=computed(()=>visibleGroups.value.reduce((n,g)=>n+g.overlap,0))
@@ -19,52 +18,18 @@ function toggle(no:number){
   hidden.value=hidden.value.includes(no)?hidden.value.filter(n=>n!==no):[...hidden.value,no]
 }
 
-const input=ref<HTMLInputElement>()
-const result=shallowRef<GroupCheck>()
-const message=ref(''),busy=ref(false)
-let worker:Worker|undefined,timer:number|undefined
-function stop(){
-  worker?.terminate()
-  worker=undefined
-  window.clearTimeout(timer)
-  busy.value=false
-}
-function compare(file?:File){
+const input=ref<HTMLInputElement>(),edited=ref<HTMLInputElement>()
+const session=defineModel<GroupSession>('review')
+const result=computed(()=>session.value?.result)
+const {compare,restore,busy,message,save}=useGroupReview(session,(bytes,changes)=>emit('download',bytes,changes))
+function pick(control?:HTMLInputElement){
+  const file=control?.files?.[0]
   if(!file)return
-  if(input.value)input.value.value=''
-  stop()
+  control.value=''
   emit('jump')
-  result.value=undefined
-  if(!/\.xlsx$/i.test(file.name)||file.size>webLimit){
-    message.value='20MB 이내의 그룹 비교 엑셀을 확인하세요.'
-    return
-  }
-  run({file,saved:props.saved})
+  compare(file,props.saved,control===edited.value)
 }
-function run(task:{file:File,saved:SavedGroups}|{issues:GroupCheck['issues']}){
-  if(busy.value)return
-  message.value=''
-  const fail=()=>{
-    stop()
-    message.value='issues' in task?'검토표를 저장하지 못했습니다. 다시 시도하세요.':'엑셀을 확인하세요. 수식이나 매크로가 없는 선택 그룹 엑셀이 필요합니다.'
-  }
-  try{
-    busy.value=true
-    const current=worker=new Worker(new URL('./groupCheck.worker.ts',import.meta.url),{type:'module'})
-    current.onmessage=({data}:MessageEvent<GroupCheck|Uint8Array|null>)=>{
-      if(worker!==current)return
-      if(!data){fail();return}
-      stop()
-      if(data instanceof Uint8Array)emit('download',data)
-      else result.value=data
-    }
-    current.onerror=()=>{if(worker===current)fail()}
-    timer=window.setTimeout(fail,webBudget.timeout)
-    current.postMessage(task)
-  }catch{fail()}
-}
-onMounted(()=>{if(props.book){compare(props.book);emit('consumed')}})
-onBeforeUnmount(stop)
+onMounted(()=>{if(props.book){compare(props.book,props.saved,false);emit('consumed')}})
 </script>
 
 <template>
@@ -94,21 +59,29 @@ onBeforeUnmount(stop)
     </table>
     <strong role="status">{{visible?'표시 '+count.toLocaleString()+'필지 · '+area(overlap)+'㎡':'레이어가 숨겨져 있습니다.'}}</strong>
     <p>숨긴 그룹도 전체 합계와 엑셀 대조에 포함됩니다.</p>
-    <input ref="input" type="file" accept=".xlsx" hidden aria-label="그룹 비교 엑셀 파일" @change="compare(input?.files?.[0])">
-    <button @click="input?.click()"><FileSpreadsheet/>엑셀로 대조</button>
+    <input ref="input" type="file" accept=".xlsx" hidden aria-label="그룹 비교 엑셀 파일" @change="pick(input)">
+    <input ref="edited" type="file" accept=".xlsx" hidden aria-label="수정본 엑셀 파일" @change="pick(edited)">
+    <div class="books">
+      <button @click="input?.click()"><FileSpreadsheet/>엑셀로 대조</button>
+      <button v-if="session" @click="edited?.click()">수정본 비교</button>
+    </div>
+    <p v-if="session">수정본은 처음 대조한 엑셀과 비교합니다. ‘엑셀로 대조’를 누르면 기준이 바뀝니다.</p>
     <p v-if="busy&&!result" role="status">원본 행과 면적을 대조하고 있습니다.</p>
     <p v-if="message" role="alert">{{message}}</p>
+    <button v-if="session&&session.base!==result" @click="emit('jump');restore()">기준 결과 보기</button>
     <template v-if="result">
-      <p>그룹 번호와 원본 행, 면적과 비율을 대조했습니다.</p>
-      <strong role="status">{{result.count?'불일치 '+result.count.toLocaleString()+'건':saved.count.toLocaleString()+'필지 일치'}}</strong>
-      <GroupIssues v-if="result.count" :issues="result.issues" :saving="busy"
-        @jump="face=>emit('jump',face)" @save="run({issues:result.issues})"/>
+      <strong v-if="'issues' in result" role="status">{{result.count?'불일치 '+result.count.toLocaleString()+'건':saved.count.toLocaleString()+'필지 일치'}}</strong>
+      <GroupIssues v-if="'changes' in result||result.count" :result="result" :saving="busy"
+        @jump="face=>emit('jump',face)" @save="save(result)"/>
     </template>
   </section>
 </template>
 
 <style scoped>
 .restored{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;border-block:1px solid var(--edge);padding:12px 0;margin:12px 0;font-size:14px}
+.books{display:flex;gap:8px}
+.books button{flex:1;padding-inline:4px;font-size:13px}
+.books button+button{background:var(--action);color:var(--paper)}
 header{display:flex;align-items:center;gap:4px}
 h3{margin:0;flex:1;font-size:14px}
 header button{font-size:13px;padding:4px}

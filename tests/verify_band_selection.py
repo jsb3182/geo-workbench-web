@@ -130,6 +130,26 @@ def compare():
     review.close()
     print("검토표 13건의 시트와 행 번호, QGIS 도형 유무와 지도 이동 표시 일치")
 
+    # 같은 원본 행을 다른 순서로 저장한 두 비교 엑셀의 오류를 다시 계산한다.
+    history = load_workbook(root / "p32-history.xlsx")
+    assert history.sheetnames == ["전후 요약", "전후 오류"]
+    totals, changes = history.worksheets
+    assert dict(list(totals.values)[1:]) == {
+        "수정 전": 3, "수정 후": 2, "잔여": 1, "신규": 1, "해결": 2, "수정 전 확인": 0, "수정 후 확인": 0
+    }
+    assert changes.auto_filter.ref == "A1:H5" and changes.freeze_panes == "A2"
+    assert all(c.data_type != "f" and not c.hyperlink for s in history for cells in s for c in cells)
+    expected = {
+        ("잔여", "면적 다름", "선택 필지", 2, 3, 2, 1, "가능"),
+        ("신규", "그룹 다름", "선택 필지", "", 2, 3, 2, "가능"),
+        ("해결", "면적 다름", "선택 필지", 3, "", 3, 2, "가능"),
+        ("해결", "비율 다름", "선택 필지", 3, "", 3, 2, "가능"),
+    }
+    assert set(list(changes.values)[1:]) == expected
+    assert {(r[6], r[5]) for r in expected} == seen
+    history.close()
+    print("전후 오류 3건에서 2건으로 변경, 잔여 1건·신규 1건·해결 2건과 QGIS 원본 행 일치")
+
 
 app = QgsApplication([], False)
 app.initQgis()

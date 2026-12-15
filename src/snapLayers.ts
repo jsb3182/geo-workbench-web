@@ -3,9 +3,10 @@ import type {Map as GLMap,GeoJSONSource,ExpressionSpecification} from 'maplibre-
 import {collection} from './geo'
 import type {Layer,OverlayMode} from './snap'
 import type {SavedGroups} from './savedGroups'
+import type {GroupSession} from './useGroupReview'
 
 type GroupOutline={ids:number[],color:string}
-export type Sheet={index:number,color:string,palette?:string[],saved?:{stats:SavedGroups,hidden:number[],book?:File},shown:boolean,transparency:number,rows:Feature[],selected?:number[],outlines?:GroupOutline[]}
+export type Sheet={index:number,color:string,palette?:string[],saved?:{stats:SavedGroups,hidden:number[],book?:File,review?:GroupSession},shown:boolean,transparency:number,rows:Feature[],selected?:number[],outlines?:GroupOutline[]}
 export type AnalysisSheet=Sheet&{mode:OverlayMode,title:string,area:number,layer:Layer,parcelFocus?:{index:number,ids:number[],outlines?:GroupOutline[]}}
 const palette=['#145bcc','#b2500d','#047567','#a32356','#287b26','#78532c','#24637a','#96352e']
 export function makeSheet(index:number,rows:Feature[],existing:Sheet[]):Sheet{

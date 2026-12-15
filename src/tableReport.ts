@@ -4,7 +4,8 @@ const encode=(s:string)=>strToU8(s)
 export function csv(rows:string[][]){
   return encode('\uFEFF'+rows.map(row=>row.map(s=>'"'+(/^[\s\uFEFF]*[=+@-]/.test(s)?"'":'')+s.replaceAll('"','""')+'"').join(',')).join('\r\n'))
 }
-const xml=(s:string)=>s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g,'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
+// 엑셀이 _x0041_ 같은 문자 조합을 유니코드 이스케이프로 바꾸지 않게 한다.
+const xml=(s:string)=>s.replace(/_(?=x[0-9a-fA-F]{4}_)/g,'_x005F_').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g,'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
 function column(n:number):string{
   return (n>=26?column(Math.floor(n/26)-1):'')+String.fromCharCode(65+n%26)
 }
@@ -12,7 +13,7 @@ export function excel(rows:string[][],title:'검수'|'연계 결과'='연계 결
   return workbook([{title,rows}])
 }
 export type WorkbookSheet={
-  title:'검수'|'연계 결과'|'영향권 필지'|'선별 기준'|'구간별 통계'|'필지별 비교'|'집계 기준'|'속성별 집계'|'선택 필지'|'선택 기준'|'그룹 비교'|'대조 오류'
+  title:'검수'|'연계 결과'|'영향권 필지'|'선별 기준'|'구간별 통계'|'필지별 비교'|'집계 기준'|'속성별 집계'|'선택 필지'|'선택 기준'|'그룹 비교'|'대조 오류'|'전후 요약'|'전후 오류'
   rows:(string|number|{percent:number})[][]
   widths?:number[]
   filter?:boolean

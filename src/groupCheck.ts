@@ -8,15 +8,17 @@ export type GroupIssue={
   excelRow?:number,row?:number,group?:number,face?:number
 }
 export type GroupCheck={count:number,issues:GroupIssue[]}
-const equal=(n:unknown,b:number)=>typeof n==='number'&&Number.isFinite(n)&&near(n,b)
+const positive=(value:unknown):value is number=>typeof value==='number'&&value>0&&Number.isFinite(value)
+const equal=(n:unknown,b:number)=>b===0?n===0:positive(n)&&near(n,b)
 
 // 파일명, 속성값, 좌표와 엑셀의 원문은 기록하지 않는다. 긴 행 번호는 숫자 반올림을 피한다.
+export const reportRow=(row?:number)=>row&&row>=1e15?String(row):row??''
 export function issueWorkbook(issues:GroupIssue[]){
   return workbook([{
     title:'대조 오류',widths:[26,16,14,21,14,14],filter:true,
     rows:[['오류 유형','비교 시트','엑셀 행','원본 행','그룹 번호','지도 이동'],
       ...issues.map(({kind,sheet,excelRow,row,group,face})=>[
-        kind,sheet,excelRow??'',row&&row>=1e15?String(row):row??'',group??'',face===undefined?'불가':'가능'
+        kind,sheet,excelRow??'',reportRow(row),group??'',face===undefined?'불가':'가능'
       ])]
   }])
 }
@@ -34,23 +36,13 @@ export async function checkGroupBook(saved:SavedGroups,bytes:Uint8Array):Promise
   const summary=sheet('그룹 비교',['그룹 번호','속성값','자료형','고유 필지 수','교차 면적(㎡)'])
   const settings=sheet('선택 기준',['항목','적용값'])
   const issues:GroupIssue[]=[]
-  const index=new Map<string,number>()
-  for(const [i,[key]] of settings.entries()){
-    if(typeof key!=='string'||index.has(key))
-      issues.push({sheet:'선택 기준',kind:'선택 기준 오류 또는 중복',excelRow:i+2})
-    else index.set(key,i)
-  }
-  function setting(key:string,value:number,kind:string,approx=false){
-    const i=index.get(key)
-    if(i===undefined){issues.push({sheet:'선택 기준',kind:'선택 기준 누락 · '+key});return}
-    const actual=settings[i][1]
-    if(approx?!equal(actual,value):actual!==value)issues.push({sheet:'선택 기준',kind,excelRow:i+2})
-  }
-  setting('시작(m)',saved.from,'거리 구간 다름')
-  setting('끝(m)',saved.to,'거리 구간 다름')
-  setting('고유 필지 수',saved.count,'필지 수 다름')
-  setting('교차 면적 합계(㎡)',saved.overlap,'교차 면적 합계 다름',true)
+  checkDetails(saved,detail,issues)
+  const groups=checkSummary(saved,summary,issues)
+  checkSettings(saved,groups,settings,issues)
+  return {count:issues.length,issues}
+}
 
+function checkDetails(saved:SavedGroups,detail:unknown[][],issues:GroupIssue[]){
   // 엑셀 순서나 원본 행 번호로 지도 배열을 직접 조회하지 않는다.
   const faces=new Map(saved.records.map((r,i)=>[r.row,i]))
   const seen=new Set<number>()
@@ -64,41 +56,69 @@ export async function checkGroupBook(saved:SavedGroups,bytes:Uint8Array):Promise
     const item=face===undefined?undefined:saved.records[face]
     const group=item?.no??(groupNumber(no)?no:undefined)
     const issue=(kind:string)=>issues.push({kind,sheet:'선택 필지',excelRow,row,group,face})
-    if(seen.has(row)){issue('엑셀 중복');continue}
+    if(seen.has(row))issue('엑셀 중복')
     seen.add(row)
     if(!groupNumber(no))issue('그룹 번호 오류')
     if(!item){issue('공간자료 누락');continue}
     if(groupNumber(no)&&no!==item.no)issue('그룹 다름')
     if(!equal(source,item.source)||!equal(overlap,item.overlap))issue('면적 다름')
-    if(!equal(ratio,Math.min(1,item.overlap/item.source)))issue('비율 다름')
+    if(!positive(ratio)||ratio>1||!equal(ratio,Math.min(1,item.overlap/item.source)))issue('비율 다름')
   }
   for(const [face,{row,no}] of saved.records.entries())if(!seen.has(row))
     issues.push({kind:'엑셀 누락',sheet:'선택 필지',row,group:no,face})
+}
 
-  const total=summary.at(-1)
-  if(total?.[0]!=='선택 합계')issues.push({kind:'선택 합계 누락',sheet:'그룹 비교'})
-  else{
-    if(total[3]!==saved.count||!equal(total[4],saved.overlap))
-      issues.push({kind:'선택 합계 다름',sheet:'그룹 비교',excelRow:summary.length+1})
-    summary.pop()
-  }
+function checkSummary(saved:SavedGroups,summary:unknown[][],issues:GroupIssue[]){
   const numbers=new Set<number>()
+  let total=false
   for(const [i,[no,label,kind,count,amount]] of summary.entries()){
     const excelRow=i+2
-    if(!groupNumber(no)||numbers.has(no)){
-      issues.push({kind:'그룹 번호 오류 또는 중복',sheet:'그룹 비교',excelRow})
+    const issue=(kind:string,group?:number)=>issues.push({kind,sheet:'그룹 비교',excelRow,group})
+    if(no==='선택 합계'){
+      if(total)issue('선택 합계 중복')
+      total=true
+      if(count!==saved.count||!equal(amount,saved.overlap))issue('선택 합계 다름')
       continue
     }
+    if(!groupNumber(no)){issue('그룹 번호 오류');continue}
+    if(numbers.has(no))issue('그룹 번호 중복',no)
     numbers.add(no)
     const group=saved.groups.find(g=>g.no===no)
     // 엑셀에는 남지만 도형이 없는 0건 그룹은 정상이다.
-    if(count!==(group?.count??0)||!equal(amount,group?.overlap??0))
-      issues.push({kind:'그룹 합계 다름',sheet:'그룹 비교',excelRow,group:no})
-    if(group?.label!==undefined&&(group.label!==label||group.kind!==kind))
-      issues.push({kind:'그룹 값 다름',sheet:'그룹 비교',excelRow,group:no})
+    if(count!==(group?.count??0)||!equal(amount,group?.overlap??0))issue('그룹 합계 다름',no)
+    if(group?.label!==undefined&&(group.label!==label||group.kind!==kind))issue('그룹 값 다름',no)
   }
-  setting('선택 그룹 수',numbers.size,'그룹 수 다름')
+  if(!total)issues.push({kind:'선택 합계 누락',sheet:'그룹 비교'})
   for(const {no} of saved.groups)if(!numbers.has(no))
     issues.push({kind:'그룹 누락',sheet:'그룹 비교',group:no})
-  return {count:issues.length,issues}
+  return numbers.size
+}
+
+// 대조 기준명과 오류 유형의 대응을 전후 비교에서도 사용한다.
+export const settingFields:Record<string,string>={
+  '시작 거리 다름':'시작(m)','끝 거리 다름':'끝(m)','그룹 수 다름':'선택 그룹 수',
+  '필지 수 다름':'고유 필지 수','교차 면적 합계 다름':'교차 면적 합계(㎡)'
+}
+
+function checkSettings(saved:SavedGroups,groups:number,settings:unknown[][],issues:GroupIssue[]){
+  const expected=new Map<string,[number,string]>()
+  function add(kind:string,value:number){expected.set(settingFields[kind],[value,kind])}
+  add('시작 거리 다름',saved.from)
+  add('끝 거리 다름',saved.to)
+  add('그룹 수 다름',groups)
+  add('필지 수 다름',saved.count)
+  add('교차 면적 합계 다름',saved.overlap)
+  const keys=new Set<string>()
+  for(const [i,[key,actual]] of settings.entries()){
+    const issue=(kind:string)=>issues.push({sheet:'선택 기준',kind,excelRow:i+2})
+    if(typeof key!=='string'){issue('선택 기준 항목 오류');continue}
+    if(keys.has(key))issue('선택 기준 중복')
+    keys.add(key)
+    const value=expected.get(key)
+    if(!value)continue
+    const [number,kind]=value
+    if(key==='교차 면적 합계(㎡)'?!equal(actual,number):actual!==number)issue(kind)
+  }
+  for(const key of expected.keys())if(!keys.has(key))
+    issues.push({sheet:'선택 기준',kind:'선택 기준 누락 · '+key})
 }

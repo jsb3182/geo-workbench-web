@@ -6,18 +6,18 @@ import {checkGroupBook,issueWorkbook} from '../src/groupCheck'
 import readXlsxFile from 'read-excel-file/universal-single-thread'
 import type {Layer,Surface} from '../src/snap'
 
-function fixture(labels=false,clip=false){
+function fixture(labels=false,clip=false,firstLabel='=2+2'){
   const box=(x:number,w:number):Surface=>({type:'Polygon',coordinates:[[[x,600000],[x+w,600000],[x+w,600004],[x,600004],[x,600000]]]})
   const entries=[[3,9,16,8],[1,2,8,4],[3,5,8,8]]
   const layer:Layer={name:'예제',source:{size:1},crs:'5186',xyOnly:true,
     faces:entries.map((e,i)=>box(200000+10*i,e[clip?3:2]/4)),
     rows:entries.map(([group_no,row_b,source_m2,overlap_m2],face)=>({face,values:{
       group_no,row_b,from_m:2,to_m:4,source_m2,overlap_m2,ratio_pct:100*overlap_m2/source_m2,area_m2:clip?overlap_m2:source_m2,
-      ...(labels?{group_value:group_no===1?'=2+2':'대',value_type:'문자'}:{})
+      ...(labels?{group_value:group_no===1?firstLabel:'대',value_type:'문자'}:{})
     }}))}
   const groups=[1,2,3].map(no=>{
     const rows=entries.filter(e=>e[0]===no).map(([,row,area,overlap])=>({row,area,overlap})).sort((a,b)=>a.row-b.row)
-    return {field:'지목',value:no===1?'=2+2':no===2?'선택만':'대',kind:'문자',slot:no-1,from:2,to:4,all:false,
+    return {field:'지목',value:no===1?firstLabel:no===2?'선택만':'대',kind:'문자',slot:no-1,from:2,to:4,all:false,
       count:rows.length,rows,overlap:rows.reduce((v,r)=>v+r.overlap,0)}
   })
   const pick:BandComparison={count:3,overlap:20,groups}
@@ -123,8 +123,46 @@ test('원본 행 번호가 길어도 검토표에서 유지하고 임의의 기�
   const {issues}=await checkGroupBook(restoreGroups(layer),changed)
   expect(issues).toHaveLength(3)
   const [report]=await readXlsxFile(issueWorkbook(issues))
-  expect(report.data[2][3]).toBe(id)
+  expect(report.data.find(row=>row[0]==='공간자료 누락')?.[3]).toBe(id)
   expect(JSON.stringify(report.data)).not.toContain('@임의항목')
+})
+test('중복 행을 뒤로 옮겨도 잘못된 면적과 비율을 빠뜨리지 않는다',async()=>{
+  const {layer,bytes}=fixture()
+  const duplicate=change(bytes,'<v>9</v>','<v>5</v>')
+  const {issues}=await checkGroupBook(restoreGroups(layer),duplicate)
+  expect(issues.filter(i=>i.row===5).map(i=>i.kind)).toEqual(['엑셀 중복','면적 다름','비율 다름'])
+})
+test('오차 범위 안이라도 음수 면적과 100%를 넘긴 비율은 거부한다',async()=>{
+  const {layer,bytes}=fixture()
+  const over=change(bytes,'r="E3" s="2"><v>1</v>','r="E3" s="2"><v>1.0000005</v>')
+  const saved=restoreGroups(layer)
+  expect((await checkGroupBook(saved,over)).issues.map(i=>i.kind)).toEqual(['비율 다름'])
+  saved.records[0].overlap=1e-8
+  const negative=change(bytes,'r="D4" s="0"><v>8</v>','r="D4" s="0"><v>-0.0000001</v>')
+  expect((await checkGroupBook(saved,negative)).issues.map(i=>i.kind)).toContain('면적 다름')
+})
+test('엑셀의 밑줄과 코드 모양 문자열을 그대로 돌려받는다',async()=>{
+  const label='지목_x0041_/_x005F_'
+  const {bytes}=fixture(false,false,label)
+  const [summary]=await readXlsxFile(bytes)
+  expect(summary.data[1][1]).toBe(label)
+})
+test('그룹 합계 행이 중간으로 옮겨져도 원래 그룹별 대조를 유지한다',async()=>{
+  const {layer,bytes}=fixture()
+  const parts=unzipSync(bytes),key='xl/worksheets/sheet1.xml'
+  const xml=strFromU8(parts[key])
+  parts[key]=strToU8(xml.replace(/<row r="[45]">.*?<\/row>/g,row=>
+    row.replace(/r="([A-E]?)([45])"/g,(_,c,n)=>'r="'+c+(9-Number(n))+'"'))
+    .replace(/(<row r="5">.*?<\/row>)(<row r="4">.*?<\/row>)/,'$2$1'))
+  expect((await checkGroupBook(restoreGroups(layer),zipSync(parts))).issues).toEqual([])
+})
+test('교차 필지가 없는 빈 그룹의 면적은 정확히 0이어야 한다',async()=>{
+  const {layer,bytes}=fixture()
+  const saved=restoreGroups(layer)
+  for(const amount of ['-0.0000001','0.0000001']){
+    const changed=change(bytes,'r="E3" s="0"><v>0</v>','r="E3" s="0"><v>'+amount+'</v>',1)
+    expect((await checkGroupBook(saved,changed)).issues.map(i=>i.kind)).toEqual(['그룹 합계 다름'])
+  }
 })
 test('중복과 잘못된 그룹도 지도 도형이 있으면 원본 행으로 연결하고 합계 오류는 연결하지 않는다',async()=>{
   const {layer,bytes}=fixture()
@@ -136,5 +174,5 @@ test('중복과 잘못된 그룹도 지도 도형이 있으면 원본 행으로 
   const total=await checkGroupBook(saved,change(bytes,'<v>20</v>','<v>21</v>',1))
   expect(total.issues).toEqual([{kind:'선택 합계 다름',sheet:'그룹 비교',excelRow:5}])
   const range=await checkGroupBook(saved,change(bytes,'<v>4</v>','<v>6</v>',3))
-  expect(range.issues).toEqual([{kind:'거리 구간 다름',sheet:'선택 기준',excelRow:5}])
+  expect(range.issues).toEqual([{kind:'끝 거리 다름',sheet:'선택 기준',excelRow:5}])
 })
