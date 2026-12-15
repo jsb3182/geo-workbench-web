@@ -687,22 +687,6 @@ async function savedFiles(page:Page){
     if(r.method()!=='GET'||r.url().includes(encodeURIComponent('원본값제외'))||
       (['xhr','fetch','websocket','ping'].includes(r.resourceType())&&!new URL(r.url()).pathname.endsWith('.wasm')))errors.push(r.resourceType())
   })
-  async function missingParcels(){
-    const {unzipSync,strFromU8,strToU8,zipSync}=await import('fflate')
-    const parts=unzipSync(book.buffer),key='xl/worksheets/sheet2.xml'
-    // 같은 엑셀에 공간자료에 없는 12건과 엑셀 누락 1건을 만든다.
-    const xml=strFromU8(parts[key])
-    const row3=xml.match(/<row r="3">.*?<\/row>/)![0]
-    const many=Array.from({length:12},(_,i)=>row3.replace(/r="([A-E]?)3"/g,(_,col)=>'r="'+col+(i+3)+'"')
-      .replace('<v>3</v>','<v>'+(99+i)+'</v>')).join('')
-    parts[key]=strToU8(xml.replace(row3,many))
-    return {...book,buffer:Buffer.from(zipSync(parts))}
-  }
-  return {book,full,clip,download,errors,input,missingParcels}
-}
-
-test('수정 전후 오류와 잔여 필지를 비교하고 재시도와 전체 해결 뒤에도 기준을 보존한다',async({page})=>{
-  const {input,book,full,errors,download}=await savedFiles(page)
   const {unzipSync,strFromU8,strToU8,zipSync}=await import('fflate')
   function altered(edits:Record<string,number>,reverse=false){
     const parts=unzipSync(book.buffer),key='xl/worksheets/sheet2.xml'
@@ -718,6 +702,22 @@ test('수정 전후 오류와 잔여 필지를 비교하고 재시도와 전체 
     parts[key]=strToU8(xml)
     return {...book,buffer:Buffer.from(zipSync(parts))}
   }
+  function missingParcels(){
+    const parts=unzipSync(book.buffer),key='xl/worksheets/sheet2.xml'
+    // 같은 엑셀에 공간자료에 없는 12건과 엑셀 누락 1건을 만든다.
+    const xml=strFromU8(parts[key])
+    const row3=xml.match(/<row r="3">.*?<\/row>/)![0]
+    const many=Array.from({length:12},(_,i)=>row3.replace(/r="([A-E]?)3"/g,(_,col)=>'r="'+col+(i+3)+'"')
+      .replace('<v>3</v>','<v>'+(99+i)+'</v>')).join('')
+    parts[key]=strToU8(xml.replace(row3,many))
+    return {...book,buffer:Buffer.from(zipSync(parts))}
+  }
+  return {book,full,clip,download,errors,input,missingParcels,altered}
+}
+
+test('수정 전후 오류와 잔여 필지를 비교하고 재시도와 전체 해결 뒤에도 기준을 보존한다',async({page})=>{
+  const {input,book,full,errors,download,altered}=await savedFiles(page)
+  const {unzipSync,strFromU8}=await import('fflate')
   const before=altered({C2:19,D3:7,E3:.4})
   const after=altered({C2:17,A3:1},true)
   await input.setInputFiles([full,before])
@@ -797,7 +797,7 @@ test('선택 검토는 페이지와 필터를 넘어 유지되고 검토 상태�
   const panel=page.getByRole('region',{name:'저장 그룹 복원'})
   await expect(panel).toContainText('2필지 일치',{timeout:15000})
   const edited=panel.getByLabel('수정본 엑셀 파일')
-  const many=await missingParcels()
+  const many=missingParcels()
   await edited.setInputFiles(many)
   const review=panel.getByRole('region',{name:'대조 오류 검토'})
   const action=(name:string)=>review.getByRole('button',{name,exact:true})
@@ -876,6 +876,77 @@ test('선택 검토는 페이지와 필터를 넘어 유지되고 검토 상태�
   expect(errors).toEqual([])
 })
 
+test('QGIS 검토 필지는 같은 필지의 여러 오류를 연결하고 도형 없는 건은 별도 엑셀로 남긴다',async({page})=>{
+  const {input,book,full,clip,download,errors,altered}=await savedFiles(page)
+  const edited=altered({C2:19,E2:.8,B3:99})
+  const panel=page.getByRole('region',{name:'저장 그룹 복원'})
+  const review=panel.getByRole('region',{name:'대조 오류 검토'})
+  const check=(kind:string)=>review.getByRole('listitem').filter({hasText:kind}).getByRole('checkbox')
+  const gpkg='검토 필지 GeoPackage 저장',missing='도형 없는 오류 엑셀 저장'
+  const SQL=await init()
+  for(const mode of ['full','clip'] as const){
+    await input.setInputFiles([mode==='full'?full:clip,book])
+    await expect(panel).toContainText('2필지 일치',{timeout:15000})
+    await panel.getByLabel('수정본 엑셀 파일').setInputFiles(edited)
+    await expect(review).toContainText('수정 전 0건 → 수정 후 4건')
+    await expect(btn(page,gpkg)).toBeDisabled()
+    await expect(review.getByRole('link',{name:/QGIS에서 여는 법/})).toHaveAttribute('href','guides/spatial-analysis/#review-parcels')
+    await expect(btn(page,missing)).toHaveCount(0)
+    await check('공간자료 누락').check()
+    await expect(btn(page,gpkg)).toBeDisabled()
+    await expect(btn(page,missing)).toBeEnabled()
+    await check('공간자료 누락').uncheck()
+    await check('면적 다름').check()
+    await check('비율 다름').check()
+    await btn(page,'검토 완료').click()
+    await btn(page,'선택 해제').click()
+    await check('엑셀 누락').check()
+    await btn(page,'보류').click()
+    await btn(page,'이 페이지 선택').click()
+    // 필터로 가린 보류와 미검토 건도 각 파일에 남아야 한다.
+    await review.getByLabel('검토 상태',{exact:true}).selectOption({label:'검토 완료'})
+    await expect(review.getByRole('listitem')).toHaveCount(2)
+    await expect(review).toContainText('고유 필지 2개')
+    await expect(review).toContainText('연결 오류 3건')
+    await expect(review).toContainText('도형 없음 1건')
+    if(mode==='clip'){
+      await page.setViewportSize({width:320,height:740})
+      if(!await page.locator('.side').isVisible())await btn(page,'작업 패널 열기 또는 닫기').click()
+      expect(await panel.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThan(2)
+    }
+    const parcels=await download(gpkg)
+    expect(parcels.name).toBe('그룹-검토-필지.gpkg')
+    expect(parcels.buffer.toString('utf8')).not.toMatch(/=2\+2|group_value|원본값제외|지목|비교필지/)
+    const db=new SQL.Database(parcels.buffer)
+    try{
+      expect(db.exec('pragma foreign_key_check')).toEqual([])
+      expect(db.exec("select srs_id from gpkg_geometry_columns where table_name='review_parcels'")[0].values).toEqual([[5186]])
+      expect(db.exec('select row_b,area_m2,issue_count,done_count,hold_count,pending_count from review_parcels order by row_b')[0].values)
+        .toEqual([['2',mode==='full'?8:4,2,2,0,0],['3',mode==='full'?16:8,1,0,1,0]])
+      expect(db.exec('select i.fid,p.row_b,i.row_b,i.kind,i.state,i.review from review_issues i join review_parcels p on i.parcel_id=p.fid order by i.fid')[0].values)
+        .toEqual([[1,'2','2','면적 다름','신규','검토 완료'],[2,'2','2','비율 다름','신규','검토 완료'],[4,'3','3','엑셀 누락','신규','보류']])
+    }finally{db.close()}
+    if(process.env.CHECK_QGIS==='1')await writeFile('build/p34-'+mode+'.gpkg',parcels.buffer)
+    if(mode==='full'){
+      const other=await download(missing)
+      expect(other.name).toBe('그룹-도형없음.xlsx')
+      const {default:readXlsxFile}=await import('read-excel-file/universal-single-thread')
+      const [,detail]=await readXlsxFile(other.buffer)
+      expect(detail.data.slice(1)).toEqual([['신규','공간자료 누락','선택 필지',null,3,99,2,'불가','미검토']])
+      const selected=await download('선택 엑셀 저장')
+      const [,all]=await readXlsxFile(selected.buffer)
+      expect(all.data.slice(1).map(row=>row[5])).toEqual([2,2,99,3])
+      if(process.env.CHECK_QGIS==='1'){
+        await writeFile('build/p34-missing.xlsx',other.buffer)
+        await writeFile('build/p34-selected.xlsx',selected.buffer)
+      }
+    }
+    await btn(page,'전체 삭제').click()
+    await expect(panel).toHaveCount(0)
+  }
+  expect(errors).toEqual([])
+})
+
 test('저장한 그룹을 다시 열어 색과 합계를 복원하고 엑셀의 누락·중복을 구분한다',async({page})=>{
   const {book,full,clip,download,errors,input,missingParcels}=await savedFiles(page)
   await input.setInputFiles([book,full])
@@ -941,7 +1012,7 @@ test('저장한 그룹을 다시 열어 색과 합계를 복원하고 엑셀의 
   await expect(table.locator('tr[aria-current=true] input')).toHaveAttribute('aria-label','2행 선택')
   await btn(page,'속성표 닫기').click()
 
-  await pick.setInputFiles(await missingParcels())
+  await pick.setInputFiles(missingParcels())
   await expect(panel).toContainText('불일치 13건')
   const filter=review.getByLabel('오류 유형')
   await filter.selectOption('공간자료 누락')

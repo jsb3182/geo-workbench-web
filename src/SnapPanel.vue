@@ -186,6 +186,7 @@ function download(format:Format){
 }
 const reportNames={
   groupIssues:'그룹-대조-오류',groupChanges:'그룹-오류-전후',groupSelection:'그룹-선택-검토',
+  groupParcels:'그룹-검토-필지',groupMissing:'그룹-도형없음',
   comparisonExcel:'선택-그룹-비교',parcelExport:'구간-선택-필지',bandExcel:'거리-구간-비교',impactExcel:'영향권-필지',
   groupClip:'선택-그룹-교차-부분',groupFull:'선택-그룹-전체-필지'
 }
@@ -434,10 +435,10 @@ defineExpose({demo,restore,display,pickFace,joinSources})
         </div>
       </div>
       <template v-for="s in stack" :key="layers[s.index].name">
-        <SavedGroupsPanel v-if="s.saved" v-model="s.saved.hidden" v-model:review="s.saved.review" :name="layers[s.index].name"
+        <SavedGroupsPanel v-if="s.saved" v-model="s.saved.hidden" v-model:review="s.saved.review" :layer="layers[s.index]"
           :saved="s.saved.stats" :book="s.saved.book" :visible="s.shown&&s.transparency<100"
           @consumed="s.saved.book=undefined" @zoom="locate(s)" @jump="face=>reviewFace(s,face)"
-          @download="(bytes,reportType)=>saveFile(bytes,'xlsx',false,undefined,reportType)"/>
+          @download="(bytes,reportType)=>saveFile(bytes,reportType==='groupParcels'?'gpkg':'xlsx',false,undefined,reportType)"/>
       </template>
       <p class="help">위쪽 레이어를 앞에 그립니다. 숨긴 면도 검사와 전체 저장에 포함됩니다.</p>
       <p class="help" v-if="layers.some(l=>!l.crs)">좌표계 정보가 없는 레이어의 좌표계 코드를 선택하세요.</p>
