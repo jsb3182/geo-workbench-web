@@ -75,8 +75,19 @@ async function streetFixture(page:Page,baseURL:string|undefined,start:string){
       }else if(q.get('query')==='없는장소')response.status='NOT_FOUND'
       else if(q.get('query'))response.result={items:[{title:'서귀포 예시',point,address:{road:'가상길 5'}}]}
       else response.result={point}
+      // 서귀포처럼 기본 캐시 한도를 넘는 밀집 지역을 합성 자료로 재현한다.
+      const count=(window as any).dense as number
+      if(wfs&&count){
+        const [w,s,e,n]=box!.slice(4,-1).split(',').map(Number)
+        const dx=(e-w)/34,dz=(n-s)/31
+        response.result.featureCollection.features=Array.from({length:count},(_,i)=>{
+          const x=w+dx*(i%34+.1),z=s+dz*(Math.floor(i/34)+.1),r=dx*.6,h=dz*.6
+          return {type:'Feature',properties:{grnd_flr:2,height:7},geometry:{type:'Polygon',
+            coordinates:[[[x,z],[x+r,z],[x+r,z+h],[x,z+h],[x,z]]]}}
+        })
+      }
       const result=wfs?((window as any).wfsError?null:{
-        type:'FeatureCollection',features:response.result.featureCollection.features,totalFeatures:(window as any).cutoff?1000:1
+        type:'FeatureCollection',features:response.result.featureCollection.features,totalFeatures:(window as any).cutoff?1000:(count||1)
       }):{response}
       d.set!.call(this,html.split('<script src=')[0]+'<script>onResult('+JSON.stringify(result)+')</script>')
     }})
@@ -147,6 +158,20 @@ test('주소 검색과 지도 직접 지정에서 자동 조회하고 수동 모
   await expect(modal.getByLabel('선택하면 자동으로 열기')).not.toBeChecked()
   await expect(modal.getByLabel('건물 자료')).toHaveValue('address')
   expect(await page.evaluate(()=>(window as any).layers)).toEqual(['WFS','WFS'])
+})
+
+test('밀집한 통합건물 883동을 한 화면에 그리고 1,000건 응답은 완전한 거리로 표시하지 않는다',async({page,baseURL})=>{
+  await streetFixture(page,baseURL,'street')
+  const modal=page.getByRole('dialog',{name:'3D 거리 상세'})
+  await page.evaluate(()=>{(window as any).dense=883})
+  await modal.getByLabel('지역 바로가기').selectOption({label:'제주 서귀포'})
+  await expect(modal.locator('.source')).toContainText('브이월드 건물 883개',{timeout:12000})
+  await expect(modal.locator('canvas')).toBeVisible()
+  await modal.getByRole('button',{name:'다른 지역'}).click()
+  await page.evaluate(()=>{(window as any).dense=1000})
+  await modal.getByLabel('지역 바로가기').selectOption({label:'제주 서귀포'})
+  await expect(modal.getByRole('alert')).toContainText('한도')
+  await expect(modal.locator('canvas')).toHaveCount(0)
 })
 
 test('WFS 실패는 통합자료로 복구하고 잘린 조회는 빈틈이 있는 장면으로 표시하지 않는다',async({page,baseURL})=>{

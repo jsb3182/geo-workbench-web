@@ -45,8 +45,10 @@ function buildingInfo(p:Feature['properties'],integrated:boolean){
   return {...base,area:floorArea(p?.archarea),totalArea:floorArea(p?.totalarea),approved:approvalDate(text(p?.useapr_day))}
 }
 
-export function toBuildings(features:Feature[],center:XY,layer:'LT_C_SPBD'|'LT_C_BLDGINFO'='LT_C_SPBD'){
+export function toBuildings(features:Feature[],center:XY,layer:'LT_C_SPBD'|'LT_C_BLDGINFO'='LT_C_SPBD',source:'standard'|'online'='standard'){
   streetBox(center)
+  // 밀집 지역의 온라인 통합건물만 별도 처리한다. 캐시·침수의 기존 한도와 전체 좌표 예산은 유지한다.
+  const maxFaces=source==='online'&&layer==='LT_C_BLDGINFO'?999:650
   const [east,north]=xy(center,4326,5186),result:Building[]=[]
   let n=0
   const invalid=()=>Error('도형의 범위 또는 복잡도가 거리 보기 한도를 초과했습니다. 다른 지점을 선택하세요.')
@@ -55,7 +57,7 @@ export function toBuildings(features:Feature[],center:XY,layer:'LT_C_SPBD'|'LT_C
     const info=buildingInfo(p,layer==='LT_C_BLDGINFO')
     const polygons:Polygon['coordinates'][]=geom.type==='MultiPolygon'?geom.coordinates:geom.type==='Polygon'?[geom.coordinates]:[]
     for(const polygon of polygons){
-      if(!polygon.length||polygon.length>40||result.length>=650)throw invalid()
+      if(!polygon.length||polygon.length>40||result.length>=maxFaces)throw invalid()
       const rings=polygon.map(ring=>{
         if(ring.length<4||ring.length>1200||(n+=ring.length)>30000)throw invalid()
         const last=ring[ring.length-1]
