@@ -740,7 +740,7 @@ test('저장한 그룹을 다시 열어 색과 합계를 복원하고 엑셀의 
   await expect(review).toContainText('선택 필지 3행')
   await toggle.click()
   await expect(toggle).toHaveAttribute('aria-pressed','false')
-  await btn(page,'원본 2행 지도 이동').click()
+  await review.getByRole('listitem').filter({hasText:'엑셀 중복'}).getByRole('button',{name:'원본 2행 지도 이동'}).click()
   await expect(toggle).toHaveAttribute('aria-pressed','true')
   const table=page.getByRole('region',{name:'속성표',exact:true})
   await expect(table.locator('tr[aria-current=true] input')).toHaveAttribute('aria-label','1행 선택')

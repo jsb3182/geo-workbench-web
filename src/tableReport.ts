@@ -4,7 +4,8 @@ const encode=(s:string)=>strToU8(s)
 export function csv(rows:string[][]){
   return encode('\uFEFF'+rows.map(row=>row.map(s=>'"'+(/^[\s\uFEFF]*[=+@-]/.test(s)?"'":'')+s.replaceAll('"','""')+'"').join(',')).join('\r\n'))
 }
-const xml=(s:string)=>s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g,'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
+// 엑셀이 _x0041_ 같은 문자 조합을 유니코드 이스케이프로 바꾸지 않게 한다.
+const xml=(s:string)=>s.replace(/_(?=x[0-9a-fA-F]{4}_)/g,'_x005F_').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g,'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
 function column(n:number):string{
   return (n>=26?column(Math.floor(n/26)-1):'')+String.fromCharCode(65+n%26)
 }
