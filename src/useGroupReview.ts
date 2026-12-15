@@ -4,10 +4,11 @@ import type {SavedGroups} from './savedGroups'
 import type {GroupCheck} from './groupCheck'
 import {createReview,type IssueReview} from './groupReview'
 import type {RevisionHistory} from './revisionHistory'
+import type {ParcelTrack} from './parcelHistory'
 import type {GroupResult,GroupReply,GroupTask,SelectionReport} from './groupCheck.worker'
 
 export type GroupSession={base:GroupCheck,result?:GroupResult,review?:IssueReview,history?:RevisionHistory,notice?:string}
-export type GroupReport='groupIssues'|'groupChanges'|'groupHistory'|SelectionReport
+export type GroupReport='groupIssues'|'groupChanges'|'groupHistory'|'selectedHistory'|SelectionReport
 
 export function useGroupReview(session:Ref<GroupSession|undefined>,download:(bytes:Uint8Array,report:GroupReport)=>void){
   const message=ref(''),busy=ref(false)
@@ -26,6 +27,7 @@ export function useGroupReview(session:Ref<GroupSession|undefined>,download:(byt
     const fail=()=>{
       stop()
       if('file' in task)message.value='엑셀을 확인하세요. 수식이나 매크로가 없는 선택 그룹 엑셀이 필요합니다.'
+      else if('tracks' in task)message.value='선택 이력을 저장하지 못했습니다. 선택 항목과 회차를 확인하세요.'
       else if('layer' in task)message.value='검토 필지를 저장하지 못했습니다. 원본 행과 도형, 파일 크기를 확인하세요.'
       else message.value='검토표를 저장하지 못했습니다. 다시 시도하세요.'
     }
@@ -38,7 +40,7 @@ export function useGroupReview(session:Ref<GroupSession|undefined>,download:(byt
         stop()
         if(!('file' in task)){
           if(!(data instanceof Uint8Array)){fail();return}
-          const report='selected' in task?task.output:'steps' in task?'groupHistory':
+          const report='output' in task?task.output:'steps' in task?'groupHistory':
             'changes' in task.report?'groupChanges':'groupIssues'
           download(data,report)
           return
@@ -77,9 +79,11 @@ export function useGroupReview(session:Ref<GroupSession|undefined>,download:(byt
     const {base,history}=session.value
     session.value=markRaw({base,result:base,history:clearHistory?undefined:history})
   }
-  function saveHistory(){
+  function saveHistory(tracks?:ParcelTrack[]){
     const history=session.value?.history
-    if(history&&!busy.value)run({steps:history.steps})
+    if(!history||busy.value)return
+    if(!tracks)run({steps:history.steps})
+    else if(tracks.length)run({tracks,rounds:history.steps.length,output:'selectedHistory'})
   }
   function saveSelected(output:SelectionReport,layer:Layer){
     const review=session.value?.review
