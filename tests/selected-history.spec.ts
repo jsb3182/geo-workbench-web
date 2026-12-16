@@ -2,6 +2,7 @@ import {expect,test} from '@playwright/test'
 import readXlsxFile from 'read-excel-file/universal-single-thread'
 import {strFromU8,unzipSync} from 'fflate'
 import {selectedHistoryWorkbook} from '../src/features/review/historyWorkbook'
+import {selectionSummary} from '../src/features/review/historySummary'
 import {parcelHistory} from '../src/features/review/parcelHistory'
 import {trackRevision,type HistoryItem} from '../src/features/review/revisionHistory'
 
@@ -11,6 +12,31 @@ const issue:HistoryItem={sheet:'그룹 비교',kind:'그룹 합계 다름',state
 const tracks=(...steps:HistoryItem[][])=>parcelHistory(steps.map(items=>({
   items,total:0,counts:{지속:0,재발:0,신규:0,해결:0,'확인 필요':0}
 })))
+
+test('미리보기와 저장한 회차 요약은 여러 오류·반복 건수·기록 없는 회차까지 일치한다',async()=>{
+  const all=tracks([area,{...area,kind:'비율 다름',count:1},missing,issue],[missing],[{...area,state:'재발',count:1}])
+  const picked=new Set(all.filter(t=>t.row!==99).reverse())
+  const preview=selectionSummary(picked,4)
+  expect(preview.map(r=>[r.round,r.groups,r.total])).toEqual([[1,2,4],[2,0,0],[3,1,1],[4,0,0]])
+  const [sheet]=await readXlsxFile(selectedHistoryWorkbook([...picked],4))
+  expect(sheet.data.slice(1)).toEqual(preview.map(r=>[r.round,r.groups,r.total,
+    r.tally.지속,r.tally.재발,r.tally.신규,r.tally.해결,r.tally['확인 필요']]))
+})
+
+test('미리보기는 20회와 누적 10만 건을 처리하며 범위 밖의 건수와 회차를 거절한다',()=>{
+  const one=tracks([area])[0]
+  const many={...one,events:Array(100000).fill(one.events[0])}
+  const preview=selectionSummary([many],20)
+  expect(preview).toHaveLength(20)
+  expect(preview[0]).toMatchObject({groups:1,total:200000})
+  expect(preview[19]).toMatchObject({groups:0,total:0})
+  expect(()=>selectionSummary([many,one],20)).toThrow()
+  for(const n of [0,1.5,21,NaN])expect(()=>selectionSummary([one],n)).toThrow()
+  expect(()=>selectionSummary([],1)).toThrow()
+  expect(()=>selectionSummary(tracks([],[area]),1)).toThrow()
+  expect(()=>selectionSummary(tracks([{...area,count:Number.MAX_SAFE_INTEGER},area]),1)).toThrow()
+  expect(()=>selectionSummary(tracks([{...area,state:'constructor' as HistoryItem['state']}]),1)).toThrow()
+})
 
 test('선택한 묶음만 회차 순으로 저장하고 빈 회차와 한 필지의 여러 유형·반복 건수를 구분한다',async()=>{
   const all=tracks([area,{...area,kind:'비율 다름',count:1},missing,issue],[missing],[{...area,state:'재발',count:1}])
