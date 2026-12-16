@@ -2,7 +2,8 @@ import type {InjectionKey} from 'vue'
 import type {SourceRow} from '../snap/snap'
 import type {Sheet} from '../snap/snapLayers'
 import type {SavedGroups} from './savedGroups'
-import type {ParcelTrack} from './parcelHistory'
+import type {ChangeSlice,ParcelTrack} from './parcelHistory'
+import type {HistoryState} from './historySummary'
 
 type Target=Pick<ParcelTrack,'row'|'face'>
 type Resolve=(track:Target)=>number|undefined
@@ -31,6 +32,18 @@ export function historyTargets(entries:{track:Target,count:number}[],resolve:Res
     }else faces.add(face)
   }
   return {faces:[...faces],missing,missingCount}
+}
+
+// 저장을 누른 시점의 전체 목록에서 지도와 같은 연결 기준으로 한쪽 파일의 항목만 복사한다.
+export function changeSlice(entries:{track:ParcelTrack}[],round:number,state:HistoryState,resolve:Resolve,mapped:boolean):ChangeSlice{
+  const tracks:ChangeSlice['tracks']=[]
+  for(const {track} of entries){
+    const face=resolve(track)
+    if((face!==undefined)!==mapped)continue
+    const events=track.events.filter(e=>e.round===round&&e.item.state===state)
+    tracks.push({row:track.row,face,events})
+  }
+  return {round,state,tracks}
 }
 
 // 표시용 사본에서만 숨김을 풀고 원본 피처 번호를 유지한다.

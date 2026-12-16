@@ -26,7 +26,10 @@ export function parcelHistory(steps:Revision[]):ParcelTrack[]{
   return [...tracks.values()].sort((a,b)=>(a.row??Infinity)-(b.row??Infinity))
 }
 
-export function trackTitle(track:ParcelTrack){
+export type ChangeTrack=Pick<ParcelTrack,'row'|'face'|'events'>
+export type ChangeSlice={round:number,state:HistoryState,tracks:ChangeTrack[]}
+
+export function trackTitle(track:ChangeTrack){
   if(track.row!==undefined)return '원본 '+track.row+'행'
   const {sheet,group,kind}=track.events[0].item
   return [sheet,group&&group+'번 그룹',kind].filter(Boolean).join(' / ')
