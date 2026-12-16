@@ -1,0 +1,44 @@
+<script setup lang="ts">
+import {computed,onMounted,ref,watch} from 'vue'
+import {ChevronLeft,ChevronRight,LocateFixed,X} from 'lucide-vue-next'
+import {changeEntries,trackTitle,type ParcelTrack} from './parcelHistory'
+import type {HistoryState} from './historySummary'
+
+const props=defineProps<{tracks:ParcelTrack[],picked:ReadonlySet<ParcelTrack>,round:number,state:HistoryState}>()
+const emit=defineEmits<{jump:[face:number],close:[]}>()
+const label=computed(()=>props.round+'차 '+props.state)
+const rows=computed(()=>changeEntries(props.tracks,props.picked,props.round,props.state))
+const page=ref(0),size=5
+const visible=computed(()=>rows.value.slice(page.value*size,(page.value+1)*size))
+const list=ref<HTMLElement>()
+watch(rows,()=>page.value=0)
+onMounted(()=>{
+  list.value?.focus({preventScroll:true})
+  list.value?.scrollIntoView({block:'nearest'})
+})
+</script>
+
+<template>
+  <section ref="list" class="changes" tabindex="-1" :aria-label="label+' 해당 필지'" @keydown.esc.stop.prevent="emit('close')">
+    <div class="head">
+      <strong>{{label}} · {{rows.length.toLocaleString('ko-KR')}}개 항목</strong>
+      <button type="button" aria-label="목록 닫기" @click="emit('close')"><X aria-hidden="true"/></button>
+    </div>
+    <ul>
+      <li v-for="{track,count} in visible" :key="track.row??trackTitle(track)">
+        <span>{{trackTitle(track)}}</span>
+        <b>{{count.toLocaleString('ko-KR')}}건</b>
+        <button v-if="track.face!==undefined" type="button" :aria-label="label+' '+trackTitle(track)+' 지도 이동'"
+          @click="emit('jump',track.face)"><LocateFixed aria-hidden="true"/>지도</button>
+        <small v-else>도형 없음</small>
+      </li>
+    </ul>
+    <div v-if="rows.length>size" class="pager">
+      <button type="button" aria-label="이전 변화 항목" :disabled="!page" @click="page--"><ChevronLeft aria-hidden="true"/></button>
+      <span aria-live="polite">{{page+1}} / {{Math.ceil(rows.length/size)}}</span>
+      <button type="button" aria-label="다음 변화 항목" :disabled="(page+1)*size>=rows.length" @click="page++"><ChevronRight aria-hidden="true"/></button>
+    </div>
+  </section>
+</template>
+
+<style scoped src="../../design/components/review/ChangeParcels.css"></style>

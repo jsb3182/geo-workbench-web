@@ -25,3 +25,24 @@ export function parcelHistory(steps:Revision[]):ParcelTrack[]{
   }
   return [...tracks.values()].sort((a,b)=>(a.row??Infinity)-(b.row??Infinity))
 }
+
+export function trackTitle(track:ParcelTrack){
+  if(track.row!==undefined)return '원본 '+track.row+'행'
+  const {sheet,group,kind}=track.events[0].item
+  return [sheet,group&&group+'번 그룹',kind].filter(Boolean).join(' / ')
+}
+
+// 선택 순서나 조회 조건 대신 원본 행 순으로 묶는다. 이동은 모든 회차에서 확인된 도형만 쓴다.
+export function changeEntries(tracks:readonly ParcelTrack[],picked:ReadonlySet<ParcelTrack>,round:number,state:HistoryState){
+  const rows:{track:ParcelTrack,count:number}[]=[]
+  for(const track of tracks){
+    if(!picked.has(track))continue
+    let count=0
+    for(const event of track.events){
+      if(event.round>round)break
+      if(event.round===round&&event.item.state===state)count+=event.item.count
+    }
+    if(count)rows.push({track,count})
+  }
+  return rows
+}

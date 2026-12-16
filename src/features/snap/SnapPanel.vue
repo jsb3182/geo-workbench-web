@@ -57,7 +57,8 @@ function reviewFace(s:Sheet,face?:number){
     return
   }
   const saved=s.saved,record=saved?.stats.records[face]
-  if(!saved||!record||!s.rows[face])return
+  const source=layers.value[s.index]?.rows?.[face]
+  if(!saved||!record||!s.rows[face]||source?.face!==face||source.values.row_b!==record.row)return
   saved.hidden=saved.hidden.filter(no=>no!==record.no)
   // 복원 시 속성 행과 도형 순서가 같은지 확인했다. 원본 행 번호는 별도다.
   openTable(s,face+1)
