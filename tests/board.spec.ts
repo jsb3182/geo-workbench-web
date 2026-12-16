@@ -24,6 +24,7 @@ test('게시판에서 회차별 변화를 찾아 읽고 닫으면 작업 중인 
   await page.keyboard.press('Escape')
   await expect(board).not.toBeVisible()
   await expect(trigger).toBeFocused()
+  await expect(page).toHaveURL(url=>url.hash==='#snap')
   await expect(selected).toBeVisible()
   expect(errors).toEqual([])
 })
@@ -46,7 +47,14 @@ test('게시판 직접 열기와 작업실 메뉴는 작은 화면에서도 겹�
   }
   await board.getByRole('button',{name:'게시판 닫기'}).click()
   await expect(board).not.toBeVisible()
-  expect(new URL(page.url()).hash).toBe('')
+  await expect(page).toHaveURL(url=>url.hash==='')
+  const trigger=page.getByRole('button',{name:'게시판',exact:true})
+  await expect(trigger).toBeFocused()
+  await page.goto('./#board')
+  await expect(board).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page).toHaveURL(url=>url.hash==='')
+  await expect(trigger).toBeFocused()
 })
 
 test('질문과 제안은 텍스트로만 읽고 검색어와 작업 자료는 보내지 않는다',async({page,baseURL})=>{

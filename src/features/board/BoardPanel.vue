@@ -26,6 +26,12 @@ onMounted(async()=>{
 })
 onBeforeUnmount(()=>controller.abort())
 
+function dismiss(){
+  // 브라우저의 비동기 close 이벤트를 기다리지 않고 주소와 포커스도 함께 복구한다.
+  dialog.value?.close()
+  emit('close')
+}
+
 async function select(item?:Post){
   const previous=current.value
   current.value=item
@@ -36,11 +42,11 @@ async function select(item?:Post){
 </script>
 
 <template>
-<dialog ref="dialog" aria-labelledby="board-title" @close="emit('close')">
+<dialog ref="dialog" aria-labelledby="board-title" @cancel.prevent="dismiss">
   <div class="board-head">
     <h2 id="board-title" tabindex="-1" autofocus>게시판</h2>
     <a class="write" :href="writeLink" target="_blank" rel="noopener noreferrer">GitHub 글쓰기<ArrowUpRight aria-hidden="true"/></a>
-    <button class="close" aria-label="게시판 닫기" @click="dialog?.close()"><X/></button>
+    <button class="close" aria-label="게시판 닫기" @click="dismiss"><X/></button>
   </div>
   <div class="content">
     <template v-if="current">
