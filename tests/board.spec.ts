@@ -95,6 +95,16 @@ test('잘못된 게시글이 오면 안내 공지만 유지하고 글쓰기를 �
   await expect(board.getByRole('button',{name:'글쓰기'})).toBeDisabled()
 })
 
+test('운영 연결 전에는 오류 없이 안내 공지만 표시하고 글을 받지 않는다',async({page})=>{
+  await page.route('**/board-feed',route=>route.fulfill({json:{readonly:true}}))
+  await page.goto('./#board')
+  const board=page.getByRole('dialog',{name:'게시판'})
+  await expect(board).toContainText('지금은 안내 공지만')
+  await expect(board.getByRole('button',{name:'글쓰기'})).toBeDisabled()
+  await board.getByRole('button',{name:/교통 지도/}).click()
+  await expect(board).toContainText('한국 시간')
+})
+
 for(const admin of [false,true]){
   test((admin?'운영자 공지':'내 질문')+' 작성·수정과 동시 편집 충돌 시 입력 보존',async({page,baseURL})=>{
     await page.setViewportSize({width:admin?1280:320,height:740})

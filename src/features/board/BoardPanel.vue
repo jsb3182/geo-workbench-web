@@ -14,7 +14,7 @@ const dialog=ref<HTMLDialogElement>(),heading=ref<HTMLElement>(),action=ref<HTML
 const titleInput=ref<HTMLInputElement>()
 const feed=ref<Feed|null>(),current=ref<Post>(),query=ref('')
 const draft=ref<{title:string,body:string,notice:boolean}>()
-const saving=ref(false),error=ref('')
+const saving=ref(false),error=ref(''),readOnly=ref(false)
 const filters=['전체','공지사항','질문·제안'] as const
 const filter=ref<typeof filters[number]>('전체')
 const rows=computed(()=>{
@@ -32,7 +32,9 @@ const controller=new AbortController()
 
 async function load(){
   feed.value=undefined
-  feed.value=await readBoard(controller.signal).catch(()=>null)
+  const response=await readBoard(controller.signal).catch(()=>null)
+  readOnly.value=response==='readonly'
+  feed.value=response==='readonly'?null:response
 }
 onMounted(()=>{
   dialog.value?.showModal()
@@ -152,7 +154,8 @@ async function submit(){
       <div class="feed" role="status">
         <span v-if="feed===undefined">게시글을 불러오는 중입니다.</span>
         <template v-else-if="feed===null">
-          <span>게시글을 불러오지 못했습니다. 안내 공지만 표시합니다.</span>
+          <span v-if="readOnly">지금은 안내 공지만 볼 수 있습니다. 글쓰기는 게시판 연결 후 열립니다.</span>
+          <span v-else>게시글을 불러오지 못했습니다. 안내 공지만 표시합니다.</span>
           <button @click="load">다시 불러오기</button>
         </template>
         <span v-else>최근 게시글 {{feed.items.length}}건 중 {{rows.length}}건 표시</span>

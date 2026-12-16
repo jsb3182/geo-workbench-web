@@ -18,13 +18,14 @@ function request(signal:AbortSignal,data?:Draft){
     signal:AbortSignal.any([signal,AbortSignal.timeout(12000)])})
 }
 
-export async function readBoard(signal:AbortSignal):Promise<Feed|null>{
-  if(!active())return null
+export async function readBoard(signal:AbortSignal):Promise<Feed|null|'readonly'>{
+  if(!active())return 'readonly'
   try{
     // 여러 탭이 처음 열릴 때 새 작성자 쿠키를 서로 덮어쓰지 않도록 순차로 요청한다.
     const response=navigator.locks?await navigator.locks.request('gw-board-read',{signal},()=>request(signal)):await request(signal)
     if(!response.ok||!response.headers.get('content-type')?.startsWith('application/json'))return null
     const data=await response.json()
+    if(data?.readonly===true)return 'readonly'
     if(typeof data?.admin!=='boolean'||!Array.isArray(data.items)||data.items.length>50||
       !data.items.every(valid)||new Set(data.items.map((p:Post)=>p.id)).size!==data.items.length)return null
     return data
