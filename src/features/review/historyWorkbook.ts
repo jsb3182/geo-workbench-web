@@ -1,5 +1,6 @@
 import {reportRow,settingFields} from './groupCheck'
-import {historyStates,maxHistoryItems,maxRevisions,type HistoryItem,type Revision} from './revisionHistory'
+import type {HistoryItem,Revision} from './revisionHistory'
+import {emptyCounts,historyStates,maxHistoryItems,maxRevisions,selectionSummary} from './historySummary'
 import {groupNumber,rowNumber} from './savedGroups'
 import type {ParcelTrack} from './parcelHistory'
 import {workbook} from '../table/tableReport'
@@ -14,7 +15,6 @@ const kinds=new Map([
 
 const header=['회차','변화','오류 유형','건수','비교 시트','원본 행','그룹 번호','지도 이동']
 const widths=[10,16,32,12,16,21,14,14]
-const emptyCounts=()=>({지속:0,재발:0,신규:0,해결:0,'확인 필요':0})
 
 function detail(round:number,item:HistoryItem,canJump:boolean){
   const {state,kind,count,sheet,row,group}=item
@@ -48,34 +48,16 @@ export function historyWorkbook(steps:Revision[]){
 }
 
 export function selectedHistoryWorkbook(tracks:ParcelTrack[],rounds:number){
-  if(!Number.isInteger(rounds)||rounds<1||rounds>maxRevisions||!tracks.length||tracks.length>maxHistoryItems||
-      tracks.reduce((sum,t)=>sum+t.events.length,0)>maxHistoryItems)
-    throw Error('선택 이력의 회차와 항목 수를 확인하세요.')
-  const buckets=Array.from({length:rounds},()=>({
-    groups:0,total:0,tally:emptyCounts(),rows:[] as (string|number)[][]
-  }))
-  for(const {events,row,face} of tracks){
-    if(!events.length)throw Error('선택 이력이 비어 있습니다.')
-    let previous=0
-    for(const {round,item} of events){
-      if(!Number.isInteger(round)||round<1||round>rounds||round<previous||row!==item.row||
-          (face!==undefined&&(row===undefined||face!==item.face)))
-        throw Error('선택 이력의 회차와 필지 연결을 확인하세요.')
-      const bucket=buckets[round-1]
-      bucket.rows.push(detail(round,item,face!==undefined))
-      // 한 필지의 여러 오류는 해당 회차의 한 묶음이지만 변화 건수에는 모두 포함한다.
-      if(previous!==round)bucket.groups++
-      previous=round
-      bucket.tally[item.state]+=item.count
-      bucket.total+=item.count
-      if(!Number.isSafeInteger(bucket.total))throw Error('선택 이력의 건수를 확인하세요.')
-    }
+  const summary=selectionSummary(tracks,rounds).map(({round,groups,total,tally})=>
+    [round,groups,total,...historyStates.map(s=>tally[s])])
+  const rows=Array.from({length:rounds},():(string|number)[][]=>[])
+  for(const {events,face} of tracks){
+    for(const {round,item} of events)rows[round-1].push(detail(round,item,face!==undefined))
   }
-  const summary=buckets.map(({groups,total,tally},i)=>[i+1,groups,total,...historyStates.map(s=>tally[s])])
   return workbook([{
     title:'선택 회차 요약',widths:[10,16,14,12,12,12,12,16],filter:true,
     rows:[['회차','기록 항목 수','변화 건수',...historyStates],...summary]
   },{
-    title:'선택 오류 이력',widths,filter:true,rows:[header,...buckets.flatMap(b=>b.rows)]
+    title:'선택 오류 이력',widths,filter:true,rows:[header,...rows.flat()]
   }])
 }

@@ -1,9 +1,8 @@
 import type {GroupIssue} from './groupCheck'
 import {issueKey,unavailable} from './groupChanges'
+import {maxHistoryItems,maxRevisions,type HistoryState} from './historySummary'
 
-export type HistoryState='지속'|'재발'|'신규'|'해결'|'확인 필요'
-export const historyStates:HistoryState[]=['지속','재발','신규','해결','확인 필요']
-export const maxRevisions=20,maxHistoryItems=100000
+export {historyStates,maxHistoryItems,maxRevisions,type HistoryState} from './historySummary'
 export class HistoryLimitError extends RangeError {}
 type Entry=Pick<GroupIssue,'sheet'|'kind'|'row'|'group'|'face'>&{count:number}
 export type HistoryItem=Entry&{state:HistoryState}

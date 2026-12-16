@@ -2,9 +2,10 @@
 import {computed,nextTick,onMounted,ref,shallowRef,useId,watch} from 'vue'
 import {ChevronDown,ChevronLeft,ChevronRight,Download,ListChecks,LocateFixed,Undo2} from 'lucide-vue-next'
 import type {ParcelTrack} from './parcelHistory'
+import HistoryPreview from './HistoryPreview.vue'
 import {changePicked,countNew,emptySelection,selectMatches,undoSelection,type HistorySelection} from './historySelection'
 
-const props=defineProps<{tracks:ParcelTrack[],startRow?:number,busy:boolean}>()
+const props=defineProps<{tracks:ParcelTrack[],rounds:number,startRow?:number,busy:boolean}>()
 const emit=defineEmits<{jump:[face:number],save:[tracks:ParcelTrack[]]}>()
 const selection=defineModel<HistorySelection>('selection',{required:true})
 const picked=computed(()=>selection.value.picked)
@@ -168,6 +169,7 @@ function title(track:ParcelTrack){
       </div>
       <p v-if="picked.size">도형 없음 {{totals.missing.toLocaleString()}}개 · 변화 {{totals.changes.toLocaleString()}}건</p>
       <p v-if="picked.size>inView">현재 목록 밖의 선택 {{(picked.size-inView).toLocaleString()}}개도 포함합니다.</p>
+      <HistoryPreview v-if="picked.size" :picked="picked" :rounds="rounds"/>
       <button class="save-picked" :disabled="busy||!picked.size" @click="save"><Download/>선택 이력 엑셀 저장</button>
       <p>체크한 항목의 모든 회차를 저장합니다.</p>
     </div>
