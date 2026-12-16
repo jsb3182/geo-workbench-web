@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {computed,nextTick,onMounted,ref,shallowRef,useId,watch} from 'vue'
 import {ChevronDown,ChevronLeft,ChevronRight,Download,ListChecks,LocateFixed,Undo2} from 'lucide-vue-next'
-import type {ParcelTrack} from './parcelHistory'
+import {trackTitle as title,type ParcelTrack} from './parcelHistory'
 import HistoryPreview from './HistoryPreview.vue'
 import {changePicked,countNew,emptySelection,selectMatches,undoSelection,type HistorySelection} from './historySelection'
 
@@ -88,11 +88,6 @@ watch(picked,value=>{
   }
 })
 
-function title(track:ParcelTrack){
-  if(track.row!==undefined)return '원본 '+track.row+'행'
-  const {sheet,group,kind}=track.events[0].item
-  return [sheet,group&&group+'번 그룹',kind].filter(Boolean).join(' / ')
-}
 </script>
 
 <template>

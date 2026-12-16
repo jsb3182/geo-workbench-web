@@ -2,8 +2,8 @@ import {expect,test} from '@playwright/test'
 import readXlsxFile from 'read-excel-file/universal-single-thread'
 import {strFromU8,unzipSync} from 'fflate'
 import {selectedHistoryWorkbook} from '../src/features/review/historyWorkbook'
-import {selectionSummary} from '../src/features/review/historySummary'
-import {parcelHistory} from '../src/features/review/parcelHistory'
+import {historyStates,selectionSummary} from '../src/features/review/historySummary'
+import {changeEntries,parcelHistory,trackTitle} from '../src/features/review/parcelHistory'
 import {trackRevision,type HistoryItem} from '../src/features/review/revisionHistory'
 
 const area:HistoryItem={sheet:'선택 필지',kind:'면적 다름',state:'지속',row:2,group:1,face:0,count:2}
@@ -12,6 +12,42 @@ const issue:HistoryItem={sheet:'그룹 비교',kind:'그룹 합계 다름',state
 const tracks=(...steps:HistoryItem[][])=>parcelHistory(steps.map(items=>({
   items,total:0,counts:{지속:0,재발:0,신규:0,해결:0,'확인 필요':0}
 })))
+
+test('회차·유형별 목록은 원본 순서를 지키고 한 필지의 여러 오류와 반복 수를 합친다',()=>{
+  const all=tracks([missing,{...area,row:7,face:3},area,{...area,kind:'비율 다름',count:3},
+    {...area,state:'신규',count:1},issue],[{...area,state:'재발'},missing])
+  const picked=new Set(all.slice().reverse())
+  const summary=selectionSummary(picked,3)
+  for(const {round,tally} of summary)for(const state of historyStates){
+    const list=changeEntries(all,picked,round,state)
+    expect(list.reduce((n,r)=>n+r.count,0)).toBe(tally[state])
+  }
+  const rows=changeEntries(all,picked,1,'지속')
+  expect(rows.map(r=>[r.track.row,r.track.face,r.count])).toEqual([[2,0,5],[7,3,2]])
+  expect(rows[0].track).toBe(all[0])
+  expect(changeEntries(all,picked,2,'지속')).toEqual([])
+  expect(changeEntries(all,picked,1,'해결').map(r=>trackTitle(r.track))).toEqual(['그룹 비교 / 2번 그룹 / 그룹 합계 다름'])
+  expect(changeEntries(all,picked,1,'신규').map(r=>r.track.face)).toEqual([0,undefined])
+  picked.delete(all[0])
+  expect(changeEntries(all,picked,1,'지속').map(r=>r.track.row)).toEqual([7])
+  expect(changeEntries(all,picked,2,'재발')).toEqual([])
+})
+
+test('도형 연결이 달라진 필지와 번호 없는 기록은 이동 대상을 임의로 고르지 않는다',()=>{
+  const all=tracks([area,issue],[{...area,face:3}])
+  const picked=new Set(all)
+  for(const state of ['지속','해결'] as const){
+    const list=changeEntries(all,picked,1,state)
+    expect(list).toHaveLength(1)
+    expect(list[0].track.face).toBeUndefined()
+  }
+  expect(changeEntries(all,new Set(),1,'지속')).toEqual([])
+})
+
+test('10만 건을 한 필지로 합치며 다른 회차의 기록은 포함하지 않는다',()=>{
+  const all=tracks(Array(99999).fill(area),[area])
+  expect(changeEntries(all,new Set(all),1,'지속').map(r=>r.count)).toEqual([199998])
+})
 
 test('미리보기와 저장한 회차 요약은 여러 오류·반복 건수·기록 없는 회차까지 일치한다',async()=>{
   const all=tracks([area,{...area,kind:'비율 다름',count:1},missing,issue],[missing],[{...area,state:'재발',count:1}])
