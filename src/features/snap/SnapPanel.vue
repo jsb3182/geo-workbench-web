@@ -4,6 +4,7 @@ import {FileUp,X,ScanLine,TriangleAlert,ChevronRight,Check,LocateFixed,Eye,EyeOf
 import SnapCompare from './SnapCompare.vue'
 import {originalFace,groupColors} from '../analysis/bandSelection'
 import {connectedFace,highlightSheet} from '../review/historyMap'
+import type {GroupReport} from '../review/useGroupReview'
 import SavedGroupsPanel from '../review/SavedGroupsPanel.vue'
 import type {SavedGroups} from '../review/savedGroups'
 import SnapTable from './SnapTable.vue'
@@ -212,14 +213,23 @@ const reportNames={
   comparisonExcel:'선택-그룹-비교',parcelExport:'구간-선택-필지',bandExcel:'거리-구간-비교',impactExcel:'영향권-필지',
   groupClip:'선택-그룹-교차-부분',groupFull:'선택-그룹-전체-필지'
 }
-function saveFile(bytes:Uint8Array,format:Format,selection=false,overlayMode?:OverlayMode,reportType?:keyof typeof reportNames){
+function saveGroupFile(bytes:Uint8Array,report:GroupReport){
+  if(typeof report==='string')return saveFile(bytes,report==='groupParcels'?'gpkg':'xlsx',false,undefined,report)
+  const suffix=report.output==='historyParcels'?'필지.gpkg':'도형없음.xlsx'
+  downloadFile(bytes,report.round+'차-'+report.state+'-'+suffix)
+}
+function downloadFile(bytes:Uint8Array,filename:string){
   const link=document.createElement('a')
   link.href=URL.createObjectURL(new Blob([new Uint8Array(bytes)]))
-  const name=overlayMode==='intersection'?'교차영역':overlayMode&&overlayNames[overlayMode]
-  link.download=reportType?reportNames[reportType]+'.'+format:name?name+'.gpkg':
-    '경계검수-'+(selection?'선택객체':history.value.length?'보정본':'검토본')+'.'+(format==='shp'?'zip':format)
+  link.download=filename
   link.click()
   window.setTimeout(()=>URL.revokeObjectURL(link.href),30000)
+}
+function saveFile(bytes:Uint8Array,format:Format,selection=false,overlayMode?:OverlayMode,reportType?:keyof typeof reportNames){
+  const name=overlayMode==='intersection'?'교차영역':overlayMode&&overlayNames[overlayMode]
+  const filename=reportType?reportNames[reportType]+'.'+format:name?name+'.gpkg':
+    '경계검수-'+(selection?'선택객체':history.value.length?'보정본':'검토본')+'.'+(format==='shp'?'zip':format)
+  downloadFile(bytes,filename)
 }
 const pageSize=25
 const available=computed(()=>props.local?Infinity:webLimit-[...new Set(layers.value.map(l=>l.source))].reduce((n,f)=>n+f.size,0))
@@ -461,7 +471,7 @@ defineExpose({demo,restore,display,pickFace,joinSources})
           :saved="s.saved.stats" :book="s.saved.book" :visible="s.shown&&s.transparency<100"
           :highlighted="highlight?.index===s.index" @highlight="faces=>highlightFaces(s,faces)"
           @consumed="s.saved.book=undefined" @zoom="locate(s)" @jump="face=>reviewFace(s,face)"
-          @download="(bytes,reportType)=>saveFile(bytes,reportType==='groupParcels'?'gpkg':'xlsx',false,undefined,reportType)"/>
+          @download="saveGroupFile"/>
       </template>
       <p class="help">위쪽 레이어를 앞에 그립니다. 숨긴 면도 검사와 전체 저장에 포함됩니다.</p>
       <p class="help" v-if="layers.some(l=>!l.crs)">좌표계 정보가 없는 레이어의 좌표계 코드를 선택하세요.</p>

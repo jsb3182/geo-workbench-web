@@ -1,13 +1,13 @@
 import {checkGroupBook,issueWorkbook,type GroupCheck} from './groupCheck'
 import {compareIssues,changeWorkbook,reviewWorkbook,type GroupChanges,type ReviewedChange} from './groupChanges'
 import {trackRevision,HistoryLimitError,type RevisionHistory,type Revision} from './revisionHistory'
-import {historyWorkbook,selectedHistoryWorkbook} from './historyWorkbook'
-import type {ParcelTrack} from './parcelHistory'
+import {historyWorkbook,missingHistoryWorkbook,selectedHistoryWorkbook} from './historyWorkbook'
+import type {ChangeSlice,ParcelTrack} from './parcelHistory'
 import type {SavedGroups} from './savedGroups'
 import {webLimit,type Layer} from '../snap/snap'
 import init from 'sql.js'
 import wasm from 'sql.js/dist/sql-wasm.wasm?url'
-import {reviewParcels} from './reviewParcels'
+import {historyParcels,reviewParcels} from './reviewParcels'
 
 export type GroupResult=GroupCheck|GroupChanges
 type SelectionTask={selected:ReviewedChange[]}&(
@@ -15,6 +15,7 @@ type SelectionTask={selected:ReviewedChange[]}&(
 )
 export type SelectionReport=SelectionTask['output']
 export type GroupTask={file:File,saved:SavedGroups,base?:GroupCheck,history?:RevisionHistory}
+  |{change:ChangeSlice,output:'historyParcels',layer:Layer}|{change:ChangeSlice,output:'historyMissing'}
   |{report:GroupResult}|{steps:Revision[]}|{tracks:ParcelTrack[],rounds:number,output:'selectedHistory'}|SelectionTask
 export type GroupReply={result:GroupResult,history?:RevisionHistory,limit?:string}|Uint8Array|null
 
@@ -22,9 +23,10 @@ async function exportReview(task:Exclude<GroupTask,{file:File}>){
   if('steps' in task)return historyWorkbook(task.steps)
   if('tracks' in task)return selectedHistoryWorkbook(task.tracks,task.rounds)
   if('report' in task)return 'changes' in task.report?changeWorkbook(task.report):issueWorkbook(task.report.issues)
-  if(task.output!=='groupParcels')return reviewWorkbook(task.selected)
+  if(task.output==='historyMissing')return missingHistoryWorkbook(task.change)
+  if(task.output!=='groupParcels'&&task.output!=='historyParcels')return reviewWorkbook(task.selected)
   const SQL=await init({locateFile:()=>wasm})
-  return reviewParcels(SQL,task.layer,task.selected)
+  return task.output==='historyParcels'?historyParcels(SQL,task.layer,task.change):reviewParcels(SQL,task.layer,task.selected)
 }
 
 self.onmessage=async({data}:MessageEvent<GroupTask>)=>{

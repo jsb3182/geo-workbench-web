@@ -11,6 +11,8 @@ type Resolve=(track:Target)=>number|undefined
 // 같은 작업실에 여러 복원 레이어가 있을 수 있어 각 저장 그룹 안에서만 공유한다.
 export const historyMapKey:InjectionKey<{
   resolve:Resolve
+  busy:()=>boolean
+  save:(change:ChangeSlice,mapped:boolean)=>void
   active:()=>boolean
   highlight:(faces:number[])=>void
 }>=Symbol('필지 이력 지도')

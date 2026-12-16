@@ -1,5 +1,6 @@
 import {test,expect,type Locator,type Page} from '@playwright/test'
 import {strFromU8,strToU8,unzipSync,zipSync} from 'fflate'
+import {readFile} from 'node:fs/promises'
 import init from 'sql.js'
 import {feature,shape} from '../src/core/geo'
 import {comparisonWorkbook} from '../src/features/analysis/bandSelection'
@@ -283,5 +284,77 @@ test('숨긴 그룹의 일시 강조는 속성표 선택과 그룹 설정을 바
   await expect(button(list,'강조 해제')).toHaveCount(0)
   await expect(checked).toBeChecked()
   await expect(page.locator('.attributes tr[aria-current=true] input')).toHaveAttribute('aria-label','2행 선택')
+  expect(errors).toEqual([])
+})
+
+async function savedFile(page:Page,control:Locator,extension:RegExp){
+  const [download]=await Promise.all([page.waitForEvent('download'),control.click()])
+  expect(download.suggestedFilename()).toMatch(extension)
+  return readFile(await download.path())
+}
+
+async function checkPackage(bytes:Buffer,round:number,state:string,expected:number[]){
+  const SQL=await init()
+  const db=new SQL.Database(bytes)
+  try{
+    const query=(sql:string)=>db.exec(sql)[0].values
+    expect(query('PRAGMA integrity_check')).toEqual([['ok']])
+    expect(db.exec('PRAGMA foreign_key_check')).toEqual([])
+    expect(query('SELECT table_name,column_name,srs_id FROM gpkg_geometry_columns'))
+      .toEqual([['history_parcels','geom',5186]])
+    expect(query('SELECT row_b,group_no,round(area_m2,3),round_no,state,issue_count,hex(substr(geom,1,2)) '+
+      'FROM history_parcels ORDER BY CAST(row_b AS INTEGER)'))
+      .toEqual(expected.map(row=>[String(row),1,8,round,state,1,'4750']))
+  }finally{db.close()}
+}
+
+test('지도 강조 없이 두 번째 페이지에서 저장해도 2차 지속 필지 7개와 해당 변화만 GeoPackage에 기록한다',async({page})=>{
+  const all={C2:9,C3:9,C4:9,C5:9,C6:9,C7:9,C8:9,C9:9}
+  const {tracks,drill,detail,expand,errors}=await history(page,book(all),'불일치 8건',[book({...all,C3:8}),book(all)])
+  await button(tracks,'조회 결과 전체 선택').click()
+  const search=tracks.getByLabel('원본 행 찾기')
+  await search.fill('3')
+  await button(tracks,'엑셀 미리보기').click()
+  await expand(2).click()
+  await button(detail(2),'2차 지속 필지 보기 7건').click()
+  const list=drill('2차 지속')
+  await button(list,'다음 변화 항목').click()
+  await expect(list.getByRole('listitem')).toHaveCount(2)
+  await expect(button(list,'도형 없음 엑셀 저장')).toBeDisabled()
+  const bytes=await savedFile(page,button(list,'필지 GeoPackage 저장'),/\.gpkg$/i)
+  await checkPackage(bytes,2,'지속',[2,5,10,11,12,14,18])
+  await expect(page.locator('.map')).toHaveAttribute('data-selection','0')
+  await expect(search).toHaveValue('3')
+  await expect(tracks).toContainText('선택 8개')
+  await expect(button(list,'2차 지속 원본 18행 지도 이동')).toBeVisible()
+  expect(errors).toEqual([])
+})
+
+test('신규 항목의 2행은 지도 파일에, 도형 없는 99행은 엑셀에만 저장한다',async({page})=>{
+  const {tracks,drill,detail,expand,errors}=await history(page,book(),'8필지 일치',[book({B2:99})])
+  await button(tracks,'조회 결과 전체 선택').click()
+  await button(tracks,'엑셀 미리보기').click()
+  await expand(1).click()
+  await button(detail(1),'1차 신규 필지 보기 2건').click()
+  const list=drill('1차 신규')
+  const gpkg=button(list,'필지 GeoPackage 저장'),missing=button(list,'도형 없음 엑셀 저장')
+  await page.setViewportSize({width:320,height:740})
+  if(!await page.locator('.side').isVisible())await button(page,'작업 패널 열기 또는 닫기').click()
+  expect(await list.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThan(2)
+  await checkPackage(await savedFile(page,gpkg,/\.gpkg$/i),1,'신규',[2])
+  const {default:readXlsxFile}=await import('read-excel-file/universal-single-thread')
+  const sheets=await readXlsxFile(await savedFile(page,missing,/\.xlsx$/i))
+  expect(sheets.map(s=>s.sheet)).toEqual(['도형 없음','오류 상세'])
+  expect(sheets[0].data).toEqual([
+    ['회차','변화','항목','건수','원본 행'],[1,'신규','원본 99행',1,99]
+  ])
+  expect(sheets[1].data).toEqual([
+    ['회차','변화','오류 유형','건수','비교 시트','원본 행','그룹 번호','지도 이동'],
+    [1,'신규','공간자료 누락',1,'선택 필지',99,1,'불가']
+  ])
+  await tracks.getByLabel('원본 2행 이력 선택').uncheck()
+  await expect(gpkg).toBeDisabled()
+  await expect(missing).toBeEnabled()
+  await expect(page.locator('.map')).toHaveAttribute('data-selection','0')
   expect(errors).toEqual([])
 })

@@ -18,6 +18,8 @@ function clearHighlight(){
 provide(historyMapKey,{
   resolve:track=>connectedFace(props.layer.rows,props.saved.records,track),
   active:()=>props.highlighted,
+  busy:()=>busy.value,
+  save:(change,mapped)=>saveChanges(change,mapped?props.layer:undefined),
   highlight:faces=>emit('highlight',faces)
 })
 watch([hidden,()=>props.visible,()=>props.layer],clearHighlight)
@@ -33,7 +35,7 @@ function toggle(no:number){
 const input=ref<HTMLInputElement>(),edited=ref<HTMLInputElement>()
 const session=defineModel<GroupSession>('review')
 const result=computed(()=>session.value?.result)
-const {compare,restore,busy,message,saveHistory,save,saveSelected}=useGroupReview(session,(bytes,report)=>emit('download',bytes,report))
+const {compare,restore,busy,message,saveHistory,saveChanges,save,saveSelected}=useGroupReview(session,(bytes,report)=>emit('download',bytes,report))
 function pick(control?:HTMLInputElement){
   const file=control?.files?.[0]
   if(!file)return
