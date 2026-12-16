@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import {computed,inject,onBeforeUnmount,onMounted,ref,watch} from 'vue'
-import {ChevronLeft,ChevronRight,LocateFixed,ScanSearch,X} from 'lucide-vue-next'
+import {ChevronLeft,ChevronRight,Download,FileSpreadsheet,LocateFixed,ScanSearch,X} from 'lucide-vue-next'
 import {changeEntries,trackTitle,type ParcelTrack} from './parcelHistory'
-import {historyMapKey,historyTargets} from './historyMap'
+import {changeSlice,historyMapKey,historyTargets} from './historyMap'
 import type {HistoryState} from './historySummary'
 
 const props=defineProps<{tracks:ParcelTrack[],picked:ReadonlySet<ParcelTrack>,round:number,state:HistoryState}>()
@@ -15,6 +15,9 @@ const list=ref<HTMLElement>()
 const map=inject(historyMapKey)!
 const targets=computed(()=>historyTargets(rows.value,map.resolve))
 const showAll=ref<HTMLButtonElement>()
+function save(mapped:boolean){
+  if(!map.busy())map.save(changeSlice(rows.value,props.round,props.state,map.resolve,mapped),mapped)
+}
 function clear(){
   if(map.active())map.highlight([])
 }
@@ -61,6 +64,15 @@ onMounted(()=>{
       <button type="button" aria-label="이전 변화 항목" :disabled="!page" @click="page--"><ChevronLeft aria-hidden="true"/></button>
       <span aria-live="polite">{{page+1}} / {{Math.ceil(rows.length/size)}}</span>
       <button type="button" aria-label="다음 변화 항목" :disabled="(page+1)*size>=rows.length" @click="page++"><ChevronRight aria-hidden="true"/></button>
+    </div>
+    <div class="exports" role="group" :aria-label="label+' 전체 페이지 저장'" :aria-busy="map.busy()">
+      <span>{{map.busy()?'파일을 준비하고 있습니다.':'모든 페이지 · '+label}}</span>
+      <button type="button" :disabled="map.busy()||!targets.faces.length" @click="save(true)">
+        <Download aria-hidden="true"/>필지 GeoPackage 저장
+      </button>
+      <button type="button" :disabled="map.busy()||!targets.missing" @click="save(false)">
+        <FileSpreadsheet aria-hidden="true"/>도형 없음 엑셀 저장
+      </button>
     </div>
   </section>
 </template>

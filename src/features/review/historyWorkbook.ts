@@ -1,8 +1,8 @@
 import {reportRow,settingFields} from './groupCheck'
 import type {HistoryItem,Revision} from './revisionHistory'
-import {emptyCounts,historyStates,maxHistoryItems,maxRevisions,selectionSummary} from './historySummary'
+import {changeCounts,emptyCounts,historyStates,maxHistoryItems,maxRevisions,selectionSummary} from './historySummary'
 import {groupNumber,rowNumber} from './savedGroups'
-import type {ParcelTrack} from './parcelHistory'
+import {trackTitle,type ChangeSlice,type ParcelTrack} from './parcelHistory'
 import {workbook} from '../table/tableReport'
 
 // 원본 시트의 셀 내용이 아니라 대조기가 만든 오류 이름만 내보낸다.
@@ -44,6 +44,22 @@ export function historyWorkbook(steps:Revision[]){
     title:'회차 요약',widths:[10,14,12,12,12,12,16],filter:true,rows:[['회차','현재 오류',...historyStates],...summary]
   },{
     title:'오류 이력',widths,filter:true,rows:details
+  }])
+}
+
+export function missingHistoryWorkbook(change:ChangeSlice){
+  const {round,state,tracks}=change
+  const counts=changeCounts(change)
+  const details:(string|number)[][]=[header]
+  const rows=tracks.map((track,index)=>{
+    if(track.face!==undefined)throw Error('도형이 없는 항목만 선택하세요.')
+    for(const {item} of track.events)details.push(detail(round,item,false))
+    return [round,state,trackTitle(track),counts[index],reportRow(track.row)]
+  })
+  return workbook([{
+    title:'도형 없음',widths:[10,16,48,12,21],filter:true,rows:[['회차','변화','항목','건수','원본 행'],...rows]
+  },{
+    title:'오류 상세',widths,filter:true,rows:details
   }])
 }
 

@@ -4,11 +4,12 @@ import type {SavedGroups} from './savedGroups'
 import type {GroupCheck} from './groupCheck'
 import {createReview,type IssueReview} from './groupReview'
 import type {RevisionHistory} from './revisionHistory'
-import type {ParcelTrack} from './parcelHistory'
+import type {ChangeSlice,ParcelTrack} from './parcelHistory'
 import type {GroupResult,GroupReply,GroupTask,SelectionReport} from './groupCheck.worker'
 
 export type GroupSession={base:GroupCheck,result?:GroupResult,review?:IssueReview,history?:RevisionHistory,notice?:string}
-export type GroupReport='groupIssues'|'groupChanges'|'groupHistory'|'selectedHistory'|SelectionReport
+export type ChangeReport=Pick<ChangeSlice,'round'|'state'>&{output:'historyParcels'|'historyMissing'}
+export type GroupReport=ChangeReport|'groupIssues'|'groupChanges'|'groupHistory'|'selectedHistory'|SelectionReport
 
 export function useGroupReview(session:Ref<GroupSession|undefined>,download:(bytes:Uint8Array,report:GroupReport)=>void){
   const message=ref(''),busy=ref(false)
@@ -27,6 +28,7 @@ export function useGroupReview(session:Ref<GroupSession|undefined>,download:(byt
     const fail=()=>{
       stop()
       if('file' in task)message.value='엑셀을 확인하세요. 수식이나 매크로가 없는 선택 그룹 엑셀이 필요합니다.'
+      else if('change' in task)message.value='변화 목록을 저장하지 못했습니다. 회차와 필지 연결, 파일 크기를 확인하세요.'
       else if('tracks' in task)message.value='선택 이력을 저장하지 못했습니다. 선택 항목과 회차를 확인하세요.'
       else if('layer' in task)message.value='검토 필지를 저장하지 못했습니다. 원본 행과 도형, 파일 크기를 확인하세요.'
       else message.value='검토표를 저장하지 못했습니다. 다시 시도하세요.'
@@ -40,7 +42,8 @@ export function useGroupReview(session:Ref<GroupSession|undefined>,download:(byt
         stop()
         if(!('file' in task)){
           if(!(data instanceof Uint8Array)){fail();return}
-          const report='output' in task?task.output:'steps' in task?'groupHistory':
+          const report:GroupReport='change' in task?{output:task.output,round:task.change.round,state:task.change.state}:
+            'output' in task?task.output:'steps' in task?'groupHistory':
             'changes' in task.report?'groupChanges':'groupIssues'
           download(data,report)
           return
@@ -85,6 +88,12 @@ export function useGroupReview(session:Ref<GroupSession|undefined>,download:(byt
     if(!tracks)run({steps:history.steps})
     else if(tracks.length)run({tracks,rounds:history.steps.length,output:'selectedHistory'})
   }
+  function saveChanges(change:ChangeSlice,layer?:Layer){
+    const history=session.value?.history
+    if(busy.value||!change.tracks.length||!history||change.round>history.steps.length)return
+    if(layer)run({change,layer,output:'historyParcels'})
+    else run({change,output:'historyMissing'})
+  }
   function saveSelected(output:SelectionReport,layer:Layer){
     const review=session.value?.review
     if(!review?.selected.size||busy.value)return
@@ -94,5 +103,5 @@ export function useGroupReview(session:Ref<GroupSession|undefined>,download:(byt
       if(selected.some(i=>i.face!==undefined))run({selected,output,layer})
     }else run({selected,output})
   }
-  return {compare,restore,busy,message,saveHistory,saveSelected,save:(report:GroupResult)=>run({report})}
+  return {compare,restore,busy,message,saveHistory,saveChanges,saveSelected,save:(report:GroupResult)=>run({report})}
 }
