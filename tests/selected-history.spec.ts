@@ -23,6 +23,20 @@ test('미리보기와 저장한 회차 요약은 여러 오류·반복 건수·�
     r.tally.지속,r.tally.재발,r.tally.신규,r.tally.해결,r.tally['확인 필요']]))
 })
 
+test('선택 회차 상세의 다섯 유형은 엑셀 열 순서와 일치하고 합계는 변화 건수와 같다',async()=>{
+  const all=tracks([area,{...area,state:'재발',kind:'비율 다름',count:3},missing,
+    {...issue,count:4},{...issue,kind:'그룹 값 다름',state:'확인 필요',count:5}])
+  const preview=selectionSummary(all,2)
+  const [sheet]=await readXlsxFile(selectedHistoryWorkbook(all,2))
+  expect(sheet.data[0].slice(3)).toEqual(['지속','재발','신규','해결','확인 필요'])
+  expect(sheet.data.slice(1)).toEqual([[1,4,15,2,3,1,4,5],[2,0,0,0,0,0,0,0]])
+  for(const {round,tally,total} of preview){
+    const values=[tally.지속,tally.재발,tally.신규,tally.해결,tally['확인 필요']]
+    expect(values).toEqual(sheet.data[round].slice(3))
+    expect(values.reduce((a,b)=>a+b,0)).toBe(total)
+  }
+})
+
 test('미리보기는 20회와 누적 10만 건을 처리하며 범위 밖의 건수와 회차를 거절한다',()=>{
   const one=tracks([area])[0]
   const many={...one,events:Array(100000).fill(one.events[0])}
