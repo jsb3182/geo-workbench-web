@@ -18,19 +18,13 @@ export function useTraffic(box:()=>number[],enabled:Record<Kind,boolean>,paused:
       if(enabled[k]&&!wide.value)list.push(...zones.value.map(i=>k+'&tile='+i))
     return list.join(',')
   })
-  const pending=new Map<string,Promise<Batch>>()
-  function request(code:string){
-    let call=pending.get(code)
-    if(!call){
-      call=readSnapshot<Batch>('/map-layers?layer='+code).finally(()=>pending.delete(code))
-      pending.set(code,call)
-    }
-    return call
-  }
+  const request=(code:string)=>readSnapshot<Batch>('/map-layers?layer='+code)
   const loading=ref(false)
   const active=computed(()=>query.value?query.value.split(','):[])
   const failed=ref<string[]>([])
   watch([query,retry],([,attempt],old,cleanup)=>{
+    // 보이지 않는 권역은 해제하고 돌아올 때 수집본을 재검증한다.
+    batches.value=new Map([...batches.value].filter(([k])=>active.value.includes(k)))
     const force=attempt!==old?.[1]&&attempt>0
     const need=active.value.filter(k=>force||!batches.value.has(k)||failed.value.includes(k))
     errors.value=[]
@@ -44,8 +38,8 @@ export function useTraffic(box:()=>number[],enabled:Record<Kind,boolean>,paused:
       failed.value=[]
       results.forEach((r,i)=>{
         const code=need[i]
-        if(r.status==='rejected')failed.value.push(code)
-        else if(r.value.at>=(next.get(code)?.at??0))next.set(code,r.value)
+        if(r.status==='rejected'||r.value.at<(next.get(code)?.at??0))failed.value.push(code)
+        else next.set(code,r.value)
       })
       batches.value=next
       errors.value=[...new Set(failed.value.map(k=>names[k.split('&')[0]]))]
