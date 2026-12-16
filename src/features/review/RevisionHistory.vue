@@ -7,13 +7,17 @@ import {parcelHistory,type ParcelTrack} from './parcelHistory'
 import {emptySelection} from './historySelection'
 
 const props=defineProps<{steps:Revision[],busy:boolean}>()
-const emit=defineEmits<{save:[tracks?:ParcelTrack[]],clear:[],jump:[face:number]}>()
+const emit=defineEmits<{save:[tracks?:ParcelTrack[]],clear:[],collapse:[],jump:[face:number]}>()
 // 보기 방식을 바꿔도 같은 항목을 가리키도록 이력과 선택을 함께 유지한다.
 const tracks=computed(()=>parcelHistory(props.steps))
 const selection=shallowRef(emptySelection())
 const number=ref(props.steps.length),filter=ref<HistoryState|''>('')
 const confirming=ref(false),page=ref(0)
 const byParcel=ref(false),startRow=ref<number>()
+function toggleHistory(event:Event){
+  confirming.value=false
+  if(!(event.target as HTMLDetailsElement).open)emit('collapse')
+}
 function showParcels(row?:number){
   startRow.value=row
   byParcel.value=true
@@ -33,7 +37,7 @@ watch([number,filter,byParcel,()=>props.busy],()=>confirming.value=false)
 </script>
 
 <template>
-  <details aria-label="수정 이력" @toggle="confirming=false">
+  <details aria-label="수정 이력" @toggle="toggleHistory">
     <summary>수정 이력 {{steps.length}}회 <span>최근 재발 {{steps[steps.length-1].counts.재발.toLocaleString()}}건</span></summary>
     <div class="history">
       <div class="row modes" role="group" aria-label="이력 보기 방식">

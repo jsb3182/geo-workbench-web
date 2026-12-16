@@ -200,6 +200,8 @@ function fit(rows:Feature[],zoom=19){
   if(!bounds.isEmpty()){
     const route=rows.some(f=>f.properties?.analysisLine)
     const padding=route&&map.getContainer().clientHeight>360?{top:128,right:64,bottom:56,left:48}:54
+    // 패널을 닫은 직후에도 새 지도 크기를 기준으로 전체 범위를 계산한다.
+    map.resize()
     map.fitBounds(bounds,{padding,maxZoom:zoom,duration:0})
     globe?.fly(camera())
     sync()
@@ -235,7 +237,7 @@ onMounted(()=>{
   watch(()=>props.three,v=>{if(!v)publish()})
   map.on('error',()=>{if(props.mode!=='예제')emit('error','지도 타일을 읽지 못했습니다. 브이월드 인증키와 허용 도메인을 확인하세요.')})
   map.on('click',e=>{
-    const target=props.sheets?.find(s=>s.selected&&s.shown&&s.transparency<100)
+    const target=props.sheets?.find(s=>s.pickable&&s.shown&&s.transparency<100)
     if(target&&map.getLayer('sheet-'+target.index)){
       const hit=map.queryRenderedFeatures(e.point,{layers:['sheet-'+target.index]})[0]
       if(typeof hit?.id==='number'){emit('pickFace',hit.id);return}
