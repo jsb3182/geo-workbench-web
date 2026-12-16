@@ -12,6 +12,13 @@ Node 24에서 `npm ci`, `npm run dev`로 실행한다. 개발용 API는 로컬 1
 - VITE_SENTRY_DSN은 선택 사항이다. Sentry에는 고정 오류 문구만 보낸다.
 - [Vue](https://vuejs.org/guide/quick-start.html)와 [MapLibre](https://maplibre.org/maplibre-gl-js/docs/)를 사용한다. 실제 배경지도 출처는 국토교통부 브이월드다. 예제 지도는 가상으로 생성했다.
 
+## 작업실 게시판과 공개 조회
+
+- 상단 [게시판](https://geo-workbench-33r.pages.dev/#board)에서 공지 5개와 최근 일반글 45개까지 읽고 제목·본문을 검색한다. 검색어는 브라우저 안에서 처리한다. 닫으면 이전 화면과 작업 선택이 유지된다.
+- 사이트에서 **글쓰기**를 누르면 제목 100자, 본문 2,000자까지 등록할 수 있다. 일반 글은 작성한 브라우저에서만 수정할 수 있다. 만료되거나 삭제한 작성자 쿠키는 복구할 수 없다. 공지는 운영자만 작성·수정한다. 이름과 비밀번호는 받지 않는다.
+- 게시판은 공개 자료만 다룬다. 주소·좌표·연락처·인증 정보·원본 파일을 게시하지 않는다. 정적 예제와 조회 장애 시에는 안내 공지만 보여 준다. 운영 DB에는 [게시판 전용 스키마](https://github.com/jsb3182/geo-workbench-infra/blob/main/supabase/board.sql)를 사용한다.
+- 공개 교통·통계는 운영 DB에서 검증한 수집본을 읽는다. 같은 요청은 합치고, 식별자가 있는 응답은 탭 메모리에 최대 16건(각 65,536자) 보관해 재검증한다. 사용자가 입력한 주소나 지도 도형은 대상에서 제외한다.
+
 ## 전국 3D 지도와 거리 상세
 
 우측 상단의 **3D**를 누르면 현재 위치를 유지한다. [전국 3D 지도](https://geo-workbench-33r.pages.dev/#3d)에서 시작하면 전국을 한눈에 볼 수 있다. 전국을 탐색할 때는 브이월드 SDK의 Cesium 기반 지형과 건물 레이어를 사용한다. [공간정보산업진흥원의 브이월드 소개](https://www.spacen.or.kr/business/vworld)에서 서비스 범위를 확인할 수 있다. 건물의 상세도는 지역에 따라 다르다. [Cesium](https://cesium.com/platform/cesiumjs/)은 전국 지도와 시간 제어에, [Three.js](https://threejs.org/manual/pages/fundamentals.html)는 선택한 구역의 건물과 보행자 표현에 사용한다.
@@ -162,6 +169,8 @@ Node 24에서 `npm ci`, `npm run dev`로 실행한다. 개발용 API는 로컬 1
 [조회 결과 일괄 선택](https://geo-workbench-33r.pages.dev/guides/spatial-analysis/#filtered-history)은 필지별 보기에서 행 번호와 재발·도형 유무 조건에 맞는 모든 페이지를 한 번에 선택한다. 이미 선택한 항목은 중복되지 않는다. **일괄 선택 취소**는 직전 작업으로 더한 항목에만 적용하며 직접 다시 고른 항목은 남긴다.
 
 [엑셀 미리보기](https://geo-workbench-33r.pages.dev/guides/spatial-analysis/#history-preview)를 펼치면 모든 페이지에서 선택한 항목의 회차별 기록 항목 수와 변화 건수가 표시된다. 선택을 바꾸거나 일괄 선택을 취소하면 표가 갱신된다. 저장 파일의 **선택 회차 요약**과 같은 방식으로 합산하며, 기록이 없는 회차도 0으로 남긴다.
+
+**40단계**에서는 [변화 건수](https://geo-workbench-33r.pages.dev/guides/spatial-analysis/#history-detail) 숫자를 눌러 회차별 지속·재발·신규·해결·확인 필요와 합계를 펼칠 수 있다. 기록 항목 수는 여러 변화가 있는 항목도 한 번만 센다.
 
 [필지별 보기에서 이력 저장](https://geo-workbench-33r.pages.dev/guides/spatial-analysis/#selected-history)을 참고한다. 원본 행 또는 도형 없는 항목을 체크하고 **선택 이력 엑셀 저장**을 누르면 `그룹-선택-이력.xlsx`를 받는다. 검색과 페이지 이동으로 가려진 선택도 모든 회차를 포함한다. **선택 이력만**을 켜면 기존 조회 조건을 풀어 선택 범위를 확인할 수 있다. **수정 이력 엑셀 저장**은 기존대로 전체 이력을 저장한다.
 

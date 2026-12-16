@@ -1,15 +1,26 @@
 /* Hallmark · theme: KRDS · scope: app · idea: 선택 이력의 회차별 저장 범위 확인 · posture: restrained · surface: absolute */
 .preview{min-width:0}
 button{width:100%;justify-content:flex-start;min-height:var(--control-height);font-size:var(--type-13);padding:var(--space-1) var(--space-2);color:var(--action)}
-button svg:last-child{margin-left:auto}
-button[aria-expanded=true]{border-radius:var(--control-radius) var(--control-radius) 0 0}
+.show-preview svg:last-child{margin-left:auto}
+.show-preview[aria-expanded=true]{border-radius:var(--control-radius) var(--control-radius) 0 0}
 button[aria-expanded=true] svg:last-child{transform:rotate(180deg)}
 .scroll-table{max-height:min(205px,35dvh);overflow:auto;border:1px solid var(--edge);border-top:0;background:var(--paper)}
 table{width:100%;table-layout:fixed;border-spacing:0;text-align:right;font-size:var(--type-13);font-variant-numeric:tabular-nums}
-th,td{height:34px;padding:var(--space-1) var(--space-2);border-bottom:1px solid var(--edge);overflow-wrap:anywhere}
-th:first-child{width:24%;text-align:center}
+th,td{height:34px;padding:var(--space-1);border-bottom:1px solid var(--edge);overflow-wrap:anywhere}
+th:first-child{width:20%;text-align:center}
+th:last-child{width:42%;padding-inline-end:var(--space-2)}
+td:last-child{padding:0}
 thead th{position:sticky;top:0;background:var(--selected);font-weight:600}
 tbody th{font-weight:500;color:var(--secondary)}
 tbody tr:last-child>*{border-bottom:0}
+.show-round{justify-content:flex-end;gap:var(--space-1);padding:var(--space-1);background:transparent;border:0;scroll-margin-block-start:38px;white-space:normal;overflow-wrap:anywhere}
+.show-round:focus-visible{outline-offset:calc(-1 * var(--focus-width))}
+.show-round svg{width:16px;height:16px}
+.active{background:var(--selected)}
+.active th,.breakdown strong,.total dd{color:var(--action);font-weight:600}
+.breakdown{background:var(--paper);padding:var(--space-2);border:1px solid var(--edge);border-top:0}
+dl{margin:var(--space-2) 0 0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--space-2) var(--space-1);padding:var(--space-2) 0 0;border-bottom:0;text-align:center}
+dt{font-size:var(--type-12);color:var(--secondary)}
+dd{margin:0;font-family:inherit;font-weight:600;font-variant-numeric:tabular-nums;text-align:center;overflow-wrap:anywhere}
 p{margin:var(--space-2) 0 var(--space-1);color:var(--secondary);font-size:var(--type-13)}
 @media(pointer:coarse){button{min-height:44px}}
