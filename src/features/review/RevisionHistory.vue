@@ -40,7 +40,7 @@ watch([number,filter,byParcel,()=>props.busy],()=>confirming.value=false)
         <button :aria-pressed="!byParcel" @click="byParcel=false">회차별 보기</button>
         <button :aria-pressed="byParcel" @click="!byParcel&&showParcels()">필지별 보기</button>
       </div>
-      <ParcelHistory v-if="byParcel" v-model:selection="selection" :tracks="tracks" :start-row="startRow" :busy="busy"
+      <ParcelHistory v-if="byParcel" v-model:selection="selection" :tracks="tracks" :rounds="steps.length" :start-row="startRow" :busy="busy"
         @jump="face=>emit('jump',face)" @save="emit('save',$event)"/>
       <template v-else>
         <div class="row">

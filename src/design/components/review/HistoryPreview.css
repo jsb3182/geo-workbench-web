@@ -1,0 +1,15 @@
+/* Hallmark · theme: KRDS · scope: app · idea: 선택 이력의 회차별 저장 범위 확인 · posture: restrained · surface: absolute */
+.preview{min-width:0}
+button{width:100%;justify-content:flex-start;min-height:var(--control-height);font-size:var(--type-13);padding:var(--space-1) var(--space-2);color:var(--action)}
+button svg:last-child{margin-left:auto}
+button[aria-expanded=true]{border-radius:var(--control-radius) var(--control-radius) 0 0}
+button[aria-expanded=true] svg:last-child{transform:rotate(180deg)}
+.scroll-table{max-height:min(205px,35dvh);overflow:auto;border:1px solid var(--edge);border-top:0;background:var(--paper)}
+table{width:100%;table-layout:fixed;border-spacing:0;text-align:right;font-size:var(--type-13);font-variant-numeric:tabular-nums}
+th,td{height:34px;padding:var(--space-1) var(--space-2);border-bottom:1px solid var(--edge);overflow-wrap:anywhere}
+th:first-child{width:24%;text-align:center}
+thead th{position:sticky;top:0;background:var(--selected);font-weight:600}
+tbody th{font-weight:500;color:var(--secondary)}
+tbody tr:last-child>*{border-bottom:0}
+p{margin:var(--space-2) 0 var(--space-1);color:var(--secondary);font-size:var(--type-13)}
+@media(pointer:coarse){button{min-height:44px}}
