@@ -3,6 +3,7 @@ import {computed,ref,shallowRef,onBeforeUnmount,nextTick,markRaw} from 'vue'
 import {FileUp,X,ScanLine,TriangleAlert,ChevronRight,Check,LocateFixed,Eye,EyeOff,ArrowUp,ArrowDown,GripVertical,ScanSearch,Table2} from 'lucide-vue-next'
 import SnapCompare from './SnapCompare.vue'
 import {originalFace,groupColors} from '../analysis/bandSelection'
+import {connectedFace,highlightSheet} from '../review/historyMap'
 import SavedGroupsPanel from '../review/SavedGroupsPanel.vue'
 import type {SavedGroups} from '../review/savedGroups'
 import SnapTable from './SnapTable.vue'
@@ -19,6 +20,7 @@ const stack=ref<Sheet[]>([])
 const moving=ref(-1)
 const comparing=ref(false)
 const jump=ref<{row:number}>()
+const highlight=shallowRef<{index:number,faces:number[]}>()
 const table=ref(-1),selections=shallowRef<Record<number,number[]>>({})
 const overlays=ref<AnalysisSheet[]>([])
 const chosen=computed({
@@ -28,19 +30,22 @@ const chosen=computed({
 const sheet=computed(()=>stack.value.find(v=>v.index===table.value))
 const display=computed(()=>{
   if(example.value)return []
-  const focus=overlays.value.find(s=>s.parcelFocus)?.parcelFocus
+  const marked=highlight.value
+  const focus=marked?undefined:overlays.value.find(s=>s.parcelFocus)?.parcelFocus
   const sheets=stack.value.map(v=>{
+    if(marked?.index===v.index)return highlightSheet(v,marked.faces)
     let selected=table.value===-1&&focus?.index===v.index?focus.ids:undefined
     if(table.value===v.index)selected=jump.value===undefined?chosen.value:[originalFace(layers.value[v.index].rows,jump.value.row)]
     const rows=visibleRows(v)
     const saved=v.saved
     if(selected&&saved?.hidden.length)selected=selected.filter(id=>!saved.hidden.includes(saved.stats.records[id].no))
-    return {...v,rows,selected,outlines:table.value===-1&&focus?.index===v.index?focus.outlines:undefined}
+    return {...v,rows,selected,pickable:table.value===v.index,outlines:table.value===-1&&focus?.index===v.index?focus.outlines:undefined}
   })
-  return [...overlays.value.map(s=>({...s,selected:table.value===-1?s.selected:undefined})),...sheets]
+  return [...overlays.value.map(s=>({...s,selected:!marked&&table.value===-1?s.selected:undefined})),...sheets]
 })
-function closeTable(){table.value=-1;jump.value=undefined}
+function closeTable(){table.value=-1;jump.value=undefined;highlight.value=undefined}
 function openTable(s:Sheet,row?:number){
+  highlight.value=undefined
   table.value=s.index
   jump.value=row===undefined?undefined:{row}
   emit('openTable')
@@ -51,15 +56,30 @@ function openTable(s:Sheet,row?:number){
     emit('fit',[s.rows[originalFace(layers.value[s.index].rows,row)]],true)
   }
 }
+function linked(s:Sheet,face:number){
+  const records=s.saved?.stats.records
+  return records&&s.rows[face]&&connectedFace(layers.value[s.index]?.rows,records,{face,row:records[face]?.row})!==undefined
+}
+function highlightFaces(s:Sheet,faces:number[]){
+  if(!faces.length){
+    if(highlight.value?.index===s.index)highlight.value=undefined
+    return
+  }
+  if(!faces.every(face=>linked(s,face)))return
+  // 임시 강조는 속성표와 분석용 선택을 덮어쓰지 않는다.
+  closeTable()
+  highlight.value={index:s.index,faces}
+  emit('fit',faces.map(face=>s.rows[face]),true)
+}
 function reviewFace(s:Sheet,face?:number){
   if(face===undefined){
+    if(highlight.value?.index===s.index)highlight.value=undefined
     if(table.value===s.index)jump.value=undefined
     return
   }
-  const saved=s.saved,record=saved?.stats.records[face]
-  const source=layers.value[s.index]?.rows?.[face]
-  if(!saved||!record||!s.rows[face]||source?.face!==face||source.values.row_b!==record.row)return
-  saved.hidden=saved.hidden.filter(no=>no!==record.no)
+  const saved=s.saved
+  if(!saved||!linked(s,face))return
+  saved.hidden=saved.hidden.filter(no=>no!==saved.stats.records[face].no)
   // 복원 시 속성 행과 도형 순서가 같은지 확인했다. 원본 행 번호는 별도다.
   openTable(s,face+1)
 }
@@ -92,6 +112,7 @@ function move(from:number,to:number){
   stack.value.splice(to,0,...stack.value.splice(from,1))
 }
 function locate(s:Sheet){
+  highlight.value=undefined
   s.shown=true
   if(s.transparency===100)s.transparency=20
   const rows=visibleRows(s)
@@ -438,13 +459,14 @@ defineExpose({demo,restore,display,pickFace,joinSources})
       <template v-for="s in stack" :key="layers[s.index].name">
         <SavedGroupsPanel v-if="s.saved" v-model="s.saved.hidden" v-model:review="s.saved.review" :layer="layers[s.index]"
           :saved="s.saved.stats" :book="s.saved.book" :visible="s.shown&&s.transparency<100"
+          :highlighted="highlight?.index===s.index" @highlight="faces=>highlightFaces(s,faces)"
           @consumed="s.saved.book=undefined" @zoom="locate(s)" @jump="face=>reviewFace(s,face)"
           @download="(bytes,reportType)=>saveFile(bytes,reportType==='groupParcels'?'gpkg':'xlsx',false,undefined,reportType)"/>
       </template>
       <p class="help">위쪽 레이어를 앞에 그립니다. 숨긴 면도 검사와 전체 저장에 포함됩니다.</p>
       <p class="help" v-if="layers.some(l=>!l.crs)">좌표계 정보가 없는 레이어의 좌표계 코드를 선택하세요.</p>
       <SnapIntersection v-if="layers.length" v-model="overlays" :layers="layers" :stack="stack"
-        :selections="selections" :busy="!!busy" @fit="locate" @extent="rows=>emit('fit',rows,true)" @table="openTable" @close-table="closeTable"
+        :selections="selections" :busy="!!busy" @fit="locate" @extent="rows=>{highlight=undefined;emit('fit',rows,true)}" @table="openTable" @close-table="closeTable"
         @report="send" @save="(layer,overlayMode)=>send({action:'export',format:'gpkg',overlayMode,layers:[layer],log:[]})"/>
       <label>검사 범위<select v-model="scope" @change="clearResult" :disabled="!!busy">
         <option value="all">전체 면 비교</option>

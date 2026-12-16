@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import {computed,onMounted,ref,watch} from 'vue'
-import {ChevronLeft,ChevronRight,LocateFixed,X} from 'lucide-vue-next'
+import {computed,inject,onBeforeUnmount,onMounted,ref,watch} from 'vue'
+import {ChevronLeft,ChevronRight,LocateFixed,ScanSearch,X} from 'lucide-vue-next'
 import {changeEntries,trackTitle,type ParcelTrack} from './parcelHistory'
+import {historyMapKey,historyTargets} from './historyMap'
 import type {HistoryState} from './historySummary'
 
 const props=defineProps<{tracks:ParcelTrack[],picked:ReadonlySet<ParcelTrack>,round:number,state:HistoryState}>()
@@ -11,7 +12,17 @@ const rows=computed(()=>changeEntries(props.tracks,props.picked,props.round,prop
 const page=ref(0),size=5
 const visible=computed(()=>rows.value.slice(page.value*size,(page.value+1)*size))
 const list=ref<HTMLElement>()
-watch(rows,()=>page.value=0)
+const map=inject(historyMapKey)!
+const targets=computed(()=>historyTargets(rows.value,map.resolve))
+const showAll=ref<HTMLButtonElement>()
+function clear(){
+  if(map.active())map.highlight([])
+}
+watch(rows,()=>{
+  page.value=0
+  clear()
+})
+onBeforeUnmount(clear)
 onMounted(()=>{
   list.value?.focus({preventScroll:true})
   list.value?.scrollIntoView({block:'nearest'})
@@ -24,11 +35,24 @@ onMounted(()=>{
       <strong>{{label}} · {{rows.length.toLocaleString('ko-KR')}}개 항목</strong>
       <button type="button" aria-label="목록 닫기" @click="emit('close')"><X aria-hidden="true"/></button>
     </div>
+    <div class="extent">
+      <p role="status">
+        <strong>지도 표시 {{targets.faces.length.toLocaleString('ko-KR')}}필지</strong>
+        <span v-if="targets.missing">도형 없음 {{targets.missing.toLocaleString('ko-KR')}}개 ({{targets.missingCount.toLocaleString('ko-KR')}}건)</span>
+      </p>
+      <div class="actions">
+        <button ref="showAll" type="button" :disabled="!targets.faces.length" @click="map.highlight(targets.faces)">
+          <ScanSearch aria-hidden="true"/>전체 지도 보기
+        </button>
+        <button v-if="map.active()" type="button" @click="clear();showAll?.focus()">강조 해제</button>
+      </div>
+      <p v-if="map.active()">모든 페이지의 해당 필지를 강조했습니다. 숨긴 도형은 강조하는 동안만 표시됩니다.</p>
+    </div>
     <ul>
       <li v-for="{track,count} in visible" :key="track.row??trackTitle(track)">
         <span>{{trackTitle(track)}}</span>
         <b>{{count.toLocaleString('ko-KR')}}건</b>
-        <button v-if="track.face!==undefined" type="button" :aria-label="label+' '+trackTitle(track)+' 지도 이동'"
+        <button v-if="track.face!==undefined&&map.resolve(track)!==undefined" type="button" :aria-label="label+' '+trackTitle(track)+' 지도 이동'"
           @click="emit('jump',track.face)"><LocateFixed aria-hidden="true"/>지도</button>
         <small v-else>도형 없음</small>
       </li>
