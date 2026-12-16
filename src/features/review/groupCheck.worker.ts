@@ -8,6 +8,9 @@ import {webLimit,type Layer} from '../snap/snap'
 import init from 'sql.js'
 import wasm from 'sql.js/dist/sql-wasm.wasm?url'
 import {historyParcels,reviewParcels} from './reviewParcels'
+import {checkHistory,chooseFiles,type CheckRequest,type CheckReport} from './historyFileCheck'
+import {readHistoryPackage} from './historyPackageReader'
+import {readHistoryBook} from './historyBookReader'
 
 export type GroupResult=GroupCheck|GroupChanges
 type SelectionTask={selected:ReviewedChange[]}&(
@@ -29,8 +32,26 @@ async function exportReview(task:Exclude<GroupTask,{file:File}>){
   return task.output==='historyParcels'?historyParcels(SQL,task.layer,task.change):reviewParcels(SQL,task.layer,task.selected)
 }
 
-self.onmessage=async({data}:MessageEvent<GroupTask>)=>{
+async function checkFiles({files,change}:CheckRequest):Promise<CheckReport|string>{
+  const {gpkg,xlsx}=chooseFiles(files)
+  let source='GeoPackage'
   try{
+    const parcels=gpkg?readHistoryPackage(await init({locateFile:()=>wasm}),new Uint8Array(await gpkg.arrayBuffer())):undefined
+    source='엑셀'
+    const book=xlsx?await readHistoryBook(new Uint8Array(await xlsx.arrayBuffer())):undefined
+    source='이력'
+    return checkHistory(change,{parcels,book})
+  }catch{
+    return source+' 검수에 실패했습니다. 해당 회차에서 저장한 파일의 형식과 내용을 확인하세요.'
+  }
+}
+
+self.onmessage=async({data}:MessageEvent<GroupTask|CheckRequest>)=>{
+  try{
+    if('files' in data){
+      self.postMessage(await checkFiles(data))
+      return
+    }
     if(!('file' in data)){
       const bytes=await exportReview(data)
       self.postMessage(bytes,{transfer:bytes.buffer instanceof ArrayBuffer?[bytes.buffer]:[]})

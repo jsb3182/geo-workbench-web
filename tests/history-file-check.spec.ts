@@ -41,6 +41,7 @@ test('다른 회차·변화 유형과 목록 외 필지, 그룹 번호와 제목
   for(const edit of [{round:1},{state:'신규'}]){
     const report=checkHistory(current,{parcels:[{...parcel,...edit}],book})
     expect(report.differences.map(d=>d.reason)).toEqual(['회차·유형 불일치'])
+    expect(report.differences[0].fileScope).toBe((edit.round??round)+'차 '+(edit.state??state))
   }
   const result=checkHistory(current,{parcels:[{...parcel,group:3},{...parcel,row:52}],
     book:{...book,summary:[group,{...first,title:'표시 금지'}]}})

@@ -13,7 +13,7 @@ type Section={
   source:Source,notice:string,expected:number,actual:number,expectedCount:number,actualCount:number,
   counts:Partial<Record<Reason,number>>
 }
-type Difference={source:Source,reason:Reason,title:string,position?:number,expected?:number,actual?:number}
+type Difference={source:Source,reason:Reason,title:string,position?:number,expected?:number,actual?:number,fileScope?:string}
 export type CheckReport={sections:Section[],differences:Difference[]}
 export type CheckRequest={change:ChangeSlice,files:File[]}
 
@@ -57,9 +57,9 @@ export function checkHistory(change:ChangeSlice,files:Files):CheckReport{
     const notice=!rows?'파일 누락':!expected.size?'대상 외 파일':''
     const seen=new Set<K>()
     let expectedCount=0,actualCount=0
-    function add(reason:Reason,title:string,position?:number,expected?:number,actual?:number){
+    function add(reason:Reason,title:string,position?:number,info?:Pick<Difference,'expected'|'actual'|'fileScope'>){
       counts[reason]=(counts[reason]??0)+1
-      differences.push({source,reason,title,position,expected,actual})
+      differences.push({source,reason,title,position,...info})
     }
     for(const [index,item] of (rows??[]).entries()){
       actualCount+=item.count
@@ -68,20 +68,21 @@ export function checkHistory(change:ChangeSlice,files:Files):CheckReport{
       // 파일에서 읽은 임의 문자열은 보고서에 싣지 않는다.
       const title=match?.title??(item.row===undefined?'원본 행 없음':'원본 '+item.row+'행')
       const position=index+1
-      if(item.round!==change.round||item.state!==change.state)add('회차·유형 불일치',title,position)
+      if(item.round!==change.round||item.state!==change.state)
+        add('회차·유형 불일치',title,position,{fileScope:item.round+'차 '+item.state})
       if(seen.has(id))add('중복',title,position)
       else if(!match)add('목록 외',title,position)
       // 같은 행이 반복돼도 각 행의 속성과 건수는 별도로 비교한다.
       if(match){
         if(('group' in item&&source==='GeoPackage'&&item.group!==match.group)||
            ('title' in item&&item.title!==match.title))add('항목 불일치',title,position)
-        if(item.count!==match.count)add('건수 불일치',title,position,match.count,item.count)
+        if(item.count!==match.count)add('건수 불일치',title,position,{expected:match.count,actual:item.count})
       }
       seen.add(id)
     }
     for(const [id,item] of expected){
       expectedCount+=item.count
-      if(!seen.has(id))add('누락',item.title,undefined,item.count)
+      if(!seen.has(id))add('누락',item.title,undefined,{expected:item.count})
     }
     sections.push({source,notice,expected:expected.size,actual:rows?.length??0,expectedCount,actualCount,counts})
   }
