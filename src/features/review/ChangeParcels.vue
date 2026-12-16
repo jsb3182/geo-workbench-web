@@ -3,6 +3,7 @@ import {computed,inject,onBeforeUnmount,onMounted,ref,watch} from 'vue'
 import {ChevronLeft,ChevronRight,Download,FileSpreadsheet,LocateFixed,ScanSearch,X} from 'lucide-vue-next'
 import {changeEntries,trackTitle,type ParcelTrack} from './parcelHistory'
 import {changeSlice,historyMapKey,historyTargets} from './historyMap'
+import HistoryFileCheck from './HistoryFileCheck.vue'
 import type {HistoryState} from './historySummary'
 
 const props=defineProps<{tracks:ParcelTrack[],picked:ReadonlySet<ParcelTrack>,round:number,state:HistoryState}>()
@@ -74,6 +75,7 @@ onMounted(()=>{
         <FileSpreadsheet aria-hidden="true"/>도형 없음 엑셀 저장
       </button>
     </div>
+    <HistoryFileCheck :rows="rows" :round="round" :state="state" :mapped="targets.faces.length>0" :missing="targets.missing>0"/>
   </section>
 </template>
 

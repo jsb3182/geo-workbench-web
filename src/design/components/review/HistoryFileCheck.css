@@ -1,0 +1,14 @@
+/* 저장 파일은 현재 선택한 이력과 비교하며 지도 표시를 바꾸지 않는다. */
+.check{display:grid;gap:var(--space-1);padding:var(--space-2);border-top:1px solid var(--edge);overflow-wrap:anywhere}
+button{min-height:36px;min-width:36px;padding:var(--space-1);gap:var(--space-1)}
+.check>button:enabled{color:var(--action);border-color:var(--action)}
+p{margin:0;color:var(--secondary);font-size:var(--type-12);line-height:1.5}
+section{scroll-margin-block:var(--space-2)}
+strong{display:flex;align-items:center;gap:var(--space-1);color:var(--park);padding-block:var(--space-1)}
+.warn,[role=alert]{color:var(--issue-new)}
+.part,.difference{padding:var(--space-2) 0;border-bottom:1px solid var(--edge)}
+.part p{font-variant-numeric:tabular-nums;color:var(--ink)}
+.part .warn{font-size:var(--type-12);font-weight:600}
+.difference b{font-size:var(--type-12)}
+.pages{display:flex;align-items:center;justify-content:center;gap:var(--space-2);margin-top:var(--space-1)}
+@media(pointer:coarse){button{min-height:44px;min-width:44px}}
