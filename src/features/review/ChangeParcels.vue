@@ -75,7 +75,7 @@ onMounted(()=>{
         <FileSpreadsheet aria-hidden="true"/>도형 없음 엑셀 저장
       </button>
     </div>
-    <HistoryFileCheck :rows="rows" :round="round" :state="state" :mapped="targets.faces.length>0" :missing="targets.missing>0"/>
+    <HistoryFileCheck :rows="rows" :round="round" :state="state" :mapped="targets.faces.length>0" :missing="targets.missing>0" @jump="emit('jump',$event)"/>
   </section>
 </template>
 

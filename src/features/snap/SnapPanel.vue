@@ -2,6 +2,7 @@
 import {computed,ref,shallowRef,onBeforeUnmount,nextTick,markRaw} from 'vue'
 import {FileUp,X,ScanLine,TriangleAlert,ChevronRight,Check,LocateFixed,Eye,EyeOff,ArrowUp,ArrowDown,GripVertical,ScanSearch,Table2} from 'lucide-vue-next'
 import SnapCompare from './SnapCompare.vue'
+import {downloadFile} from './downloadFile'
 import {originalFace,groupColors} from '../analysis/bandSelection'
 import {connectedFace,highlightSheet} from '../review/historyMap'
 import type {GroupReport} from '../review/useGroupReview'
@@ -217,13 +218,6 @@ function saveGroupFile(bytes:Uint8Array,report:GroupReport){
   if(typeof report==='string')return saveFile(bytes,report==='groupParcels'?'gpkg':'xlsx',false,undefined,report)
   const suffix=report.output==='historyParcels'?'필지.gpkg':'도형없음.xlsx'
   downloadFile(bytes,report.round+'차-'+report.state+'-'+suffix)
-}
-function downloadFile(bytes:Uint8Array,filename:string){
-  const link=document.createElement('a')
-  link.href=URL.createObjectURL(new Blob([new Uint8Array(bytes)]))
-  link.download=filename
-  link.click()
-  window.setTimeout(()=>URL.revokeObjectURL(link.href),30000)
 }
 function saveFile(bytes:Uint8Array,format:Format,selection=false,overlayMode?:OverlayMode,reportType?:keyof typeof reportNames){
   const name=overlayMode==='intersection'?'교차영역':overlayMode&&overlayNames[overlayMode]
