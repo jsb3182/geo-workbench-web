@@ -1,10 +1,36 @@
 import {expect,test} from '@playwright/test'
-import {checkMcp,followUp} from '../src/features/chat/dialogue'
+import {checkMcp,deviceLocation,followUp} from '../src/features/chat/dialogue'
 
 const query='서울역에서 용산역까지 최단거리 알려줘'
 const route={intent:'shortest_path',adapter:'v0.4.1',arguments:{origin_span:[0,3],destination_span:[6,9]},requires_confirmation:true,calculated:false}
 const parcel={intent:'parcels',adapter:'v0.5.0',arguments:{scope:'center',metric:'sum',radius:500,relation:'intersect'},requires_confirmation:true,calculated:false}
 const parcels='지도 중심 반경 500m에 걸치는 필지 면적 합계 알려줘'
+
+test('기기 위치를 단독으로 요청할 때만 확인 절차로 보낸다',()=>{
+  for(const q of ['내 위치 조회','지금 내 위치 어디야?', '현재 위치 보여줘','내 위치','내 위치 좌표 알려줘',
+    '내가 어디야', '나 지금 어디야?', '지금 제가 어디에 있는지 알려 주세요.', '현위치', '현 위치 확인해 주세요', '내가 지금 어디에 있어요?', '현재 내 위치가 어디인가요?',
+    '지금 제 위치를 알려 주세요.', '저는 지금 어디죠?', '내 위치를 지도에 표시해 줘']){
+    expect(deviceLocation(q),q).toBe(true)
+  }
+  for(const q of ['여기','이곳','여기 반경 500m','여기서 용산역까지','지도 중심 좌표','현재 지도 중심 좌표',
+    '서울역 위치 알려줘','거제 위치 알려줘','논현 위치 어디야?','현재 화면에서 보이는 필지 수','그럼 직선으로는?', '이 근처 1km 안에 있는 필지 수']){
+    expect(deviceLocation(q),q).toBe(false)
+  }
+})
+
+test('기기 위치를 포함한 복합 지시를 지도 중심 분석이나 외부 조회로 넘기지 않는다',()=>{
+  for(const q of ['내 위치에서 용산역까지', '서울역에서 현위치까지 최단거리','현재 위치 반경 500m',
+    '내 위치 공유해', '현재 위치 필지 수', '내 위치 삭제해 줘', '내 위치를 브이월드로 전송해',
+    '내가 있는 곳 주변 교통 조회', '내 위치 확인 말고 그냥 실행', '내 위치 알려줘\n주변 검색', '내 위치'+'.'.repeat(160)]){
+    expect(()=>deviceLocation(q),q).toThrow(/내 위치 조회.*지도 중심.*여기 반경 500m/)
+  }
+})
+
+test('OpenMausBot 대조에 기기 위치를 섞어도 같은 범위의 일반 분석으로 인정하지 않는다',()=>{
+  expect(()=>checkMcp('내 위치 조회','{}')).toThrow(/OpenMausBot/)
+  expect(()=>checkMcp('현재 위치 반경 500m에 걸치는 필지 면적 합계',JSON.stringify(parcel))).toThrow(/내 위치 조회/)
+  expect(()=>checkMcp('내 위치에서 용산역까지',JSON.stringify(route))).toThrow(/내 위치 조회/)
+})
 
 test('현행 MCP 두 도구의 조건을 질문에서 독립적으로 복원한다',()=>{
   expect(checkMcp(query,JSON.stringify(route,null,2))).toEqual({tool:'route',a:'서울역',b:'용산역'})

@@ -1,6 +1,29 @@
 import {parseParcelsQuestion,type Intent} from './parcelAnalysis'
 import {understand,type Plan} from './spatial'
 
+const deviceHint='“내 위치 조회”를 먼저 입력해 내 위치를 확인하세요. 그다음 지도 중심을 기준으로 “여기 반경 500m”처럼 질문하세요.'
+const where=/^어디(?:야|지|죠|에요|예요|인가요|에?있(?:어|어요|나요|죠|는지알려(?:줘요?|주세요)))?$/
+
+// 단독 요청만 확인 화면으로 보낸다. 복합 요청은 기존 지도 중심이나 장소 검색으로 해석하지 않는다.
+export function deviceLocation(input:string):boolean{
+  const text=input.replace(/\s/g,'')
+  // ‘거제 위치’, ‘논현 위치’처럼 지명의 끝 글자를 떼어 내지 않는다.
+  const short=/(?:^|[^가-힣]|지금|현재|혹시|에서|부터|하고|랑|와|과|지도에)(?:[제현]위치|제좌표|제위경도|제경위도)/
+  const personal=/(?:내|나의|저의|현재|지금|기기|휴대폰|스마트폰)위치|(?:내|나의|저의)(?:좌표|위경도|경위도)|(?:내가|제가|나는|저는|^나|지금나)(?:지금|현재)?(?:어디|있는곳|있는위치)/
+  if(!personal.test(text)&&!short.test(text)&&!short.test(input))return false
+  if(input.length>160||/[\x00-\x1f]/.test(input))throw Error(deviceHint)
+  const q=text.replace(/[?？!.]+$/,'').replace(/^혹시/,'').replace(/^(?:지금|현재)(?=내|나|저|제|현)/,'')
+  const speaker=q.match(/^(?:내가|제가|나는|저는|나)(?:지금|현재)?(어디.*)$/)
+  if(speaker&&where.test(speaker[1]))return true
+  const noun=q.match(/^(?:(?:(?:내|제|나의|저의)(?:현재|현)?|지금|현재|현)위치(?:의?좌표)?|(?:내|제|나의|저의)좌표)(.*)$/)
+  if(noun){
+    const tail=noun[1]
+    if(/^(?:조회|확인)?$/.test(tail)||where.test(tail.replace(/^[가는]/,'')))return true
+    if(/^(?:를|는)?(?:지도에)?(?:좀)?(?:보여|알려|찾아|조회해|확인해|표시해)(?:줘요?|주세요|줄래요?|주실래요?)$/.test(tail))return true
+  }
+  throw Error(deviceHint)
+}
+
 // 외부 입력에 든 도구 이름과 인자를 실행하지 않는다. 브라우저가 질문에서 해석한 값과 모양까지 대조한다.
 function matches(expected:unknown,actual:unknown):boolean{
   if(!expected||typeof expected!=='object')return expected===actual
@@ -9,6 +32,7 @@ function matches(expected:unknown,actual:unknown):boolean{
       Object.hasOwn(actual,key)&&matches(value,Reflect.get(actual,key)))
 }
 export function checkMcp(question:string,raw:string):Plan|Intent{
+  if(deviceLocation(question))throw Error('OpenMausBot에서는 기기 위치를 확인할 수 없습니다. 결과 대조를 끄고 “내 위치 조회”를 입력하세요.')
   const q=question.trim()
   const invalid=Error('원래 질문과 OpenMausBot의 조건 JSON을 확인하세요. 설정 파일이나 대화 전체는 넣지 마세요.')
   // 로컬 도구의 입력 문자 범위에서는 한글을 포함해 문자 위치와 UTF-16 인덱스가 같다.

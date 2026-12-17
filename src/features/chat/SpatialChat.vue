@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import {nextTick,onBeforeUnmount,ref,shallowRef,watch} from 'vue'
-import {checkMcp,followUp} from './dialogue'
+import {computed,nextTick,onBeforeUnmount,ref,shallowRef,watch} from 'vue'
+import {checkMcp,deviceLocation,followUp} from './dialogue'
 import ParcelReview from './ParcelReview.vue'
 import {parseParcelsQuestion,type Intent} from './parcelAnalysis'
 import {ArrowUp,MapPin} from 'lucide-vue-next'
@@ -12,7 +12,7 @@ import {batchTime} from '../../api/snapshot'
 import {nearestZone,traffic,zones,type Zone,type Speeds} from '../../api/traffic'
 
 const props=defineProps<{token:string,focus:()=>XY|undefined,features:Feature[],box:number[],active:boolean,sources:{name:string,features:Feature[]}[]}>()
-const emit=defineEmits<{draw:[data:Feature[]],reveal:[]}>()
+const emit=defineEmits<{draw:[data:Feature[]],reveal:[],locate:[]}>()
 const landmarks:Record<string,XY>={'서울역':[126.9707,37.5547],'용산역':[126.9648,37.5298],'서울시청':[126.9784,37.5664],'강남역':[127.0276,37.4981],'부산역':[129.0414,35.115]}
 const question=ref(''),progress=ref(''),zone=ref<Zone>('seoul')
 const messages=ref<{query:string,text:string,speeds?:Speeds,route?:boolean,map?:boolean,retry?:boolean}[]>([])
@@ -27,6 +27,8 @@ const pending=shallowRef<{query:string,plan:Intent,checked:boolean,layer?:Layer}
 const review=shallowRef<{query:string,plan:Action,checked:boolean,choose:boolean}>()
 const confirmFirst=ref(false),compare=ref(false),result=ref(''),warning=ref('')
 const heading=ref<HTMLElement>()
+const locateQuery=ref('')
+const deciding=computed(()=>!!(locateQuery.value||pending.value||review.value))
 const prompts={거리:'서울역에서 용산역까지 최단거리',반경:'여기 반경 500m',필지:'현재 화면 필지 수',교통:'서울역 주변 교통상황',좌표:'지도 중심 좌표'}
 const names={route:'도로 최단거리',line:'직선거리',area:'표시된 면의 합계',buffer:'반경 그리기',position:'좌표 확인',place:'장소 찾기',traffic:'도심 교통소통'}
 let pair:[Location,Location]|undefined
@@ -38,11 +40,17 @@ function resetCheck(){
   warning.value=''
 }
 function cancel(edit=false){
-  if(edit)question.value=pending.value?.query??review.value?.query??''
+  if(edit)question.value=pending.value?.query??review.value?.query??locateQuery.value
+  locateQuery.value=''
   pending.value=undefined
   review.value=undefined
   resetCheck()
   nextTick(()=>{if(props.active)editor.value?.focus()})
+}
+function confirmLocation(){
+  if(!props.active||!locateQuery.value)return
+  locateQuery.value=''
+  emit('locate')
 }
 watch(()=>props.active,on=>{if(!on)cancel()})
 watch(compare,on=>{if(!on)resetCheck()})
@@ -113,10 +121,17 @@ function interpret(q:string,follow:ReturnType<typeof followUp>):Action|Intent{
 }
 async function send(input=question.value,chosen?:Zone){
   const query=input.trim()
-  if(!query||progress.value||pending.value||review.value)return
+  if(!query||progress.value||deciding.value)return
   const checked=compare.value&&!chosen
   let plan:Action|Intent,follow:ReturnType<typeof followUp>
   try{
+    if(!checked&&!chosen&&deviceLocation(input)){
+      question.value=''
+      locateQuery.value=query
+      await nextTick()
+      heading.value?.focus()
+      return
+    }
     if(!checked&&!chosen)follow=followUp(query)
     plan=chosen?{tool:'traffic'}:checked?checkMcp(query,result.value):interpret(query,follow)
   }catch(e){
@@ -212,7 +227,7 @@ async function execute(query:string,plan:Action,chosen?:Zone,checked=false){
 <template>
   <section class="analyst" aria-label="공간분석 챗봇">
     <p>평소 말투로 물어보세요. 앞서 찾은 곳은 “거기”라고 부르면 됩니다. <a href="./guides/chat/" target="_blank" rel="noopener">질문 예시</a></p>
-    <div v-if="!messages.length&&!pending&&!review&&!compare" class="examples">
+    <div v-if="!messages.length&&!deciding&&!compare" class="examples">
       <button v-for="s in ['서울역에서 용산역까지 최단거리','여기 반경 500m','지도 중심 좌표','주변 교통상황','전체 1,000㎡ 이상 필지 수']" :key="s" :disabled="!!progress" @click="send(s)">{{s}}</button>
     </div>
     <div class="conversation" aria-live="polite">
@@ -226,7 +241,7 @@ async function execute(query:string,plan:Action,chosen?:Zone,checked=false){
           </div>
           <small>국가교통정보센터<br>{{batchTime(m.speeds.at)}} 수집 (한국 시간) · {{m.speeds.previous?'이전 수집본':'저장된 자료'}}</small>
         </template>
-        <div v-if="m.retry&&i===messages.length-1&&!pending&&!review&&!compare" class="examples">
+        <div v-if="m.retry&&i===messages.length-1&&!deciding&&!compare" class="examples">
           <button :disabled="!!progress" @click="question=m.query;editor?.focus()">질문 수정</button>
           <button v-for="(example,name) in prompts" :key="name" :disabled="!!progress" @click="question=example;editor?.focus()">{{name}} 예문</button>
         </div>
@@ -236,7 +251,17 @@ async function execute(query:string,plan:Action,chosen?:Zone,checked=false){
     </div>
     <ParcelReview v-if="pending" v-bind="pending" :box="box" :find="find" :sources="sources"
       @cancel="cancel()" @edit="cancel(true)" @done="finish"/>
-    <section v-if="review" class="check" aria-label="공간분석 조건 확인">
+    <section v-if="locateQuery" class="check" aria-label="내 위치 조회 확인" @keydown.esc.stop.prevent="cancel()">
+      <strong tabindex="-1" ref="heading">이 기기의 위치를 확인할까요?</strong>
+      <p>{{locateQuery}}</p>
+      <p>확인하면 브라우저에 위치를 한 번 요청해 지도에 표시합니다. 좌표는 채팅에 남기지 않습니다.</p>
+      <div class="examples">
+        <button class="primary" @click="confirmLocation">내 위치 확인</button>
+        <button @click="cancel(true)">질문 수정</button>
+        <button @click="cancel()">취소</button>
+      </div>
+    </section>
+    <section v-else-if="review" class="check" aria-label="공간분석 조건 확인">
       <strong tabindex="-1" ref="heading">{{review.choose?'어떤 거리를 볼까요?':names[review.plan.tool]}}</strong>
       <p>{{review.query}}</p>
       <p v-if="review.plan.tool==='area'">지도 결과의 모든 면 · 중첩은 각각 계산</p>
@@ -254,7 +279,7 @@ async function execute(query:string,plan:Action,chosen?:Zone,checked=false){
         <button @click="cancel()">취소</button>
       </div>
     </section>
-    <form ref="latest" v-show="!pending&&!review" @submit.prevent="send()">
+    <form ref="latest" v-show="!deciding" @submit.prevent="send()">
       <label for="analysis-query">공간분석 질문</label>
       <template v-if="compare">
         <small>도구에 넣은 질문과 결과 객체만 입력하세요. 설정 파일과 인증키는 제외하세요. <a href="./guides/chat/#openmausbot" target="_blank" rel="noopener">사용법</a></small>
@@ -272,7 +297,7 @@ async function execute(query:string,plan:Action,chosen?:Zone,checked=false){
       </div>
     </form>
     <small>질문은 이 탭에서 해석합니다. 장소 검색은 브이월드, 교통은 지역 코드만 사용합니다. 첫 도로 분석 때 한국 도로망을 받습니다.</small>
-    <template v-if="!pending&&!review&&!compare">
+    <template v-if="!deciding&&!compare">
     <label class="select" for="traffic-zone">도심 교통소통</label>
     <div class="picker">
       <select id="traffic-zone" v-model="zone" aria-label="교통 조회 지역"><option v-for="(v,k) in zones" :key="k" :value="k">{{v[0]}}</option></select>

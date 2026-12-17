@@ -144,6 +144,11 @@ function locateRoad(p:XY){
   view.value?.fit([feature({type:'Point',coordinates:p})],15)
   if(innerWidth<900)drawer.value=false
 }
+function requestPosition(){
+  drawer.value=false
+  if(innerWidth<720)sidebar.value=false
+  view.value?.requestPosition()
+}
 function panel(){drawer.value=!drawer.value;if(drawer.value&&innerWidth<900)sidebar.value=false}
 async function run(task:()=>Promise<void>){
   if(busy.value)return
@@ -512,7 +517,7 @@ onMounted(async()=>{
       <button :class="{active:!analysisMode&&!routeMode}" :aria-pressed="!analysisMode&&!routeMode" @click="analysisMode=false;routeMode=false">위치 브리핑</button>
       <button :class="{active:routeMode}" :aria-pressed="routeMode" @click="analysisMode=false;routeMode=true;routeOpened=true;picking=false">최단거리 챗봇</button>
     </div>
-    <SpatialChat v-show="analysisMode" :active="drawer&&analysisMode" :box="three?[]:bounds" :sources="analysisSources" :focus="()=>view?.focus()" :features="features" :token="key" @draw="drawAnalysis" @reveal="drawer=false"/>
+    <SpatialChat v-show="analysisMode" :active="drawer&&analysisMode" :box="three?[]:bounds" :sources="analysisSources" :focus="()=>view?.focus()" :features="features" :token="key" @draw="drawAnalysis" @reveal="drawer=false" @locate="requestPosition"/>
     <p v-if="routeMode" class="hint">파일과 로컬 모델용입니다. 설치 없이 장소로 경로를 찾으려면 <button @click="analysisMode=true;routeMode=false">공간분석 열기</button></p>
     <RoadContext v-if="routeOpened" v-show="routeMode" :focus="()=>view?.focus()" @locate="locateRoad"/>
     <RouteChat v-if="routeOpened" v-show="routeMode"/>
