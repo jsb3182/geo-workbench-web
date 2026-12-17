@@ -8,7 +8,7 @@ import {ArrowUp,MapPin} from 'lucide-vue-next'
 import type {Feature} from 'geojson'
 import {feature,xy,type XY} from '../../core/geo'
 import {circle,straight,surface,understand,type Plan} from './spatial'
-import {addressLookup,placeLookup} from '../../api/vworld'
+import {addressLookup,placePage} from '../../api/vworld'
 import {batchTime} from '../../api/snapshot'
 import {nearestZone,traffic,zones,type Zone,type Speeds} from '../../api/traffic'
 
@@ -104,8 +104,8 @@ async function find(name:string|undefined,signal:AbortSignal,purpose:string,focu
     const row=await addressLookup(props.token,/(로|길)\s+\d/.test(name)?'ROAD':'PARCEL',name,undefined,signal)
     return {point:[row.lon,row.lat],title:row.address}
   }
-  const rows=await placeLookup(props.token,name,signal)
-  const row=await props.pickPlace(rows,name,purpose,signal)
+  const first=await placePage(props.token,name,1,signal)
+  const {row,rows}=await props.pickPlace(first,name,purpose,signal)
   const detail=row.road||row.parcel||(rows.length>1?'위도 '+row.lat.toFixed(6)+', 경도 '+row.lon.toFixed(6):'')
   return {point:[row.lon,row.lat],title:detail?row.address+' ('+detail+')':row.address}
 }

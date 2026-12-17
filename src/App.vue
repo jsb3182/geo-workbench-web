@@ -15,7 +15,7 @@ import {usePlaceChoice} from './features/map/placeChoice'
 import {xy,sample,center,feature,type XY} from './core/geo'
 import {request} from './api/client'
 import {parseParcels} from './features/parcels/parcels'
-import {publicQueries,publicBatchLimit,publicRemaining,validKey,addressLookup,placeLookup,dataLookup,polygonFilter} from './api/vworld'
+import {publicQueries,publicBatchLimit,publicRemaining,validKey,addressLookup,placePage,type PlaceResult,dataLookup,polygonFilter} from './api/vworld'
 const props=defineProps<{sharedKey?:string}>()
 const shared=props.sharedKey||''
 const three=ref(false)
@@ -76,7 +76,7 @@ const {choice,pickPlace}=usePlaceChoice()
 const direct=shallowRef<AbortController>()
 function stopDirect(){direct.value?.abort()}
 onBeforeUnmount(stopDirect)
-const places=ref<Awaited<ReturnType<typeof placeLookup>>>([])
+const places=ref<PlaceResult[]>([])
 const picking=ref(false),parcels=ref<Feature[]>(shared?[]:sample),batchResult=shallowRef<Feature[]>([]),layerResult=ref<Feature[]>([])
 const exportSet=computed(()=>tab.value===1?parcels.value:tab.value===2?layerResult.value:
   tab.value===0&&sub.value==='파일 일괄'?batchResult.value:[])
@@ -237,11 +237,11 @@ async function locate(p?:XY){
     const request=new AbortController()
     direct.value=request
     try{
-      const matches=await placeLookup(key.value,text,request.signal)
-      const selected=await pickPlace(matches,text,'장소 검색',request.signal)
+      const first=await placePage(key.value,text,1,request.signal)
+      const {row,rows}=await pickPlace(first,text,'장소 검색',request.signal)
       if(request.signal.aborted||started!==revision)return
-      places.value=matches
-      selectLocation(selected)
+      places.value=rows
+      selectLocation(row)
       sidebar.value=true
     }catch(error){
       if(!request.signal.aborted&&!(error instanceof DOMException&&error.name==='AbortError'))throw error
@@ -557,7 +557,7 @@ onMounted(async()=>{
   </div>
   <div v-if="message||busy||warning||mapWarning" role="status" class="notice" :data-map-warning="!!mapWarning">{{busy?'처리 중…':message||warning||mapWarning}}<button v-if="!busy" @click="message='';warning='';mapWarning=''" aria-label="알림 닫기"><X/></button></div>
 </main>
-<PlacePicker v-if="choice" :token="key" :rows="choice.rows" :query="choice.query" :purpose="choice.purpose"
+<PlacePicker v-if="choice" :token="key" :first="choice.first" :query="choice.query" :purpose="choice.purpose"
   @choose="choice.choose" @cancel="choice.cancel"/>
 <StatusBar :mouse="mouse" :zoom="zoom" :mode="mode" :osm="features.some(f=>f.properties?.osm)"/>
 </template>
