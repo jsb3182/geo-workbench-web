@@ -5,22 +5,29 @@ import type {Feature} from 'geojson'
 import {sample,type XY} from '../../core/geo'
 import {metrics,verifyIntent,type Intent} from './parcelAnalysis'
 
+type Location={point:XY,title:string}
 const props=defineProps<{
   query:string,plan:Intent,checked:boolean,layer?:WeakRef<Feature[]>|'sample',box:number[],sources:{name:string,features:Feature[]}[],
-  find:(name?:string)=>Promise<{point:XY,title:string}>
+  anchor?:Location
+  find:(name:string|undefined,signal:AbortSignal,purpose:string)=>Promise<Location>
 }>()
-const emit=defineEmits<{cancel:[],edit:[],done:[answer:string,point?:XY,layer?:WeakRef<Feature[]>|'sample']}>()
+const emit=defineEmits<{cancel:[],edit:[],done:[answer:string,location?:Location,layer?:WeakRef<Feature[]>|'sample']}>()
 const choices=computed(()=>props.sources.filter(s=>s.features.some(f=>/^(Multi)?Polygon$/.test(f.geometry.type))))
 const initial=props.layer&&props.layer!=='sample'?props.layer.deref():undefined
 const selection=ref(props.layer&&props.layer!=='sample'?choices.value.findIndex(s=>toRaw(s.features)===initial):0)
 const example=ref(props.layer==='sample'),local=ref(false),busy=ref(false)
 const source=computed(()=>example.value?{name:'예제 필지',features:sample}:choices.value[selection.value])
+// 엑셀 연결 결과가 앞에 추가되더라도 다른 레이어를 대신 선택하지 않는다.
+watch(choices,(now,before)=>{
+  const rows=before[selection.value]?.features
+  if(rows)selection.value=now.findIndex(s=>toRaw(s.features)===toRaw(rows))
+})
 const fmt=(n:number)=>n.toLocaleString('ko-KR',{maximumFractionDigits:2})
 const scope=computed(()=>{
   const p=props.plan
   if(p.scope==='all')return '레이어 전체'
   if(p.scope==='screen')return '현재 2D 화면에 닿는 면'
-  const name=p.place||(p.scope==='previous'?'직전 위치':'지도 중심')
+  const name=props.anchor?.title||p.place||(p.scope==='previous'?'직전 위치':'지도 중심')
   return name+' 반경 '+fmt(p.radius!)+' m · '+(p.relation==='within'?'전체 포함':'일부 교차 포함')
 })
 const limit=computed(()=>props.plan.min!==undefined?fmt(props.plan.min)+' m² 이상':
@@ -45,7 +52,7 @@ async function run(){
   try{
     if(plan.scope==='screen'&&!bounds.length)throw Error('2D 화면으로 전환하고 다시 질문하세요.')
     // 실행 당시 범위를 고정한다. 좌표와 도형은 모델에 전달하지 않는다.
-    let location=plan.radius&&!plan.place?await props.find(plan.scope==='previous'?'거기':'여기'):undefined
+    let location=plan.radius&&!plan.place?await props.find(plan.scope==='previous'?'거기':'여기',signal,'필지 기준점'):undefined
     if(local.value){
       if(/\d+\.\d+/.test(query))throw Error('로컬 모델 확인에는 소수점 없는 정수 단위를 사용하세요.')
       const response=await requestLocal({path:'/spatial-intent',body:{question:query},signal}).catch(()=>null)
@@ -53,7 +60,7 @@ async function run(){
       verifyIntent(plan,await response.json())
     }
     if(signal.aborted)return
-    if(plan.place)location=await props.find(plan.place)
+    if(plan.place)location=props.anchor??await props.find(plan.place,signal,'필지 기준점')
     if(signal.aborted)return
     worker=new Worker(new URL('./parcelAnalysis.worker.ts',import.meta.url),{type:'module'})
     const engine=worker
@@ -72,8 +79,13 @@ async function run(){
     const excluded=data.skipped?' · 유효하지 않은 면 '+fmt(data.skipped)+'개 제외':''
     emit('done',result+'\n'+name+' '+fmt(data.source)+'개 중 '+fmt(data.count)+'개'+excluded+
       '\n'+scope.value+label+' · '+limit.value+'\nEPSG:5186 · 필지 전체 면적 기준, 중첩은 각각 계산'+
-      (local.value?' · 이 PC의 Qwen 조건 일치':''),location?.point,example.value?'sample':new WeakRef(toRaw(features)))
+      (local.value?' · 이 PC의 Qwen 조건 일치':''),location,example.value?'sample':new WeakRef(toRaw(features)))
   }catch(e){
+    if(e instanceof DOMException&&e.name==='AbortError'){
+      busy.value=false
+      heading.value?.focus()
+      return
+    }
     if(!signal.aborted)emit('done',e instanceof Error?e.message:'계산할 수 없습니다.')
   }finally{worker?.terminate()}
 }
@@ -102,7 +114,8 @@ async function run(){
     </template>
     <p v-else>예제 필지 3개 · 가상 자료</p>
     <small>선택한 레이어의 면만 셉니다. 경계에 걸쳐도 면적은 자르지 않습니다.</small>
-    <small v-if="plan.place">내장 장소가 아니면 실행할 때 브이월드로 장소명을 보내 첫 검색 결과를 사용합니다.</small>
+    <small v-if="anchor">직전에 확정한 위치를 다시 검색하지 않고 사용합니다.</small>
+    <small v-else-if="plan.place">내장 장소 외에는 실행 시 브이월드에서 검색합니다. 여러 곳이면 지도에서 기준점을 고르세요.</small>
     <label v-if="!layer&&!checked" class="agree"><input type="checkbox" v-model="local" :disabled="busy">이 PC의 Qwen으로 조건 대조</label>
     <small v-if="local">실행 시 질문만 127.0.0.1로 보냅니다. 이 PC에서 v0.5.0 모델이 실행 중이어야 합니다.</small>
     <div class="row"><button @click="emit('cancel')">취소</button><button v-if="!busy&&!layer" @click="emit('edit')">질문 수정</button><button class="primary" @click="run" :disabled="!source||busy">{{busy?'계산 중…':'분석 실행'}}</button></div>

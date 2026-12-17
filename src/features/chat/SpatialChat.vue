@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {computed,nextTick,onBeforeUnmount,ref,shallowRef,watch} from 'vue'
 import {checkMcp,deviceLocation,followUp} from './dialogue'
+import type {PlaceChoice} from '../map/placeChoice'
 import ParcelReview from './ParcelReview.vue'
 import {parseParcelsQuestion,type Intent} from './parcelAnalysis'
 import {ArrowUp,MapPin} from 'lucide-vue-next'
@@ -11,7 +12,7 @@ import {addressLookup,placeLookup} from '../../api/vworld'
 import {batchTime} from '../../api/snapshot'
 import {nearestZone,traffic,zones,type Zone,type Speeds} from '../../api/traffic'
 
-const props=defineProps<{token:string,focus:()=>XY|undefined,features:Feature[],box:number[],active:boolean,sources:{name:string,features:Feature[]}[]}>()
+const props=defineProps<{pickPlace:PlaceChoice,token:string,focus:()=>XY|undefined,features:Feature[],box:number[],active:boolean,sources:{name:string,features:Feature[]}[]}>()
 const emit=defineEmits<{draw:[data:Feature[]],reveal:[],locate:[]}>()
 const landmarks:Record<string,XY>={'서울역':[126.9707,37.5547],'용산역':[126.9648,37.5298],'서울시청':[126.9784,37.5664],'강남역':[127.0276,37.4981],'부산역':[129.0414,35.115]}
 const question=ref(''),progress=ref(''),zone=ref<Zone>('seoul')
@@ -23,7 +24,8 @@ const editor=ref<HTMLTextAreaElement>()
 type Location={point:XY,title:string}
 type Action=Plan&{pair?:[Location,Location]}
 type Layer=WeakRef<Feature[]>|'sample'
-const pending=shallowRef<{query:string,plan:Intent,checked:boolean,layer?:Layer}>()
+const pending=shallowRef<{query:string,plan:Intent,checked:boolean,layer?:Layer,anchor?:Location}>()
+const work=shallowRef<AbortController>()
 const review=shallowRef<{query:string,plan:Action,checked:boolean,choose:boolean}>()
 const confirmFirst=ref(false),compare=ref(false),result=ref(''),warning=ref('')
 const heading=ref<HTMLElement>()
@@ -32,7 +34,7 @@ const deciding=computed(()=>!!(locateQuery.value||pending.value||review.value))
 const prompts={거리:'서울역에서 용산역까지 최단거리',반경:'여기 반경 500m',필지:'현재 화면 필지 수',교통:'서울역 주변 교통상황',좌표:'지도 중심 좌표'}
 const names={route:'도로 최단거리',line:'직선거리',area:'표시된 면의 합계',buffer:'반경 그리기',position:'좌표 확인',place:'장소 찾기',traffic:'도심 교통소통'}
 let pair:[Location,Location]|undefined
-let aggregate:{plan:Intent,layer:Layer}|undefined
+let aggregate:{plan:Intent,layer:Layer,anchor?:Location}|undefined
 let previous:XY|undefined
 function resetCheck(){
   compare.value=false
@@ -52,24 +54,30 @@ function confirmLocation(){
   locateQuery.value=''
   emit('locate')
 }
-watch(()=>props.active,on=>{if(!on)cancel()})
+watch([()=>props.active,()=>props.token],([active,token],[,oldToken])=>{
+  if(!active||token!==oldToken){
+    work.value?.abort()
+    cancel()
+  }
+},{flush:'sync'})
 watch(compare,on=>{if(!on)resetCheck()})
-function finish(text:string,point?:XY,layer?:Layer){
+function finish(text:string,location?:Location,layer?:Layer){
   if(!pending.value)return
   const {query,plan,checked}=pending.value
   if(layer){
-    aggregate={plan,layer}
+    aggregate={plan,layer,anchor:plan.place?location:undefined}
     pair=undefined
-    if(point)previous=point
+    if(location)previous=location.point
   }
   messages.value=[...messages.value.slice(-5),{query,text:text+(checked&&layer?' · OpenMausBot 조건 일치':'')}]
   cancel()
 }
 let worker:Worker|undefined
-onBeforeUnmount(()=>worker?.terminate())
-function route(a:XY,b:XY){
+onBeforeUnmount(()=>{work.value?.abort();worker?.terminate()})
+function route(a:XY,b:XY,signal:AbortSignal){
   const engine=worker??=new Worker(new URL('../roads/publicRoad.worker.ts',import.meta.url),{type:'module'})
   return new Promise<{meters:number,line:XY[],startGap:number,endGap:number}>((resolve,reject)=>{
+    signal.onabort=()=>{engine.terminate();worker=undefined;reject(signal.reason)}
     engine.onerror=()=>{engine.terminate();worker=undefined;reject(Error('도로망을 열지 못했습니다. 다시 시도하세요.'))}
     engine.onmessage=({data})=>{
       if(data.progress)progress.value=data.progress
@@ -79,23 +87,27 @@ function route(a:XY,b:XY){
     engine.postMessage({a,b})
   })
 }
-async function find(name=''):Promise<{point:XY,title:string}>{
-  if(/^(거기|그곳|그 지점|방금 위치|도착지)$/.test(name)){
+async function find(name:string|undefined,signal:AbortSignal,purpose:string,focus=props.focus()):Promise<Location>{
+  signal.throwIfAborted()
+  if(/^(거기|그곳|그 지점|방금 위치|도착지)$/.test(name||'')){
     if(!previous)throw Error('먼저 장소를 찾거나 경로를 분석하세요.')
     return {point:previous,title:'직전 위치'}
   }
   if(!name||/^(여기|현재|중심|이곳|여기서|지도 중심|현재 위치|현 위치|지금)$/.test(name)){
-    const point=props.focus()
-    if(!point)throw Error('지도가 준비된 뒤 다시 시도하세요.')
-    return {point,title:'지도 중심'}
+    if(!focus)throw Error('지도가 준비된 뒤 다시 시도하세요.')
+    return {point:focus,title:'지도 중심'}
   }
   if(Object.hasOwn(landmarks,name))return {point:landmarks[name],title:name}
   if(!props.token)throw Error('실제 장소 검색은 브이월드 지도가 필요합니다. 예제로 서울역과 용산역을 사용해 보세요.')
   if(name.length>60||/[<>{}@]|\d+\.\d+|\d{7,}/.test(name))throw Error('국내 장소명이나 주소를 한 곳씩 입력하세요.')
-  const result=/(로|길|동|리|가)\s+\d/.test(name)
-    ?await addressLookup(props.token,/(로|길)\s+\d/.test(name)?'ROAD':'PARCEL',name)
-    :(await placeLookup(props.token,name))[0]
-  return {point:[result.lon,result.lat],title:result.address}
+  if(/(로|길|동|리|가)\s+\d/.test(name)){
+    const row=await addressLookup(props.token,/(로|길)\s+\d/.test(name)?'ROAD':'PARCEL',name,undefined,signal)
+    return {point:[row.lon,row.lat],title:row.address}
+  }
+  const rows=await placeLookup(props.token,name,signal)
+  const row=await props.pickPlace(rows,name,purpose,signal)
+  const detail=row.road||row.parcel||(rows.length>1?'위도 '+row.lat.toFixed(6)+', 경도 '+row.lon.toFixed(6):'')
+  return {point:[row.lon,row.lat],title:detail?row.address+' ('+detail+')':row.address}
 }
 function interpret(q:string,follow:ReturnType<typeof followUp>):Action|Intent{
   if(!follow)return parseParcelsQuestion(q)??understand(q)
@@ -147,7 +159,7 @@ async function send(input=question.value,chosen?:Zone){
   resetCheck()
   if('scope' in plan){
     const layer=follow?aggregate?.layer:undefined
-    pending.value={query,plan,checked,layer}
+    pending.value={query,plan,checked,layer,anchor:layer?aggregate?.anchor:undefined}
     return
   }
   // 방식이 빠진 두 장소 비교는 한 가지로 단정하지 않고 사용자가 고른다.
@@ -168,31 +180,43 @@ async function approve(tool?:'line'|'route'){
   editor.value?.focus()
 }
 async function execute(query:string,plan:Action,chosen?:Zone,checked=false){
-  progress.value='질문을 분석하고 있습니다.'
+  const request=new AbortController()
+  work.value=request
+  const {signal}=request
+  progress.value='장소와 분석 조건을 확인하고 있습니다.'
   let text='',speeds:Speeds|undefined,isRoute=false,rows:Feature[]|undefined,nextPair:[Location,Location]|undefined,retry=false
   try{
+    const focus=props.focus()
     if(plan.tool==='area'){
       const {count,total}=surface(props.features)
       text='지도 결과의 면 '+fmt(count)+'개 합계는 약 '+fmt(total)+' m² ('+fmt(total/10000)+' ha)입니다. 겹친 부분은 각각 계산했습니다.'
     }else if(plan.tool==='traffic'){
-      const center=chosen?undefined:(await find(plan.a)).point
+      const place=chosen?undefined:await find(plan.a,signal,'교통 기준점',focus)
+      signal.throwIfAborted()
+      const center=place?.point
       const region=chosen??nearestZone(center!)
-      zone.value=region
       progress.value='저장된 교통 자료를 읽습니다.'
       speeds=await traffic(region)
+      signal.throwIfAborted()
+      zone.value=region
       previous=center??[zones[region][1],zones[region][2]]
       const label=zones[region][0].replace(/ 도심$/,'')+' 도심'
       text=label+' '+fmt(speeds.count)+'개 링크 중 최근 수집한 '+speeds.items.length+'건입니다. 같은 분에는 저속 구간부터 표시합니다.'
       if(!speeds.count)text=label+'에서 조회된 교통 자료가 없습니다.'
+      if(place&&plan.a)text=place.title+' 기준\n'+text
     }else{
-      const a=plan.pair?.[0]??await find(plan.a)
-      if(plan.tool==='route'||plan.tool==='line'){
-        const b=plan.pair?.[1]??await find(plan.b)
+      const two=plan.tool==='route'||plan.tool==='line'
+      const a=plan.pair?.[0]??await find(plan.a,signal,two?'출발지':names[plan.tool],focus)
+      signal.throwIfAborted()
+      if(two){
+        const b=plan.pair?.[1]??await find(plan.b,signal,'도착지',focus)
+        signal.throwIfAborted()
         let line=[a.point,b.point]
         const pair=a.title+' → '+b.title
         if(plan.tool==='route'){
           progress.value='자동차 도로의 최단거리를 계산합니다.'
-          const result=await route(a.point,b.point)
+          const result=await route(a.point,b.point,signal)
+          signal.throwIfAborted()
           line=result.line
           text=pair+'\n도로 최단거리 '+distance(result.meters)+'입니다. 출발지와 도로 사이 '+result.startGap+' m, 도착지와 도로 사이 '+result.endGap+' m는 제외했습니다.'
           isRoute=true
@@ -217,8 +241,19 @@ async function execute(query:string,plan:Action,chosen?:Zone,checked=false){
     pair=nextPair
     aggregate=undefined
     if(checked)text+='\nOpenMausBot 조건 일치'
-  }catch(ex){retry=true;text=ex instanceof Error?ex.message:'질문을 처리할 수 없습니다.'}
-  finally{progress.value=''}
+  }catch(ex){
+    if(signal.aborted||ex instanceof DOMException&&ex.name==='AbortError'){
+      question.value=query
+      return
+    }
+    retry=true
+    text=ex instanceof Error?ex.message:'질문을 처리할 수 없습니다.'
+  }finally{
+    signal.onabort=null
+    work.value=undefined
+    progress.value=''
+    if(props.active)nextTick(()=>editor.value?.focus())
+  }
   messages.value=[...messages.value.slice(-5),{query,text,retry,route:isRoute,speeds,map:!!rows}]
   await nextTick()
   latest.value?.scrollIntoView({block:'nearest'})
@@ -248,6 +283,7 @@ async function execute(query:string,plan:Action,chosen?:Zone,checked=false){
         <button v-if="m.map&&i===messages.length-1" class="reveal" @click="emit('reveal')"><MapPin/>지도 보기</button>
       </article>
       <p v-if="progress">{{progress}}</p>
+      <button v-if="work" @click="work.abort()">{{progress.startsWith('장소')?'장소 검색 취소':'분석 취소'}}</button>
     </div>
     <ParcelReview v-if="pending" v-bind="pending" :box="box" :find="find" :sources="sources"
       @cancel="cancel()" @edit="cancel(true)" @done="finish"/>
@@ -296,7 +332,7 @@ async function execute(query:string,plan:Action,chosen?:Zone,checked=false){
         <label><input type="checkbox" :disabled="!!progress" v-model="compare">OpenMausBot 결과 대조</label>
       </div>
     </form>
-    <small>질문은 이 탭에서 해석합니다. 장소 검색은 브이월드, 교통은 지역 코드만 사용합니다. 첫 도로 분석 때 한국 도로망을 받습니다.</small>
+    <small>질문은 이 탭에서 해석합니다. 장소는 브이월드에서 검색하며 결과가 여러 곳이면 직접 고릅니다. 교통은 지역 코드만 사용합니다. 첫 도로 분석 때 한국 도로망을 받습니다.</small>
     <template v-if="!deciding&&!compare">
     <label class="select" for="traffic-zone">도심 교통소통</label>
     <div class="picker">

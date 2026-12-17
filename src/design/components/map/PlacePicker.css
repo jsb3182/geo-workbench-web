@@ -1,0 +1,55 @@
+dialog{width:min(900px,calc(100vw - 32px));height:min(560px,calc(100dvh - 32px));max-width:none;max-height:none;padding:0;border:1px solid var(--edge);border-radius:6px;background:var(--paper);color:var(--ink)}
+dialog[open]{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(170px,1fr) auto}
+dialog::backdrop{background:var(--scrim)}
+.title,.actions,.summary,.map-head,h2{display:flex;align-items:center;gap:var(--space-2)}
+.title,.actions{padding:var(--space-3) var(--space-4)}
+.title{border-bottom:1px solid var(--edge);justify-content:space-between}
+h2{font-size:18px;margin:0;flex-shrink:0}
+h2 svg,.summary b,.place svg{color:var(--action)}
+.summary,.actions span,.map-head{color:var(--secondary);min-width:0}
+.summary span,.actions span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.summary b{flex:none}
+.options{display:grid;grid-template-columns:minmax(0,43fr) minmax(0,57fr);grid-template-rows:minmax(0,1fr)}
+ol{list-style:none;margin:0;padding:0;overflow:auto;overscroll-behavior:contain}
+li+li{border-top:1px solid var(--edge)}
+.place{width:100%;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:start;white-space:normal;text-align:left;padding:var(--space-4);border:0;border-radius:0;line-height:1.5}
+.place:focus-visible{outline-offset:-3px}
+.place[aria-pressed=true]{background:var(--selected);color:var(--action);box-shadow:inset 3px 0 var(--action)}
+.details{display:grid;gap:2px;font-size:var(--type-13);font-weight:400;color:var(--text);overflow-wrap:anywhere}
+.details strong{font-size:var(--type-16);color:var(--ink)}
+.place[aria-pressed=true] strong{color:var(--action)}
+.coords{font-size:var(--type-12);color:var(--secondary)}
+.coords span{font-family:var(--number)}
+.number,.viewport :deep(.place-pin){display:inline-grid;place-items:center;width:25px;height:25px;font:700 var(--type-14) var(--number);border-radius:var(--control-radius);color:var(--paper);background:var(--ink)}
+.place[aria-pressed=true] .number{background:var(--action)}
+.preview{display:flex;flex-direction:column;background:var(--surface);border-left:1px solid var(--edge);min-height:0}
+.map-head{justify-content:space-between;padding:var(--space-1) var(--space-2) var(--space-1) var(--space-3);border-bottom:1px solid var(--edge);font-size:var(--type-13)}
+.map-head button{padding:var(--space-1) var(--space-2);gap:var(--space-1);color:var(--ink)}
+.viewport{flex:1;min-height:0}
+.viewport :deep(.place-pin){width:34px;height:34px;min-height:0;padding:0;border:2px solid var(--paper);box-shadow:0 1px 4px var(--scrim)}
+.viewport :deep(.place-pin[aria-pressed=true]),.viewport :deep(.place-pin:hover){background:var(--action);color:var(--paper);z-index:1;outline:2px solid var(--action)}
+.viewport :deep(.place-pin:focus-visible){z-index:2;outline:3px solid var(--primary);outline-offset:2px}
+.preview p{font-size:var(--type-13);padding:var(--space-2) var(--space-3);margin:0;background:var(--paper);color:var(--text);border-top:1px solid var(--edge)}
+.actions{border-top:1px solid var(--edge)}
+.actions span{margin-right:auto}
+.actions button{width:auto;min-height:40px;flex:none;padding-inline:var(--space-5)}
+.primary:disabled{border-color:var(--edge)}
+.primary:enabled:hover{color:var(--paper);background:var(--hover)}
+@media(max-width:660px){
+  dialog{width:calc(100vw - 16px);height:min(740px,calc(100dvh - 16px))}
+  dialog[open]{grid-template-rows:auto minmax(270px,1fr) auto}
+  .title,.actions{padding:var(--space-2) var(--space-3)}
+  .title{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-1)}
+  .options{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(164px,42%) minmax(0,1fr)}
+  .preview{grid-row:1;border:0;border-bottom:1px solid var(--edge)}
+  .map-head,.summary,.actions span,.preview p{font-size:var(--type-12)}
+  .map-head{padding-block:2px}
+  .preview p{padding:var(--space-1) var(--space-2)}
+  .place{padding:var(--space-3) var(--space-2);gap:var(--space-1)}
+  .actions{display:grid;grid-template-columns:1fr 2fr;row-gap:var(--space-1)}
+  .actions span{grid-column:1/-1}
+  .actions button{padding-inline:var(--space-2);min-height:44px}
+}
+.options.fallback{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
+.fallback .preview{grid-row:1;border:0}
+.fallback p{background:var(--surface);border-top:0;border-bottom:1px solid var(--edge)}
