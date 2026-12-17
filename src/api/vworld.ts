@@ -1,8 +1,10 @@
-import {ref} from 'vue'
+import {computed,ref} from 'vue'
 import {xy,type XY} from '../core/geo'
 
-// 단건 조회와 데이터 요청만 이 탭의 메모리에서 센다. 주소와 키를 저장소에 쓰지 않는다.
+// 주소·장소·데이터·WFS 요청을 합산한다. 이 탭의 일괄 조회에 적용할 잔량이다.
+export const publicBatchLimit=20
 export const publicQueries=ref(0)
+export const publicRemaining=computed(()=>Math.max(0,publicBatchLimit-publicQueries.value))
 let publicKey=''
 export const validKey=(s:string)=>/^[a-f\d]{8}(-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(s)
 export async function publicMapKey(){
@@ -106,9 +108,10 @@ export async function buildingWfs(key:string,box:string){
   return {features,limited}
 }
 
-export async function dataLookup(key:string,layer:string,filter:Record<string,string>,limit=1000){
+export async function dataLookup(key:string,layer:string,filter:Record<string,string>,limit=1000,beforePage?:()=>void){
   const features:import('geojson').Feature[]=[]
   for(let page=1;features.length<limit;page++){
+    beforePage?.()
     const r=await query('data',key,{request:'GetFeature',data:layer,size:String(limit),page:String(page),geometry:'true',attribute:'true',...filter})
     const rows=r?.result?.featureCollection?.features
     if(!r||!rows?.length)break
