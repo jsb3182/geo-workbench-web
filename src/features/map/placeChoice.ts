@@ -1,29 +1,31 @@
 import {shallowRef} from 'vue'
-import type {PlaceResult} from '../../api/vworld'
+import type {PlacePage,PlaceResult} from '../../api/vworld'
 
-export type PlaceChoice=(rows:PlaceResult[],query:string,purpose:string,signal:AbortSignal)=>Promise<PlaceResult>
+export type PlaceSelection={row:PlaceResult,rows:PlaceResult[]}
+export type PlaceChoice=(first:PlacePage,query:string,purpose:string,signal:AbortSignal)=>Promise<PlaceSelection>
 type Prompt={
-  rows:PlaceResult[],query:string,purpose:string,
-  choose:(row:PlaceResult)=>void,cancel:()=>void
+  first:PlacePage,query:string,purpose:string,
+  choose:(selection:PlaceSelection)=>void,cancel:()=>void
 }
 
-// 후보 지도는 기존 검색·분석 레이어와 독립적으로 열고, 확정할 때만 한 곳을 호출자에게 반환한다.
+// 전체 후보가 한 곳일 때만 바로 확정한다. 단건 조회의 바로가기에도 확정한 페이지를 돌려준다.
 export function usePlaceChoice(){
   const choice=shallowRef<Prompt>()
-  const pickPlace:PlaceChoice=async(rows,query,purpose,signal)=>{
+  const pickPlace:PlaceChoice=async(first,query,purpose,signal)=>{
     signal.throwIfAborted()
-    if(rows.length===1)return rows[0]
     choice.value?.cancel()
-    return new Promise<PlaceResult>((resolve,reject)=>{
-      function finish(row?:PlaceResult){
+    const {rows}=first
+    if(first.pages===1&&rows.length===1)return {row:rows[0],rows}
+    return new Promise<PlaceSelection>((resolve,reject)=>{
+      function finish(selection?:PlaceSelection){
         if(choice.value?.cancel!==cancel)return
         signal.removeEventListener('abort',cancel)
         choice.value=undefined
-        if(row&&rows.includes(row)&&!signal.aborted)resolve(row)
+        if(selection&&selection.rows.includes(selection.row)&&!signal.aborted)resolve(selection)
         else reject(new DOMException('장소 선택을 취소했습니다.','AbortError'))
       }
       const cancel=()=>finish()
-      choice.value={rows,query,purpose,choose:finish,cancel}
+      choice.value={first,query,purpose,choose:finish,cancel}
       signal.addEventListener('abort',cancel,{once:true})
     })
   }

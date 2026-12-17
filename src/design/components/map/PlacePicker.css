@@ -1,5 +1,5 @@
-dialog{width:min(900px,calc(100vw - 32px));height:min(560px,calc(100dvh - 32px));max-width:none;max-height:none;padding:0;border:1px solid var(--edge);border-radius:6px;background:var(--paper);color:var(--ink)}
-dialog[open]{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(170px,1fr) auto}
+dialog{width:min(900px,calc(100vw - 32px));height:min(644px,calc(100dvh - 32px));max-width:none;max-height:none;padding:0;border:1px solid var(--edge);border-radius:6px;background:var(--paper);color:var(--ink)}
+dialog[open]{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(200px,1fr) auto auto}
 dialog::backdrop{background:var(--scrim)}
 .title,.actions,.summary,.map-head,h2{display:flex;align-items:center;gap:var(--space-2)}
 .title,.actions{padding:var(--space-3) var(--space-4)}
@@ -9,6 +9,19 @@ h2 svg,.summary b,.place svg{color:var(--action)}
 .summary,.actions span,.map-head{color:var(--secondary);min-width:0}
 .summary span,.actions span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .summary b{flex:none}
+.filter{padding:var(--space-3) var(--space-4);background:var(--surface);border-bottom:1px solid var(--edge)}
+form{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,5fr) auto auto;gap:var(--space-2);align-items:end}
+label{display:flex;gap:var(--space-2);align-items:center;min-width:0;font-weight:600;white-space:nowrap}
+select,input{min-width:0;width:100%;height:40px;margin:0;background:var(--paper)}
+form button{min-height:40px}
+form button[type=submit]{color:var(--action);border-color:var(--action)}
+.filter p,.empty{margin:0;font-size:var(--type-14);line-height:1.5;overflow-wrap:anywhere}
+.filter p{padding-top:var(--space-2);color:var(--error)}
+.empty{align-self:center;color:var(--secondary);padding:var(--space-4)}
+.pagination{display:flex;align-items:center;justify-content:center;gap:var(--space-4);border-top:1px solid var(--edge);padding:var(--space-2);font-variant-numeric:tabular-nums}
+.pagination button{min-height:36px;gap:var(--space-1);padding-inline:var(--space-2)}
+.pagination button svg{width:16px;height:16px}
+.pagination span{text-align:center}
 .options{display:grid;grid-template-columns:minmax(0,43fr) minmax(0,57fr);grid-template-rows:minmax(0,1fr)}
 ol{list-style:none;margin:0;padding:0;overflow:auto;overscroll-behavior:contain}
 li+li{border-top:1px solid var(--edge)}
@@ -37,9 +50,15 @@ li+li{border-top:1px solid var(--edge)}
 .primary:enabled:hover{color:var(--paper);background:var(--hover)}
 @media(max-width:660px){
   dialog{width:calc(100vw - 16px);height:min(740px,calc(100dvh - 16px))}
-  dialog[open]{grid-template-rows:auto minmax(270px,1fr) auto}
+  dialog[open]{grid-template-rows:auto auto minmax(272px,1fr) auto auto}
   .title,.actions{padding:var(--space-2) var(--space-3)}
   .title{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-1)}
+  .filter{padding:var(--space-2) var(--space-3)}
+  form{grid-template-columns:repeat(2,minmax(0,1fr))}
+  label{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-1);font-size:var(--type-13)}
+  select,input{padding-inline:var(--space-2)}
+  .pagination{justify-content:space-between;gap:var(--space-1);padding:var(--space-1) var(--space-2);font-size:var(--type-13)}
+  .pagination button{min-width:60px;min-height:40px;padding-inline:var(--space-1)}
   .options{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(164px,42%) minmax(0,1fr)}
   .preview{grid-row:1;border:0;border-bottom:1px solid var(--edge)}
   .map-head,.summary,.actions span,.preview p{font-size:var(--type-12)}
@@ -47,7 +66,7 @@ li+li{border-top:1px solid var(--edge)}
   .preview p{padding:var(--space-1) var(--space-2)}
   .place{padding:var(--space-3) var(--space-2);gap:var(--space-1)}
   .actions{display:grid;grid-template-columns:1fr 2fr;row-gap:var(--space-1)}
-  .actions span{grid-column:1/-1}
+  .actions span{grid-column:1/-1;max-width:100%}
   .actions button{padding-inline:var(--space-2);min-height:44px}
 }
 .options.fallback{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}

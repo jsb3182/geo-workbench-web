@@ -92,6 +92,8 @@ export async function addressLookup(key:string,type:string,input:string,position
     legalCode,pnu:code.length===19&&legalCode?code:undefined,adminCode:s.level4AC,road:position?find('ROAD'):undefined,parcel:position?find('PARCEL'):undefined}
 }
 
+const pageSize=10
+const noPlace='장소를 찾지 못했습니다. 지역명과 장소명을 함께 입력하세요.'
 const invalidPlace='장소 검색 응답을 확인할 수 없습니다.'
 const record=(value:unknown):value is Record<string,unknown>=>!!value&&typeof value==='object'&&!Array.isArray(value)
 function placeText(value:unknown){
@@ -102,11 +104,11 @@ function placeText(value:unknown){
 export function placeResults(response:unknown,input:string){
   const rows=response===null?[]:record(response)&&record(response.result)?response.result.items:undefined
   if(!Array.isArray(rows))throw Error(invalidPlace)
-  if(!rows.length)throw Error('장소를 찾지 못했습니다. 지역명과 장소명을 함께 입력하세요.')
+  if(!rows.length)throw Error(noPlace)
   const normalize=(s:string)=>s.replace(/\s+/g,'').toLowerCase()
   const wanted=normalize(input),seen=new Set<string>()
   // 손상된 항목을 걸러 나머지 한 곳을 유일한 후보로 오인하지 않도록 목록 전체를 검증한다.
-  const results=Array.from(rows.slice(0,10),row=>{
+  const results=Array.from(rows.slice(0,pageSize),row=>{
     if(!record(row))throw Error(invalidPlace)
     const title=placeText(row.title),address=row.address
     if(!title||address!=null&&!record(address))throw Error(invalidPlace)
@@ -120,11 +122,39 @@ export function placeResults(response:unknown,input:string){
   const exact=(name:string)=>Number(normalize(name)===wanted)
   return results.sort((a,b)=>exact(b.address)-exact(a.address))
 }
-export async function placeLookup(key:string,input:string,signal?:AbortSignal){
-  const r=await query('search',key,{request:'search',type:'place',query:input,size:'10',page:'1'},signal)
-  return placeResults(r,input)
+export type PlaceResult=ReturnType<typeof placeResults>[number]
+export type PlacePage={rows:PlaceResult[],page:number,pages:number,total?:number}
+
+function count(value:unknown){
+  if(typeof value==='string'&&/^\d{1,16}$/.test(value))value=Number(value)
+  if(typeof value!=='number'||!Number.isSafeInteger(value)||value<0)throw Error(invalidPlace)
+  return value
 }
-export type PlaceResult=Awaited<ReturnType<typeof placeLookup>>[number]
+export function readPlacePage(response:unknown,input:string,page:number):PlacePage{
+  if(response===null&&page===1)throw Error(noPlace)
+  if(!record(response)||!record(response.result)||!Array.isArray(response.result.items))throw Error(invalidPlace)
+  const size=response.result.items.length
+  if(size>pageSize)throw Error(invalidPlace)
+  if(page===1&&!Object.hasOwn(response,'page')&&!Object.hasOwn(response,'record'))
+    return {rows:placeResults(response,input),page,pages:1}
+  if(!record(response.page)||!record(response.record))throw Error(invalidPlace)
+  const pages=count(response.page.total),total=count(response.record.total)
+  if(count(response.page.current)!==page||count(response.page.size)!==pageSize||pages!==Math.ceil(total/pageSize))
+    throw Error(invalidPlace)
+  if(!total&&!size&&page===1)throw Error(noPlace)
+  // 제공 기관의 페이지 건수는 같은 지점을 합치기 전의 원본 행 수로 대조한다.
+  if(page<1||page>pages||size!==Math.min(pageSize,total-(page-1)*pageSize))throw Error(invalidPlace)
+  return {rows:placeResults(response,input),page,pages,total}
+}
+export async function placePage(key:string,input:string,page:number,signal?:AbortSignal):Promise<PlacePage>{
+  if(!Number.isSafeInteger(page)||page<1||page>Math.ceil(Number.MAX_SAFE_INTEGER/pageSize))
+    throw Error('검색할 페이지 번호를 확인하세요.')
+  const response=await query('search',key,{request:'search',type:'place',query:input,size:String(pageSize),page:String(page)},signal)
+  return readPlacePage(response,input,page)
+}
+export async function placeLookup(key:string,input:string,signal?:AbortSignal){
+  return (await placePage(key,input,1,signal)).rows
+}
 
 function checkPolygon(f:import('geojson').Feature){
   if(!['Polygon','MultiPolygon'].includes(f?.geometry?.type))throw Error('조회한 레이어의 면 도형을 읽을 수 없습니다.')
