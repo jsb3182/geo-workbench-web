@@ -20,7 +20,9 @@ export async function publicMapKey(){
 }
 
 // 외부 스크립트는 동일 출처 권한이 없는 임시 프레임에서만 실행한다.
-function query(path:'address'|'search'|'data'|'wfs',key:string,args:Record<string,string>){
+function query(path:'address'|'search'|'data'|'wfs',key:string,args:Record<string,string>,signal?:AbortSignal){
+  const cancelled=()=>new DOMException('브이월드 조회를 취소했습니다.','AbortError')
+  if(signal?.aborted)throw cancelled()
   if(!key)throw Error('브이월드 인증키를 설정하세요.')
   if(key===publicKey)publicQueries.value++
   const domain=window.location.hostname
@@ -33,13 +35,14 @@ function query(path:'address'|'search'|'data'|'wfs',key:string,args:Record<strin
     frame.sandbox.add('allow-scripts')
     frame.allow="geolocation 'none'"
     frame.referrerPolicy='origin'
-    const timer=setTimeout(()=>finish('브이월드 응답이 지연되고 있습니다. 잠시 후 다시 시도하세요.'),12000)
     function finish(message?:string){
       clearTimeout(timer)
       window.removeEventListener('message',receive)
+      signal?.removeEventListener('abort',abort)
       frame.remove()
       if(message)reject(Error(message))
     }
+    function abort(){finish();reject(cancelled())}
     function receive(event:MessageEvent){
       if(event.source!==frame.contentWindow||event.origin!=='null')return
       if(path==='wfs'){finish();resolve(event.data);return}
@@ -47,24 +50,28 @@ function query(path:'address'|'search'|'data'|'wfs',key:string,args:Record<strin
       if(!r){finish('브이월드 응답을 읽지 못했습니다.');return}
       if(r.status==='NOT_FOUND'){finish();resolve(null);return}
       if(r.status!=='OK'){
-        const code=String(r.error?.code||'').replace(/[^a-z0-9_]/gi,'').slice(0,32)
+        const raw=r.error?.code
+        const code=typeof raw==='string'||typeof raw==='number'?String(raw).replace(/[^a-z0-9_]/gi,'').slice(0,32):''
         finish('브이월드 요청이 거절되었습니다. 인증 범위와 검색 조건을 확인하세요.'+(code?' ('+code+')':''))
         return
       }
       finish()
       resolve(r)
     }
-    window.addEventListener('message',receive)
     // 운영 도메인의 콜백만 CSP 해시로 허용한다. 변경 시 public/_headers와 함께 검사한다.
     frame.srcdoc='<meta name="referrer" content="origin"><script>function onResult(data){parent.postMessage(data,"'+window.location.origin+'")}window.addEventListener("error",()=>onResult(null),true)<\/script>'+
       '<script src="https://api.vworld.kr/req/'+path+'?'+params.toString().replaceAll('&','&amp;')+'"><\/script>'
-    document.body.append(frame)
+    const timer=setTimeout(()=>finish('브이월드 응답이 지연되고 있습니다. 잠시 후 다시 시도하세요.'),12000)
+    window.addEventListener('message',receive)
+    signal?.addEventListener('abort',abort)
+    try{document.body.append(frame)}catch{finish('브이월드 요청을 시작할 수 없습니다.')}
   })
 }
 
-function positionOf(row:any){
-  const lon=Number(row?.point?.x),lat=Number(row?.point?.y)
-  if(!(lon>=124&&lon<=132.5&&lat>=32&&lat<=40))throw Error('검색 결과의 좌표를 확인할 수 없습니다.')
+function positionOf(row:any,message='검색 결과의 좌표를 확인할 수 없습니다.'){
+  const coordinate=(v:unknown)=>typeof v==='number'?v:typeof v==='string'&&/^\d{1,3}(?:\.\d+)?$/.test(v)?Number(v):NaN
+  const lon=coordinate(row?.point?.x),lat=coordinate(row?.point?.y)
+  if(!(lon>=124&&lon<=132.5&&lat>=32&&lat<=40))throw Error(message)
   return [lon,lat] as XY
 }
 function locationInfo([lon,lat]:XY,address:string){
@@ -72,9 +79,9 @@ function locationInfo([lon,lat]:XY,address:string){
   return {address,lon,lat,x,y,source:'국토교통부 브이월드'}
 }
 export class AddressNotFound extends Error {}
-export async function addressLookup(key:string,type:string,input:string,position?:XY){
+export async function addressLookup(key:string,type:string,input:string,position?:XY,signal?:AbortSignal){
   const r=await query('address',key,position?{type:'BOTH',request:'getaddress',point:position.join(',')}:
-    {type,request:'getcoord',address:input,refine:'true'})
+    {type,request:'getcoord',address:input,refine:'true'},signal)
   const row=position?r?.result?.[0]:r?.result
   if(!row)throw new AddressNotFound('주소를 찾지 못했습니다. 주소 유형과 검색 위치를 확인하세요.')
   const s=(position?row:r.refined)?.structure||{}
@@ -84,15 +91,41 @@ export async function addressLookup(key:string,type:string,input:string,position
   return {...locationInfo(position??positionOf(row),position?row.text:r.refined?.text||input),
     legalCode,pnu:code.length===19&&legalCode?code:undefined,adminCode:s.level4AC,road:position?find('ROAD'):undefined,parcel:position?find('PARCEL'):undefined}
 }
-export async function placeLookup(key:string,input:string){
-  const r=await query('search',key,{request:'search',type:'place',query:input,size:'10',page:'1'})
-  const rows:any[]=r?.result?.items||[]
+
+const invalidPlace='장소 검색 응답을 확인할 수 없습니다.'
+const record=(value:unknown):value is Record<string,unknown>=>!!value&&typeof value==='object'&&!Array.isArray(value)
+function placeText(value:unknown){
+  if(value==null)return
+  if(typeof value!=='string'||value.length>300||/[\p{Cc}\p{Cf}\p{Cs}<>\u2028\u2029]/u.test(value))throw Error(invalidPlace)
+  return value.trim()||undefined
+}
+export function placeResults(response:unknown,input:string){
+  const rows=response===null?[]:record(response)&&record(response.result)?response.result.items:undefined
+  if(!Array.isArray(rows))throw Error(invalidPlace)
   if(!rows.length)throw Error('장소를 찾지 못했습니다. 지역명과 장소명을 함께 입력하세요.')
   const normalize=(s:string)=>s.replace(/\s+/g,'').toLowerCase()
-  const exact=(row:any)=>Number(normalize(row.title||'')===normalize(input))
-  rows.sort((a,b)=>exact(b)-exact(a))
-  return rows.map(row=>({...locationInfo(positionOf(row),row.title),road:row.address?.road,parcel:row.address?.parcel}))
+  const wanted=normalize(input),seen=new Set<string>()
+  // 손상된 항목을 걸러 나머지 한 곳을 유일한 후보로 오인하지 않도록 목록 전체를 검증한다.
+  const results=Array.from(rows.slice(0,10),row=>{
+    if(!record(row))throw Error(invalidPlace)
+    const title=placeText(row.title),address=row.address
+    if(!title||address!=null&&!record(address))throw Error(invalidPlace)
+    return {...locationInfo(positionOf(row,invalidPlace),title),road:placeText(address?.road),parcel:placeText(address?.parcel)}
+  }).filter(row=>{
+    const id=JSON.stringify([normalize(row.address),row.lon,row.lat])
+    if(seen.has(id))return false
+    seen.add(id)
+    return true
+  })
+  const exact=(name:string)=>Number(normalize(name)===wanted)
+  return results.sort((a,b)=>exact(b.address)-exact(a.address))
 }
+export async function placeLookup(key:string,input:string,signal?:AbortSignal){
+  const r=await query('search',key,{request:'search',type:'place',query:input,size:'10',page:'1'},signal)
+  return placeResults(r,input)
+}
+export type PlaceResult=Awaited<ReturnType<typeof placeLookup>>[number]
+
 function checkPolygon(f:import('geojson').Feature){
   if(!['Polygon','MultiPolygon'].includes(f?.geometry?.type))throw Error('조회한 레이어의 면 도형을 읽을 수 없습니다.')
 }
