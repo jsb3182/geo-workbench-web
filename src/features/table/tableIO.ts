@@ -5,35 +5,90 @@ import {prepareSheet,sizeError} from './tableJoin'
 
 export const fileLimit=20*1024*1024
 const tooLarge='파일과 압축 해제 후 용량을 각각 20MB 이내로 줄여 주세요.'
-export function checkedBook(bytes:Uint8Array,comparison:boolean|'history'=false){
+export const distanceFileLimit=1024*1024
+type BookMode=boolean|'history'|'distance'
+const distanceError='거리표 엑셀의 두 시트와 셀 범위, 수식 및 외부 연결 여부를 확인하세요.'
+
+// 셀을 배열로 펼치기 전에 희소 시트와 같은 위치에 덮어 쓴 값을 거른다.
+function checkDistanceSheet(xml:string){
+  let row=0,col='',dimension=false
+  for(const [,tag,attrs] of xml.matchAll(/<(?:[\w.-]+:)?(dimension|row|c)\b([^<>]*)>/g)){
+    const refs=attrs.match(/\s(?:r|ref)\s*=/g)
+    if(refs?.length!==1)throw Error(distanceError)
+    if(tag==='dimension'){
+      const range=/\sref\s*=\s*["']([A-M])([1-9]\d?)(?::([A-M])([1-9]\d?))?["']/.exec(attrs)
+      if(dimension||!range||Number(range[2])>64||
+          range[3]&&(range[1]>range[3]||Number(range[2])>Number(range[4])||Number(range[4])>64))throw Error(distanceError)
+      dimension=true
+      continue
+    }
+    const ref=/\sr\s*=\s*["']([^"']+)["']/.exec(attrs)?.[1]
+    if(!ref)throw Error(distanceError)
+    if(tag==='row'){
+      if(!/^[1-9]\d?$/.test(ref)||Number(ref)<=row||Number(ref)>64)throw Error(distanceError)
+      row=Number(ref)
+      col=''
+    }else{
+      if(!row||!/^[A-M][1-9]\d?$/.test(ref)||Number(ref.slice(1))!==row||ref[0]<=col)throw Error(distanceError)
+      col=ref[0]
+    }
+  }
+}
+
+export function checkedBook(bytes:Uint8Array,comparison:BookMode=false){
+  if(comparison!=='distance')return unpackBook(bytes,comparison)
+  if(bytes.length>distanceFileLimit)throw Error('거리표 엑셀을 1MB 이내로 줄여 주세요.')
+  // 압축 해제기와 문자 변환기의 내부 예외는 화면에 노출하지 않는다.
+  try{return unpackBook(bytes,comparison)}
+  catch{throw Error(distanceError)}
+}
+function unpackBook(bytes:Uint8Array,comparison:BookMode){
   if(bytes.length>fileLimit)throw Error(tooLarge)
   // 두 이력 시트는 각각 최대 10만 항목이다. 업로드 상한과 기존 대조·연계 시트의 한도는 유지한다.
-  const history=comparison==='history'
+  const history=comparison==='history',distance=comparison==='distance'
+  const paired=history||distance
+  const names=new Set<string>()
   const limit=history?100001:comparison?20001:10001
-  const maxSize=history?120*1024*1024:fileLimit
+  const maxSize=distance?4*distanceFileLimit:history?120*1024*1024:fileLimit
   const rowRef=history?/^[1-9]\d{0,5}$/:/^\d{1,5}$/
   const cellRef=history?/^([A-H])([1-9]\d{0,5})$/:/^([A-Z]{1,3})(\d{1,5})$/
   const worksheet=/^xl\/worksheets\/[^/]+\.xml$/i
   let size=0,entries=0,sheets=0,metadata=0
   const parts=unzipSync(bytes,{filter:item=>{
     size+=item.originalSize
-    if(history){
+    if(distance){
+      const key=item.name.toLowerCase()
+      if(names.has(key)||key.includes('..')||/^\/|[\\:\0]|macrosheets|connections\.xml/i.test(key)||
+          (!item.compression&&item.size!==item.originalSize))throw Error(distanceError)
+      names.add(key)
+    }
+    if(paired){
       if(worksheet.test(item.name))sheets++
       else metadata+=item.originalSize
       if(sheets>2||metadata>fileLimit)throw Error('이력 엑셀의 시트와 부가 자료를 확인하세요.')
     }
-    if(++entries>512||size>maxSize)throw Error(history?'이력 엑셀의 압축 해제 용량과 파일 수를 확인하세요.':tooLarge)
+    if(++entries>(distance?64:512)||size>maxSize)throw Error(history?'이력 엑셀의 압축 해제 용량과 파일 수를 확인하세요.':tooLarge)
     if(/vbaProject|externalLinks|embeddings|activeX/i.test(item.name))throw Error('매크로·외부 연결·포함 개체를 제거하고 XLSX로 저장하세요.')
     return /\.(xml|rels)$/i.test(item.name)&&!item.name.includes('..')
   }})
+  if(distance&&(sheets!==2||!parts['xl/workbook.xml']||!parts['xl/_rels/workbook.xml.rels']))throw Error(distanceError)
   for(const [name,part] of Object.entries(parts)){
     const sheet=worksheet.test(name)
-    if(!sheet&&!history)continue
+    if(!sheet&&!paired)continue
     const xml=new TextDecoder('utf-8',{fatal:true}).decode(part)
-    if(history&&name==='xl/workbook.xml'&&xml.match(/<(?:[\w.-]+:)?sheet\b/g)?.length!==2)
+    if(paired&&name==='xl/workbook.xml'&&xml.match(/<(?:[\w.-]+:)?sheet\b/g)?.length!==2)
       throw Error('이력 엑셀의 두 시트를 확인하세요.')
-    if(history&&(/<!DOCTYPE|macroEnabled|vbaProject|\bTargetMode\s*=\s*["']External["']/i.test(xml)||
+    if(paired&&(/<!DOCTYPE|macroEnabled|vbaProject|\bTargetMode\s*=\s*["']External["']/i.test(xml)||
       (!sheet&&/<(?:[\w.-]+:)?sheetData\b/.test(xml))))throw Error('이력 엑셀의 형식과 외부 연결을 확인하세요.')
+    if(distance){
+      if(/<(?:[\w.-]+:)?(?:f|formula[12]?|externalReference|oleObject|hyperlink)\b/i.test(xml)||
+          /<(?:[\w.-]+:)?definedName\b[^<>]*>[^<]*[=(\[]/i.test(xml)||
+          !sheet&&/<(?:[\w.-]+:)?dimension\b/i.test(xml)||
+          /\.rels$/i.test(name)&&/\bTargetMode\s*=\s*["'](?!Internal["'])|\bTarget\s*=\s*["'](?!\/?[\w.-]+(?:\/[\w.-]+)*["'])/i.test(xml))
+        throw Error(distanceError)
+      if(sheet)checkDistanceSheet(xml)
+      continue
+    }
     if(!sheet)continue
     if(comparison&&/<(?:[\w.-]+:)?f\b/i.test(xml))throw Error('수식이 없는 엑셀을 사용하세요.')
     let rows=0,last=0,cols=0
