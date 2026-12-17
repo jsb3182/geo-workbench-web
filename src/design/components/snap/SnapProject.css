@@ -1,0 +1,7 @@
+.snap-project{display:grid;gap:var(--space-2);padding-block:var(--space-3);border-block:1px solid var(--gw-gray-20);min-width:0;overflow-wrap:anywhere}
+.snap-project p,.snap-project h2{margin:0}
+.project-buttons{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,130px),1fr));gap:var(--space-2)}
+.project-buttons button,.project-restore{display:flex;align-items:center;justify-content:center;gap:var(--space-1);padding-inline:var(--space-1);min-height:40px;font-size:var(--type-14)}
+.project-buttons svg{width:16px;height:16px}
+.snap-project [role=status]{color:var(--action);font-size:var(--type-13)}
+.project-restore{background:var(--action);color:var(--paper)}
