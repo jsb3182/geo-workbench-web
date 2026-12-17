@@ -27,16 +27,19 @@ async function streetFixture(page:Page,baseURL:string|undefined,start:string){
     if(url.pathname==='/map-config')return route.fulfill({json:{key}})
     if(url.pathname==='/vworld.html')return route.fulfill({contentType:'text/html',body:`<script>
       const nop=()=>{},Id=class{}
+      window.pins=new Set()
       window.vw={CoordZ:Id,Direction:Id,CameraPosition:Id,Map:class{
         setOption(){} setMapId(){} setInitPosition(){} setLogoVisible(){} setNavigationZoomVisible(){} getLayerElement(){}
         start(){vw.ws3dInitCallBack()}
       }}
       window.viewer={scene:{canvas:{clientHeight:600},terrainProvider:{},globe:{getHeight:nop},renderError:{addEventListener:nop},requestRender:nop},
         imageryLayers:{addImageryProvider:nop,remove:nop},camera:{getPickRay:nop,pickEllipsoid:()=>({}),moveEnd:{addEventListener:nop},frustum:{fovy:1},lookAt:p=>parent.focusPoint=p,lookAtTransform:nop,cancelFlight:nop},
-        clock:{},isDestroyed:()=>false,destroy:nop}
+        entities:{add:p=>{pins.add(p);return p},remove:p=>pins.delete(p)},
+        dataSources:{add:nop,remove:nop},clock:{},isDestroyed:()=>false,destroy:nop}
       window.Cesium={Math:{toRadians:x=>x,toDegrees:x=>x},Cartesian3:{fromDegrees:(x,y)=>[x,y],clone:nop},Cartographic:{fromDegrees:nop,fromCartesian:()=>({longitude:129.16,latitude:35.16})},
         ScreenSpaceEventHandler:class{setInputAction(fn,id){if(id===1)window.selectPoint=fn}destroy(){}},ScreenSpaceEventType:{LEFT_CLICK:1},Matrix4:{},
-        Color:{fromCssColorString:()=>({withAlpha:nop})},JulianDate:{clone:nop,fromDate:nop},
+        HeightReference:{CLAMP_TO_GROUND:1},GeoJsonDataSource:{load:async()=>({})},
+        Color:{ROYALBLUE:{withAlpha:nop},TEAL:'teal',WHITE:'white',fromCssColorString:()=>({withAlpha:nop})},JulianDate:{clone:nop,fromDate:nop},
         UrlTemplateImageryProvider:Id,HeadingPitchRange:Id,EllipsoidTerrainProvider:Id,
         sampleTerrain:async(p,l,pts)=>pts.map((_,i)=>({height:parent.missing?undefined:10+Math.hypot(i%81-40,(i/81|0)-40)*.1}))}
     </script>`})
@@ -74,6 +77,7 @@ async function streetFixture(page:Page,baseURL:string|undefined,start:string){
         response.result={featureCollection:{features:[{geometry:{type:'Polygon',coordinates:[ring]},properties:wfs||q.get('data')==='LT_C_BLDGINFO'?{grnd_flr:3,height:12.6,bld_nm:'건물 예시',archarea:123.46,totalarea:313.46,useapr_day:'20120604',ufid:'미출력'}:{gro_flo_co:3,rd_nm:'가상길',buld_nm:'건물 예시'}}]}}
       }else if(q.get('query')==='없는장소')response.status='NOT_FOUND'
       else if(q.get('query'))response.result={items:[{title:'서귀포 예시',point,address:{road:'가상길 5'}}]}
+      else if(q.get('request')==='getaddress')response.result=[{type:'ROAD',text:'가상길 5'}]
       else response.result={point}
       // 서귀포처럼 기본 캐시 한도를 넘는 밀집 지역을 합성 자료로 재현한다.
       const count=(window as any).dense as number
@@ -94,6 +98,32 @@ async function streetFixture(page:Page,baseURL:string|undefined,start:string){
   })
   await page.goto(base+'/#'+start,{waitUntil:'domcontentloaded'})
 }
+
+test('3D는 위치 권한 없이 내 위치 한 점만 복원하고 지울 때 지도 선택은 유지한다',async({page,baseURL})=>{
+  const here=[127.125,36.375]
+  await page.context().setGeolocation({longitude:here[0],latitude:here[1],accuracy:15})
+  await page.context().grantPermissions(['geolocation'],{origin:'https://geo-workbench-33r.pages.dev'})
+  await streetFixture(page,baseURL,'3d')
+  const frame=page.locator('iframe.vworld')
+  const body=page.frameLocator('iframe.vworld').locator('body')
+  const button=(name:string)=>page.getByRole('button',{name,exact:true})
+  const points=()=>body.evaluate(()=>Array.from((window as any).pins,(v:any)=>v.position))
+  await expect(frame).toHaveAttribute('allow',"geolocation 'none'")
+  await expect(page.locator('.map')).toHaveAttribute('data-ready','true')
+  expect(await points()).toEqual([])
+  await button('내 위치 조회').click()
+  await expect.poll(points).toEqual([here])
+  await button('2D').click()
+  await expect(frame).toHaveCount(0)
+  await button('3D').click()
+  // 새 엔진이 뜨기 전에 받은 좌표가 준비 직후 한 번만 표시돼야 한다.
+  await expect.poll(points).toEqual([here])
+  expect(await page.evaluate(()=>(window as any).requests)).toEqual([])
+  await body.evaluate(()=>{(window as any).selectPoint({position:{}})})
+  await expect.poll(points).toEqual([here,[129.16,35.16]])
+  await button('내 위치 지우기').click()
+  await expect.poll(points).toEqual([[129.16,35.16]])
+})
 
 test('거리에서 지역을 바꾸면 새 좌표로만 조회하고 검색 실패 시 이전 결과를 재사용하지 않는다',async({page,baseURL})=>{
   await streetFixture(page,baseURL,'street')

@@ -17,6 +17,7 @@ export function openGlobe(root:HTMLElement,key:string,options:Options){
   frame.className='vworld'
   frame.title='브이월드 3D 지형과 건물'
   frame.referrerPolicy='origin'
+  frame.allow="geolocation 'none'"
   frame.mapKey=()=>key
   let camera=options.camera
   let {mode,tilt,buildings}=options
@@ -32,6 +33,7 @@ export function openGlobe(root:HTMLElement,key:string,options:Options){
   let settle=0
   let overlays:any[]=[],shapes:any,pin:any
   let data:Feature[]=[],location:XY|undefined
+  let devicePosition:XY|undefined,devicePin:any
   const fail=()=>{if(!closed)options.fail()}
   const timeout=setTimeout(fail,25000)
   function hit(screen:any):XY|undefined{
@@ -98,6 +100,21 @@ export function openGlobe(root:HTMLElement,key:string,options:Options){
     if(item)on?item.show():item.hide()
     viewer.scene.requestRender()
   }
+  function marker(previous:any,p:XY|undefined,color:unknown){
+    if(previous)viewer.entities.remove(previous)
+    if(p)return viewer.entities.add({position:C.Cartesian3.fromDegrees(...p),point:{
+      pixelSize:13,color,outlineColor:C.Color.WHITE,outlineWidth:3,
+      heightReference:C.HeightReference.CLAMP_TO_GROUND,disableDepthTestDistance:Infinity
+    }})
+  }
+  // 검색 결과와 별개로 관리해 지도를 클릭하거나 경로를 다시 그려도 내 위치는 유지한다.
+  function device(p?:XY){
+    if(closed)return
+    devicePosition=p
+    if(!loaded)return
+    devicePin=marker(devicePin,p,C.Color.TEAL)
+    viewer.scene.requestRender()
+  }
   function draw(items:Feature[],p?:XY){
     data=items
     location=p
@@ -105,8 +122,7 @@ export function openGlobe(root:HTMLElement,key:string,options:Options){
     const id=++version
     if(shapes)viewer.dataSources.remove(shapes,true)
     shapes=undefined
-    if(pin)viewer.entities.remove(pin)
-    pin=p?viewer.entities.add({position:C.Cartesian3.fromDegrees(...p),point:{pixelSize:13,color:C.Color.ROYALBLUE,outlineColor:C.Color.WHITE,outlineWidth:3,heightReference:C.HeightReference.CLAMP_TO_GROUND,disableDepthTestDistance:Infinity}}):undefined
+    pin=marker(pin,p,C.Color.ROYALBLUE)
     if(items.length){
       const clean=items.map(f=>({type:'Feature',properties:{},geometry:f.geometry}))
       C.GeoJsonDataSource.load({type:'FeatureCollection',features:clean},{clampToGround:true,stroke:C.Color.ROYALBLUE,fill:C.Color.ROYALBLUE.withAlpha(.26)}).then((source:any)=>{
@@ -164,6 +180,7 @@ export function openGlobe(root:HTMLElement,key:string,options:Options){
               layer(mode)
               building(buildings)
               draw(data,location)
+              if(devicePosition)device(devicePosition)
               try{
                 update=globeScene(C,viewer,options.effectError)
                 timeline(pending)
@@ -186,10 +203,11 @@ export function openGlobe(root:HTMLElement,key:string,options:Options){
   }
   frame.src=new URL('vworld.html',document.baseURI).href
   root.append(frame)
-  return {fly,layer,building,draw,timeline,sample,tilt:(v:number)=>{tilt=v;fly(camera)},
+  return {fly,layer,building,draw,device,timeline,sample,tilt:(v:number)=>{tilt=v;fly(camera)},
     view:()=>camera,
     close(){
       closed=true
+      devicePosition=devicePin=undefined
       try{update?.()}catch{/* 엔진 자체가 종료 중인 경우도 프레임을 정리한다. */}
       update=pending=undefined
       clearTimeout(timeout)

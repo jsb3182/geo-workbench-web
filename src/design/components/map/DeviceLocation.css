@@ -1,0 +1,34 @@
+/* 현재 위치는 지도 도구의 왼쪽에 두고 작업 패널과 분리한다. */
+.device-trigger.found{background:var(--selected);color:var(--action);border-color:var(--primary)}
+.device-info{position:absolute;right:calc(100% + 10px);top:0;width:min(254px,calc(100cqw - 68px));background:var(--paper);border:1px solid var(--edge);border-radius:var(--control-radius);padding:var(--space-3);font-size:var(--type-13);line-height:1.55;box-shadow:0 3px 12px #132f501a;overflow-wrap:anywhere;z-index:2}
+.device-head,.device-actions,dl{display:flex;gap:var(--space-2);align-items:center;flex-wrap:wrap}
+strong{font-size:var(--type-16)}
+small,dt{color:var(--secondary)}
+.device-info button{width:auto;height:auto;min-height:32px;padding:var(--space-1) var(--space-2);font-size:var(--type-13);gap:var(--space-1)}
+.device-info svg{width:16px;height:16px}
+.device-head button{margin:-4px -4px -4px auto;width:32px;padding:0;border:0}
+.device-actions{margin-top:var(--space-3)}
+.device-actions button{flex:auto}
+p{margin:var(--space-2) 0 0}
+b{color:var(--action)}
+dl{margin:var(--space-1) 0 0;column-gap:var(--space-1);row-gap:0;font-size:var(--type-12)}
+dd{margin:0;font-family:var(--number)}
+dd:first-of-type{margin-right:var(--space-1)}
+.device-info.raised{top:52px}
+@container (max-width:650px){
+  .device-info{padding:var(--space-2);line-height:1.4}
+  .device-head strong{font-size:var(--type-14)}
+  .device-actions{margin-top:var(--space-2);gap:var(--space-1)}
+  .device-head,.device-actions,dl{column-gap:var(--space-1)}
+  .device-info button{padding:var(--space-1);font-size:var(--type-12)}
+  dl{padding-block:var(--space-1);border-bottom:none}
+  p{margin-top:var(--space-1)}
+  dd:first-of-type{margin-right:0}
+}
+@container (max-width:540px){
+  .device-info.raised{top:-52px;width:min(248px,calc(100cqw - 102px))}
+}
+@container (max-width:350px){
+  .device-info.raised .device-actions svg{display:none}
+  dl{column-gap:2px}
+}
