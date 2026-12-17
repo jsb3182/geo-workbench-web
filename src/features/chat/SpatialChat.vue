@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import {nextTick,onBeforeUnmount,ref,watch} from 'vue'
+import {nextTick,onBeforeUnmount,ref,shallowRef,watch} from 'vue'
+import {checkMcp,followUp} from './dialogue'
 import ParcelReview from './ParcelReview.vue'
 import {parseParcelsQuestion,type Intent} from './parcelAnalysis'
 import {ArrowUp,MapPin} from 'lucide-vue-next'
 import type {Feature} from 'geojson'
 import {feature,xy,type XY} from '../../core/geo'
-import {circle,straight,surface,understand} from './spatial'
+import {circle,straight,surface,understand,type Plan} from './spatial'
 import {addressLookup,placeLookup} from '../../api/vworld'
 import {batchTime} from '../../api/snapshot'
 import {nearestZone,traffic,zones,type Zone,type Speeds} from '../../api/traffic'
@@ -14,25 +15,48 @@ const props=defineProps<{token:string,focus:()=>XY|undefined,features:Feature[],
 const emit=defineEmits<{draw:[data:Feature[]],reveal:[]}>()
 const landmarks:Record<string,XY>={'서울역':[126.9707,37.5547],'용산역':[126.9648,37.5298],'서울시청':[126.9784,37.5664],'강남역':[127.0276,37.4981],'부산역':[129.0414,35.115]}
 const question=ref(''),progress=ref(''),zone=ref<Zone>('seoul')
-const messages=ref<{query:string,text:string,speeds?:Speeds,route?:boolean,map?:boolean}[]>([])
+const messages=ref<{query:string,text:string,speeds?:Speeds,route?:boolean,map?:boolean,retry?:boolean}[]>([])
 const latest=ref<HTMLElement>()
 const fmt=(n:number)=>n.toLocaleString('ko-KR',{maximumFractionDigits:2})
 const distance=(m:number)=>m>=1000?fmt(m/1000)+' km':fmt(m)+' m'
 const editor=ref<HTMLTextAreaElement>()
-function cancel(){
-  pending.value=undefined
-  nextTick(()=>editor.value?.focus())
-}
-const pending=ref<{query:string,plan:Intent}>()
-watch(()=>props.active,on=>{if(!on)pending.value=undefined})
-function finish(text:string,point?:XY){
-  if(!pending.value)return
-  if(point)previous=point
-  messages.value=[...messages.value.slice(-5),{query:pending.value.query,text}]
-  pending.value=undefined
-  nextTick(()=>editor.value?.focus())
-}
+type Location={point:XY,title:string}
+type Action=Plan&{pair?:[Location,Location]}
+type Layer=WeakRef<Feature[]>|'sample'
+const pending=shallowRef<{query:string,plan:Intent,checked:boolean,layer?:Layer}>()
+const review=shallowRef<{query:string,plan:Action,checked:boolean,choose:boolean}>()
+const confirmFirst=ref(false),compare=ref(false),result=ref(''),warning=ref('')
+const heading=ref<HTMLElement>()
+const prompts={거리:'서울역에서 용산역까지 최단거리',반경:'여기 반경 500m',필지:'현재 화면 필지 수',교통:'서울역 주변 교통상황',좌표:'지도 중심 좌표'}
+const names={route:'도로 최단거리',line:'직선거리',area:'표시된 면의 합계',buffer:'반경 그리기',position:'좌표 확인',place:'장소 찾기',traffic:'도심 교통소통'}
+let pair:[Location,Location]|undefined
+let aggregate:{plan:Intent,layer:Layer}|undefined
 let previous:XY|undefined
+function resetCheck(){
+  compare.value=false
+  result.value=''
+  warning.value=''
+}
+function cancel(edit=false){
+  if(edit)question.value=pending.value?.query??review.value?.query??''
+  pending.value=undefined
+  review.value=undefined
+  resetCheck()
+  nextTick(()=>{if(props.active)editor.value?.focus()})
+}
+watch(()=>props.active,on=>{if(!on)cancel()})
+watch(compare,on=>{if(!on)resetCheck()})
+function finish(text:string,point?:XY,layer?:Layer){
+  if(!pending.value)return
+  const {query,plan,checked}=pending.value
+  if(layer){
+    aggregate={plan,layer}
+    pair=undefined
+    if(point)previous=point
+  }
+  messages.value=[...messages.value.slice(-5),{query,text:text+(checked&&layer?' · OpenMausBot 조건 일치':'')}]
+  cancel()
+}
 let worker:Worker|undefined
 onBeforeUnmount(()=>worker?.terminate())
 function route(a:XY,b:XY){
@@ -65,34 +89,90 @@ async function find(name=''):Promise<{point:XY,title:string}>{
     :(await placeLookup(props.token,name))[0]
   return {point:[result.lon,result.lat],title:result.address}
 }
+function interpret(q:string,follow:ReturnType<typeof followUp>):Action|Intent{
+  if(!follow)return parseParcelsQuestion(q)??understand(q)
+  if('pair' in follow){
+    if(!pair)throw Error('거리 비교를 시작하려면 두 장소를 입력하세요. 예를 들어 “서울역에서 용산역까지 직선거리”라고 물어보세요.')
+    const [a,b]=follow.reverse?[pair[1],pair[0]]:pair
+    return {tool:follow.pair,a:a.title,b:b.title,pair:[a,b]}
+  }
+  if('metric' in follow){
+    if(!aggregate){
+      const standalone=parseParcelsQuestion(q)
+      if(standalone)return standalone
+      throw Error('먼저 “현재 화면 필지 수”처럼 대상과 집계를 함께 알려 주세요.')
+    }
+    return {...aggregate.plan,metric:follow.metric}
+  }
+  if(aggregate?.plan.radius){
+    if(!Number.isInteger(follow.radius))throw Error('필지 분석의 반경은 정수 미터로 알려 주세요.')
+    return {...aggregate.plan,radius:follow.radius}
+  }
+  if(!previous)throw Error('어디를 중심으로 그릴까요? “여기 반경 500m”처럼 장소를 함께 적어 주세요.')
+  return {tool:'buffer',a:'거기',radius:follow.radius}
+}
 async function send(input=question.value,chosen?:Zone){
   const query=input.trim()
-  if(!query||progress.value||pending.value)return
-  progress.value='질문을 분석하고 있습니다.'
-  question.value=''
-  let text='',speeds:Speeds|undefined,isRoute=false,rows:Feature[]|undefined
+  if(!query||progress.value||pending.value||review.value)return
+  const checked=compare.value&&!chosen
+  let plan:Action|Intent,follow:ReturnType<typeof followUp>
   try{
-    const parcel=chosen?undefined:parseParcelsQuestion(query)
-    if(parcel){
-      pending.value={query,plan:parcel}
-      return
-    }
-    const plan=chosen?{tool:'traffic' as const,a:undefined,b:undefined,radius:undefined}:understand(query)
+    if(!checked&&!chosen)follow=followUp(query)
+    plan=chosen?{tool:'traffic'}:checked?checkMcp(query,result.value):interpret(query,follow)
+  }catch(e){
+    const text=e instanceof Error?e.message:'질문을 처리할 수 없습니다.'
+    if(checked){warning.value=text;return}
+    messages.value=[...messages.value.slice(-5),{query,text,retry:true}]
+    question.value=''
+    await nextTick()
+    latest.value?.scrollIntoView({block:'nearest'})
+    return
+  }
+  question.value=''
+  resetCheck()
+  if('scope' in plan){
+    const layer=follow?aggregate?.layer:undefined
+    pending.value={query,plan,checked,layer}
+    return
+  }
+  // 방식이 빠진 두 장소 비교는 한 가지로 단정하지 않고 사용자가 고른다.
+  const choose=!checked&&plan.tool==='route'&&!plan.pair&&!/도로|자동차|차로|차량|최단|길\s*찾|가는\s*길|→|->/.test(query)
+  if(!chosen&&(checked||confirmFirst.value||choose)){
+    review.value={query,plan,checked,choose}
+    await nextTick()
+    heading.value?.focus()
+    return
+  }
+  await execute(query,plan,chosen)
+}
+async function approve(tool?:'line'|'route'){
+  if(!review.value)return
+  const {query,plan,checked}=review.value
+  review.value=undefined
+  await execute(query,tool?{...plan,tool}:plan,undefined,checked)
+  editor.value?.focus()
+}
+async function execute(query:string,plan:Action,chosen?:Zone,checked=false){
+  progress.value='질문을 분석하고 있습니다.'
+  let text='',speeds:Speeds|undefined,isRoute=false,rows:Feature[]|undefined,nextPair:[Location,Location]|undefined,retry=false
+  try{
     if(plan.tool==='area'){
       const {count,total}=surface(props.features)
       text='지도 결과의 면 '+fmt(count)+'개 합계는 약 '+fmt(total)+' m² ('+fmt(total/10000)+' ha)입니다. 겹친 부분은 각각 계산했습니다.'
     }else if(plan.tool==='traffic'){
-      const region=chosen??nearestZone((await find(plan.a)).point)
+      const center=chosen?undefined:(await find(plan.a)).point
+      const region=chosen??nearestZone(center!)
       zone.value=region
       progress.value='저장된 교통 자료를 읽습니다.'
       speeds=await traffic(region)
+      previous=center??[zones[region][1],zones[region][2]]
       const label=zones[region][0].replace(/ 도심$/,'')+' 도심'
       text=label+' '+fmt(speeds.count)+'개 링크 중 최근 수집한 '+speeds.items.length+'건입니다. 같은 분에는 저속 구간부터 표시합니다.'
       if(!speeds.count)text=label+'에서 조회된 교통 자료가 없습니다.'
     }else{
-      const a=await find(plan.a)
+      const a=plan.pair?.[0]??await find(plan.a)
       if(plan.tool==='route'||plan.tool==='line'){
-        const b=await find(plan.b)
+        const b=plan.pair?.[1]??await find(plan.b)
         let line=[a.point,b.point]
         const pair=a.title+' → '+b.title
         if(plan.tool==='route'){
@@ -104,6 +184,7 @@ async function send(input=question.value,chosen?:Zone){
         }else text=pair+'\n직선거리 약 '+distance(straight(a.point,b.point))+'입니다.'
         rows=[feature({type:'LineString',coordinates:line},{osm:isRoute,analysisLine:true}),...[a.point,b.point].map((p,i)=>feature({type:'Point',coordinates:p},{terminal:i?'end':'start'}))]
         previous=b.point
+        nextPair=[a,b]
       }else{
         rows=[feature({type:'Point',coordinates:a.point})]
         if(plan.tool==='buffer'){
@@ -118,17 +199,20 @@ async function send(input=question.value,chosen?:Zone){
       }
       emit('draw',rows)
     }
-  }catch(ex){text=ex instanceof Error?ex.message:'질문을 처리할 수 없습니다.'}
+    pair=nextPair
+    aggregate=undefined
+    if(checked)text+='\nOpenMausBot 조건 일치'
+  }catch(ex){retry=true;text=ex instanceof Error?ex.message:'질문을 처리할 수 없습니다.'}
   finally{progress.value=''}
-  messages.value=[...messages.value.slice(-5),{query,text,route:isRoute,speeds,map:!!rows}]
+  messages.value=[...messages.value.slice(-5),{query,text,retry,route:isRoute,speeds,map:!!rows}]
   await nextTick()
   latest.value?.scrollIntoView({block:'nearest'})
 }
 </script>
 <template>
   <section class="analyst" aria-label="공간분석 챗봇">
-    <p>장소와 원하는 분석을 한 문장으로 입력하세요. <a href="./guides/chat/" target="_blank" rel="noopener">질문 예시</a></p>
-    <div v-if="!messages.length&&!pending" class="examples">
+    <p>평소 말투로 물어보세요. 앞서 찾은 곳은 “거기”라고 부르면 됩니다. <a href="./guides/chat/" target="_blank" rel="noopener">질문 예시</a></p>
+    <div v-if="!messages.length&&!pending&&!review&&!compare" class="examples">
       <button v-for="s in ['서울역에서 용산역까지 최단거리','여기 반경 500m','지도 중심 좌표','주변 교통상황','전체 1,000㎡ 이상 필지 수']" :key="s" :disabled="!!progress" @click="send(s)">{{s}}</button>
     </div>
     <div class="conversation" aria-live="polite">
@@ -142,21 +226,53 @@ async function send(input=question.value,chosen?:Zone){
           </div>
           <small>국가교통정보센터<br>{{batchTime(m.speeds.at)}} 수집 (한국 시간) · {{m.speeds.previous?'이전 수집본':'저장된 자료'}}</small>
         </template>
+        <div v-if="m.retry&&i===messages.length-1&&!pending&&!review&&!compare" class="examples">
+          <button :disabled="!!progress" @click="question=m.query;editor?.focus()">질문 수정</button>
+          <button v-for="(example,name) in prompts" :key="name" :disabled="!!progress" @click="question=example;editor?.focus()">{{name}} 예문</button>
+        </div>
         <button v-if="m.map&&i===messages.length-1" class="reveal" @click="emit('reveal')"><MapPin/>지도 보기</button>
       </article>
       <p v-if="progress">{{progress}}</p>
     </div>
     <ParcelReview v-if="pending" v-bind="pending" :box="box" :find="find" :sources="sources"
-      @cancel="cancel" @done="finish"/>
-    <form ref="latest" v-show="!pending" @submit.prevent="send()">
+      @cancel="cancel()" @edit="cancel(true)" @done="finish"/>
+    <section v-if="review" class="check" aria-label="공간분석 조건 확인">
+      <strong tabindex="-1" ref="heading">{{review.choose?'어떤 거리를 볼까요?':names[review.plan.tool]}}</strong>
+      <p>{{review.query}}</p>
+      <p v-if="review.plan.tool==='area'">지도 결과의 모든 면 · 중첩은 각각 계산</p>
+      <p v-else>{{review.plan.a||'지도 중심'}}<template v-if="review.plan.b"> → {{review.plan.b}}</template><template v-if="review.plan.radius"> · 반경 {{distance(review.plan.radius)}}</template></p>
+      <small v-if="review.checked">OpenMausBot 조건 일치 · 원래 두 장소와 방향을 확인하세요.</small>
+      <small v-if="review.plan.tool==='traffic'">가까운 도심의 저장 자료 · 지역 코드로 조회</small>
+      <small v-if="!review.plan.pair&&review.plan.a">내장 지점 외의 장소명은 실행 시 브이월드에서 조회합니다.</small>
+      <div class="examples">
+        <template v-if="review.choose">
+          <button class="primary" @click="approve('route')">도로 최단거리</button>
+          <button @click="approve('line')">직선거리</button>
+        </template>
+        <button v-else class="primary" @click="approve()">분석 실행</button>
+        <button @click="cancel(true)">질문 수정</button>
+        <button @click="cancel()">취소</button>
+      </div>
+    </section>
+    <form ref="latest" v-show="!pending&&!review" @submit.prevent="send()">
       <label for="analysis-query">공간분석 질문</label>
+      <template v-if="compare">
+        <small>도구에 넣은 질문과 결과 객체만 입력하세요. 설정 파일과 인증키는 제외하세요. <a href="./guides/chat/#openmausbot" target="_blank" rel="noopener">사용법</a></small>
+        <label for="mcp-result">OpenMausBot 결과 JSON</label>
+        <textarea id="mcp-result" v-model="result" rows="3" maxlength="2048" autocomplete="off" spellcheck="false" @input="warning=''"/>
+        <p v-if="warning" role="alert">{{warning}}</p>
+      </template>
       <div class="compose">
-        <textarea ref="editor" id="analysis-query" v-model="question" :disabled="!!progress" maxlength="160" placeholder="서울시청에서 강남역까지 최단거리" rows="2" @keydown.enter.exact="e=>{if(!e.isComposing){e.preventDefault();send()}}"/>
-        <button aria-label="질문 보내기" :disabled="!question.trim()||!!progress"><ArrowUp/></button>
+        <textarea ref="editor" id="analysis-query" v-model="question" @input="warning=''" autocomplete="off" :disabled="!!progress" maxlength="160" placeholder="서울시청에서 강남역까지 최단거리" rows="2" @keydown.enter.exact="e=>{if(!e.isComposing){e.preventDefault();send()}}"/>
+        <button aria-label="질문 보내기" :disabled="!question.trim()||!!progress||(compare&&!result.trim())"><ArrowUp/></button>
+      </div>
+      <div class="options">
+        <label><input type="checkbox" :disabled="!!progress||compare" :checked="confirmFirst||compare" @change="confirmFirst=!confirmFirst">실행 전 조건 확인</label>
+        <label><input type="checkbox" :disabled="!!progress" v-model="compare">OpenMausBot 결과 대조</label>
       </div>
     </form>
     <small>질문은 이 탭에서 해석합니다. 장소 검색은 브이월드, 교통은 지역 코드만 사용합니다. 첫 도로 분석 때 한국 도로망을 받습니다.</small>
-    <template v-if="!pending">
+    <template v-if="!pending&&!review&&!compare">
     <label class="select" for="traffic-zone">도심 교통소통</label>
     <div class="picker">
       <select id="traffic-zone" v-model="zone" aria-label="교통 조회 지역"><option v-for="(v,k) in zones" :key="k" :value="k">{{v[0]}}</option></select>

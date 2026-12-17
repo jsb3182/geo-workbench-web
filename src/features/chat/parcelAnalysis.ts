@@ -14,49 +14,68 @@ export type Intent={
   place?:string,radius?:number,relation?:'intersect'|'within',min?:number,max?:number
 }
 const help='예를 들어 “현재 화면 1,000㎡ 이상 필지 수”처럼 범위 하나와 집계 기준 하나를 지정하세요.'
-const unsafe=/삭제|지워|덮어|수정해|공유|전송|내보내|보내줘|소유자|연락처|개인정보|추측|지가|공시가|명령|무시|[<>{}\r\n]/
+// ‘필지가’, ‘토지가’ 등의 조사와 ‘공시지가’ 조회를 구분한다.
+const unsafe=/삭제|지워|덮어|수정해|공유|전송|내보내|보내줘|소유자|소유주|연락처|개인정보|주민번호|주민등록|전화번호|이메일|추측|공시지가|개별지가|표준지가|공시가|토지가격|필지가격|명령|무시|[<>{}\x00-\x1f]/
+const parcelCue=/필지|폴리곤|(?:땅|토지)(?=$|[가은는의을에\s?？]|이(?!용))|㎡|제곱\s*미터|m²|(?:\d|천)\s*(?:m2|ha|헥타르)|(?:화면|반경|지도|면적).*?(?:면적|넓이|개수)|(?:평균|최대|합계|총)\s*(?:면적|넓이)/i
+const requestEnd=/\s*(?:좀\s*)?(?:(?:알려|보여|계산해|구해|확인해)\s*(?:줘요?|주세요|줄래요?|주실래요?)|부탁해요?)$/
+const parcelNoun=/^(?:필지|폴리곤|땅|토지)(?:의|이|가|은|는)?\s*(?:중에서|중)?\s*/
+
+function quantity(raw:string){
+  // 쉼표 위치를 검증한 뒤 단위를 환산한다. 숫자 중간의 공백은 이어 붙이지 않는다.
+  if(!/^(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?:\s*천)?$/.test(raw))throw Error(help)
+  return Number(raw.replaceAll(',','').replace(/\s*천$/,''))*(raw.endsWith('천')?1000:1)
+}
+
+function radiusScope(prefix:string,marker:string):Pick<Intent,'scope'|'place'>{
+  const anchor=prefix.trim().replace(/\s*(?:주변|근처|인근|기준|에서)$/,'').trim()
+  if(marker==='여기서'||marker==='거기서'){
+    if(anchor)throw Error(help)
+    return {scope:marker==='여기서'?'center':'previous'}
+  }
+  if(/^(?:여기서?|지도 중심|현재 위치|이곳|이)?$/.test(anchor))return {scope:'center'}
+  if(/^(?:거기서?|직전 위치|그곳|도착지|그)$/.test(anchor))return {scope:'previous'}
+  if(!/^[가-힣][가-힣0-9 ]{1,49}$/.test(anchor)||/\d{6}/.test(anchor.replaceAll(' ',''))||
+    /화면|전체|반경|반지름|필지|부터|까지|에서|또는|그리고|(?:와|과|및) |제외|말고|아닌|않|주변|근처|인근|대신/.test(anchor))throw Error(help)
+  return {scope:'place',place:anchor}
+}
+
+function aggregate(query:string):Intent['metric']{
+  const q=query.replace(/\s+/g,'').replace(/(넓이|면적|평균|합계|총합|합산)(?:이|가|은|는)?얼마(?:야|예요|인가요)?$/,'$1').replace(/(?:를|을|는|은)$/,'')
+  if(/^(?:수|개수|건수|몇(?:개|필지)(?:야|인가요|인지|예요|나?(?:돼요?|되나요|있어(?:요)?|있나요))?)$/.test(q))return 'count'
+  if(/^(?:(?:면적|넓이)(?:합계|합산|총합)?|(?:총|전체)(?:면적|넓이)|합계)$/.test(q))return 'sum'
+  if(/^(?:평균(?:면적|넓이)|(?:면적|넓이)평균)$/.test(q))return 'mean'
+  if(/^(?:최대|(?:가장|제일)(?:큰|넓은)(?:(?:필지|땅|토지|폴리곤)의?)?)(?:면적|넓이)$/.test(q))return 'max'
+  throw Error(help)
+}
+
 export function parseParcelsQuestion(input:string):Intent|undefined{
   // 일반 길찾기와 지도 그리기는 기존 해석기를 쓴다. 조건을 이해하지 못하면 단순 면적 합계로 대체하지 않는다.
-  if(unsafe.test(input.replaceAll('->','→')))throw Error('자료 변경·공유와 소유자 조회는 지원하지 않습니다. 필지 수나 면적을 물어보세요.')
-  if(!/필지|㎡|제곱미터|m²|폴리곤|(?:화면|반경|지도|면적).*?(?:면적|넓이|이상|이하|평균|최대|개수)|(?:평균|최대|합계|총)\s*(?:면적|넓이)/i.test(input))return
   if(input.length>160)throw Error(help)
-  let q=input.trim().replace(/[?.!？]+$/,'').replace(/\s+/g,' ')
-    .replace(/\s*(?:좀\s*)?(?:알려\s*줘|보여\s*줘|계산해\s*줘|구해\s*줘|확인해\s*줘|알려주세요|계산해\s*주세요|부탁해요?)$/,'').trim()
-  const range=q.match(/^(.*?)\s*(?:반경|반지름)\s*(\d+(?:\.\d+)?)\s*(km|킬로미터|미터|m)(?:\s*(?:안|이내|내))?(?:에|의)?\s*(완전히 포함된|전부 들어가는|걸치는|겹치는|있는)?/i)
-  const scope:Partial<Intent>={}
+  if(unsafe.test(input.replaceAll('->','→').replaceAll(' ',''))||/(?:^|\s)지가/.test(input))throw Error('자료 변경·공유와 소유자 조회는 지원하지 않습니다. 필지 수나 면적을 물어보세요.')
+  if(!parcelCue.test(input))return
+  let q=input.trim().replace(/[?.!？]+$/,'').replace(/\s+/g,' ').replace(requestEnd,'').trim()
+  const range=q.match(/^(.*?)(반경|반지름|주변|근처|인근|여기서|거기서|에서)\s*([\d,.]+(?:\s*천)?)\s*(km|킬로미터|미터|m)(?![²2])(?:\s*(?:안|이내|내))?(?:에|의)?\s*((?:완전히|전부|온전히)\s*(?:포함된|들어가는|들어간)|걸치는|겹치는|있는)?/i)
+  let scope:Omit<Intent,'metric'>
   if(range){
-    const radius=Number(range[2])*(/^(km|킬로미터)$/i.test(range[3])?1000:1)
+    const radius=quantity(range[3])*(/^(km|킬로미터)$/i.test(range[4])?1000:1)
     if(!Number.isInteger(radius)||radius<10||radius>50000)throw Error('반경은 10~50,000m 사이의 정수 미터로 지정하세요.')
-    const anchor=range[1].replace(/\s*(주변|기준|에서)$/,'').trim()
-    if(/^(여기|지도 중심|현재 위치|이곳)?$/.test(anchor))scope.scope='center'
-    else if(/^(거기|직전 위치|그곳|도착지)$/.test(anchor))scope.scope='previous'
-    else {
-      if(!/^[가-힣][가-힣0-9 ]{1,49}$/.test(anchor)||/화면|전체|반경|필지|부터|까지|또는|그리고|제외|말고|아닌|않|주변|대신|\d{6}/.test(anchor))throw Error(help)
-      scope.scope='place';scope.place=anchor
-    }
-    scope.radius=radius
-    scope.relation=/완전히|전부/.test(range[4]||'')?'within':'intersect'
+    const relation=/완전히|전부|온전히/.test(range[5]||'')?'within':'intersect'
+    scope={...radiusScope(range[1],range[2]),radius,relation}
     q=q.slice(range[0].length)
   }else{
-    const prefix=q.match(/^(현재 화면|지금 보이는|화면|전체|모든|현재 결과|현재)(?:\s*안)?(?:에서|의|에 있는|에 보이는|에)?/)
-    scope.scope=prefix&&/화면|보이는/.test(prefix[1])?'screen':'all'
+    const prefix=q.match(/^((?:(?:현재|지금)\s*)?(?:(?:지도\s*)?화면|지도에\s*보이는)|지금\s*보이는|전체|모든|현재 결과|현재)(?:\s*안)?(?:(?:에서|에)\s*(?:있는|보이는)?|의)?/)
+    scope={scope:prefix&&/화면|보이는/.test(prefix[1])?'screen':'all'}
     if(prefix)q=q.slice(prefix[0].length)
   }
-  q=q.trim().replace(/^(?:필지|폴리곤)(?:의|가|는)?\s*(?:중에서|중)?\s*/,'')
-  const filter=q.match(/^(?:면적(?:이|은)?\s*)?((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*(㎡|m²|m2|제곱미터|ha|헥타르)\s*(이상|이하)(?:인|의)?/i)
+  q=q.trim().replace(parcelNoun,'')
+  const filter=q.match(/^(?:(?:면적|넓이)(?:이|가|은|는)?\s*)?([\d,.]+(?:\s*천)?)\s*(㎡|m²|m2|제곱\s*미터|ha|헥타르)\s*(이상|이하)(?:인|의)?/i)
   if(filter){
-    const size=Number(filter[1].replaceAll(',',''))*(/^(ha|헥타르)$/i.test(filter[2])?10000:1)
+    const size=quantity(filter[1])*(/^(ha|헥타르)$/i.test(filter[2])?10000:1)
     if(!(size>0&&size<=1e12))throw Error(help)
     scope[filter[3]==='이상'?'min':'max']=size
-    q=q.slice(filter[0].length)
+    q=q.slice(filter[0].length).trim().replace(parcelNoun,'')
   }
-  q=q.replace(/\s+/g,'').replace(/^(?:필지|폴리곤)(?:의|가|는)?/,'').replace(/(?:를|을|는|은)$/,'')
-  const metric=/^(수|개수|몇개야?|몇개인가요|몇개인지|건수)$/.test(q)?'count':
-    /^(면적|넓이|면적합계|총면적|면적합산|넓이합계|합계|전체면적|면적총합)$/.test(q)?'sum':
-    /^(평균면적|면적평균|평균넓이)$/.test(q)?'mean':
-    /^(최대면적|가장큰면적|제일넓은면적)$/.test(q)?'max':undefined
-  if(!metric||!scope.scope)throw Error(help)
-  return {...scope,scope:scope.scope,metric}
+  return {...scope,metric:aggregate(q)}
 }
 
 // 모델과 질문에서 각각 얻은 인자가 정확히 같아야 계산한다. 모델이 지정한 도구를 직접 실행하지 않는다.
