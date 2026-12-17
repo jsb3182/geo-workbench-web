@@ -1,6 +1,13 @@
 /* Hallmark · theme: KRDS · scope: app · idea: 공간정보 작업실 BatchPanel · posture: restrained · surface: absolute */
 .batch{border-top:1px solid var(--edge);margin-top:var(--space-3);padding-top:var(--space-3)}
 fieldset{border:0;padding:0;margin:0;min-width:0}
+.usage{display:flex;flex-wrap:wrap;justify-content:space-between;gap:var(--space-1);padding-block:var(--space-2);border-block:1px solid var(--edge)}
+.usage strong,.resume h3{color:var(--action)}
+.resume{border-left:3px solid var(--action);padding:var(--space-3);background:var(--surface)}
+.resume h3{font-size:var(--type-14);margin:0}
+.resume p{line-height:1.6;overflow-wrap:anywhere}
+.resume p:last-child{margin-bottom:0}
+.resume button{width:100%;margin:var(--space-1) 0;white-space:normal}
 .pick svg{vertical-align:middle;margin-right:var(--space-2);color:var(--action)}
 .pick input{font-size:var(--type-13);padding:var(--space-2)}
 p{font-size:var(--type-13);margin:var(--space-2) 0 var(--space-3)}

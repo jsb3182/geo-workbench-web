@@ -13,7 +13,7 @@ import MapView from './features/map/MapView.vue'
 import {xy,sample,center,feature,type XY} from './core/geo'
 import {request} from './api/client'
 import {parseParcels} from './features/parcels/parcels'
-import {publicQueries,validKey,addressLookup,placeLookup,dataLookup,polygonFilter} from './api/vworld'
+import {publicQueries,publicBatchLimit,publicRemaining,validKey,addressLookup,placeLookup,dataLookup,polygonFilter} from './api/vworld'
 const props=defineProps<{sharedKey?:string}>()
 const shared=props.sharedKey||''
 const three=ref(false)
@@ -46,8 +46,17 @@ const sidebar=ref(window.innerWidth>=720),drawer=ref(false),busy=ref(false),mess
 const features=ref<Feature[]>(shared?[]:sample),location=ref<XY>(),mouse=ref<XY>([200000,600000]),zoom=ref(16.65)
 const input=ref(!shared&&import.meta.env.VITE_DEMO==='true'?'수림동 4-1':''),type=ref('ROAD'),geo=ref<any>(),converted=ref(''),coords=ref('127, 38'),from=ref(4326),to=ref(5186)
 const inBatch=computed(()=>tab.value===0&&sub.value==='파일 일괄')
-const batchOpened=ref(false)
-watch(inBatch,on=>{if(on)batchOpened.value=true})
+const batchOpened=ref(false),batchKind=ref('ROAD')
+watch(inBatch,on=>{
+  if(on&&!batchOpened.value){
+    batchKind.value=type.value==='PARCEL'?'PARCEL':'ROAD'
+    batchOpened.value=true
+  }
+})
+const addressKind=computed({
+  get:()=>inBatch.value?batchKind.value:type.value,
+  set:value=>{if(inBatch.value)batchKind.value=value;else type.value=value}
+})
 const district=ref(shared?'':'9900010100'),lots=ref(shared?'':'4-1~3'),pnu=ref<string[]>([])
 const areaCode=ref('')
 const fmt=ref('gpkg'),epsg=ref(5186),layer=ref('LP_PA_CBND_BUBUN'),scope=ref('지도 영역'),files=ref<string[]>([]),localFile=ref('')
@@ -69,7 +78,7 @@ const parcelRows=(id:string)=>parcels.value.filter(f=>f.properties?.pnu===id)
 const selected=computed(()=>tab.value===1?parcels.value[0]?.properties?.pnu:undefined)
 const real=computed(()=>mode.value!=='예제')
 watch(publicQueries,n=>{
-  if(n===20)warning.value='이 탭에서 공용 키로 20회 조회했습니다. 대량 조회는 열쇠 버튼에서 개인 키를 설정하세요.'
+  if(n===publicBatchLimit)warning.value='이 탭의 공용 키 일괄 조회 한도에 도달했습니다. 열쇠 버튼에서 개인 키를 설정하세요.'
 })
 const api=(path:string,body?:unknown)=>request(path,body,key.value===shared?'':key.value)
 let revision=0
@@ -173,7 +182,8 @@ function closeKey(){
   draft.value='';keyError.value='';pendingMode=''
 }
 function applyKey(){
-  const value=draft.value.trim()
+  const inputKey=draft.value.trim()
+  const value=inputKey.toLowerCase()===shared.toLowerCase()?shared:inputKey
   if(value&&!validKey(value)){keyError.value='인증키 형식을 확인하세요.';return}
   if(key.value===shared&&value&&value!==shared)warning.value=''
   key.value=value||shared
@@ -424,7 +434,7 @@ onMounted(async()=>{
           <output v-if="converted">{{converted}}</output>
         </template>
         <template v-else>
-          <div class="radios"><label><input type="radio" v-model="type" value="ROAD">도로명주소</label><label><input type="radio" v-model="type" value="PARCEL">지번주소</label><label v-if="real&&sub==='단건 조회'"><input type="radio" v-model="type" value="PLACE">장소명</label></div>
+          <div class="radios"><label><input type="radio" v-model="addressKind" value="ROAD">도로명주소</label><label><input type="radio" v-model="addressKind" value="PARCEL">지번주소</label><label v-if="real&&sub==='단건 조회'"><input type="radio" v-model="addressKind" value="PLACE">장소명</label></div>
           <template v-if="sub==='단건 조회'">
             <form @submit.prevent="run(()=>locate())"><input :aria-label="type==='PLACE'?'장소':'주소'" v-model="input" :placeholder="type==='PLACE'?'예) 서울시청':offline&&!real?'수림동 4-1':'조회할 주소를 입력하세요'"><button class="primary"><Search/>{{type==='PLACE'?'장소 검색':'주소 검색'}}</button></form>
             <div v-if="places.length" class="places">
@@ -451,7 +461,7 @@ onMounted(async()=>{
 
         </template>
       </template>
-      <BatchPanel v-if="batchOpened" v-show="inBatch" :active="inBatch&&!statsMode" :real="real" :kind="type" :token="key"
+      <BatchPanel v-if="batchOpened" v-show="inBatch" :active="inBatch&&!statsMode" :real="real" :kind="batchKind" :token="key"
         :shared="!!shared&&key===shared" :district="district" :sources="batchSources" @draw="drawBatch" @focus="focusBatch"
         @snap="tool(3)" @parcels="tool(1)"/>
       <template v-if="tab===1">
@@ -521,7 +531,7 @@ onMounted(async()=>{
     <div class="heading"><h2>브이월드 인증키</h2><button aria-label="설정 닫기" @click="closeKey"><X/></button></div>
     <input type="password" v-model="draft" aria-label="인증키" placeholder="개인 인증키" autocomplete="off" @keyup.enter="applyKey">
     <p role="alert" v-if="keyError">{{keyError}}</p>
-    <p v-if="shared">이 탭의 공용 키 조회 {{publicQueries.toLocaleString('ko-KR')}}회 · 배경지도 제외</p>
+    <p v-if="shared">이 탭의 공용 키 조회 {{publicQueries.toLocaleString('ko-KR')}}회 · 일괄 조회 잔여 {{publicRemaining}}회 / {{publicBatchLimit}}회 · 배경지도 제외</p>
     <p>{{shared?'비워 두고 적용하면 등록된 공용 키를 사용합니다.':''}} 개인 키는 탭을 새로고침하면 지워집니다.</p>
     <button class="primary" @click="applyKey">적용</button>
   </div>
