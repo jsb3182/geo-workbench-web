@@ -3,8 +3,11 @@ dialog.loaded{width:min(710px,calc(100vw - 24px))}
 dialog.mapped{width:min(1080px,calc(100vw - 24px))}
 dialog[open]{display:flex;flex-direction:column}
 dialog::backdrop{background:var(--scrim)}
-.heading,.file,.origin,.map-choice,.privacy,.summary,h2,.summary strong{display:flex;align-items:center;gap:var(--space-2)}
-.heading,.privacy,.file,.origin,.map-choice{justify-content:space-between}
+.heading,.file,.origin,.buttons,.privacy,.summary,h2,.summary strong{display:flex;align-items:center;gap:var(--space-2)}
+.heading,.privacy,.file,.origin{justify-content:space-between}
+.restore{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:0 var(--space-2)}
+.buttons{grid-column:2;grid-row:1/3}
+.restore p{grid-column:1}
 .heading,.privacy{padding:var(--space-3) var(--space-5);flex:none}
 .heading{border-bottom:1px solid var(--edge)}
 .heading button{padding:var(--space-2);border:0}
@@ -14,7 +17,7 @@ h2 svg,.summary strong{color:var(--action)}
 .file div,.origin div{min-width:0}
 .file b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .file strong{font-size:var(--type-16)}
-.file button,.map-choice button{width:auto;flex:none}
+.file button,.buttons button{width:auto;flex:none}
 p{margin:0}
 .file p{margin-top:var(--space-1);max-width:34ch}
 .privacy,.origin span,p,small{font-size:var(--type-13);color:var(--secondary)}
@@ -43,11 +46,13 @@ tbody button{padding:0;white-space:normal;border:0;background:transparent;text-a
 @media(max-width:560px){
   .heading,.privacy,.body{padding:var(--space-3)}
   .body{gap:var(--space-3)}
-  .file,.map-choice,.origin{flex-direction:column;align-items:stretch}
-  .mapped .file,.mapped .map-choice,.mapped .origin{flex-direction:row;align-items:center}
+  .file,.origin{flex-direction:column;align-items:stretch}
+  .restore{display:block}
+  .buttons{margin-top:var(--space-2);flex-wrap:wrap;gap:var(--space-1)}
+  .buttons button{flex:1;min-height:40px;padding-inline:var(--space-2);font-size:var(--type-13);gap:var(--space-1)}
+  .mapped .file,.mapped .origin{flex-direction:row;align-items:center}
   .mapped .file p,.mapped .origin p{display:none}
-  .mapped .map-choice p{font-size:var(--type-12)}
-  .mapped .map-choice{justify-content:flex-end}
+  .mapped .restore p{font-size:var(--type-12)}
   .file p{max-width:none}
   .summary{font-size:var(--type-13);gap:var(--space-1) var(--space-3)}
   .summary strong{width:100%}
