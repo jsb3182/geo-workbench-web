@@ -180,6 +180,8 @@ Node 24에서 `npm ci`, `npm run dev`로 실행한다. 개발용 API는 로컬 1
 
 **44단계**에서는 [저장 파일 검수](https://geo-workbench-33r.pages.dev/guides/spatial-analysis/#history-file-check)로 43단계에서 받은 GeoPackage와 엑셀을 다시 연다. 현재 회차·유형의 전체 선택 목록에 맞춰 누락·중복·건수 불일치와 목록 밖 항목을 찾는다. 원본 행이 없는 항목은 시트·그룹·오류 유형으로 구분한다. 두 종류가 모두 있으면 함께 고른다. 검수 결과는 선택·회차·유형을 바꾸면 지워진다. 원본을 자동 수정하지 않는다.
 
+**46단계**에서는 [검수 프로젝트](https://geo-workbench-33r.pages.dev/guides/spatial-analysis/#snap-project)를 내 기기에 저장한다. 원본 경계를 다시 열고 `.gwp.json`을 선택하면 레이어 순서·표시·좌표계, 검사 조건, 속성표 선택, 그룹별 엑셀 대조와 수정 이력을 복원한다. 원본 파일 내용이 달라졌거나 중복되면 연결하지 않는다. 보정본과 분석 결과는 별도로 저장한다.
+
 **45단계**에서는 [차이 사유와 원본 필지 확인](https://geo-workbench-33r.pages.dev/guides/spatial-analysis/#history-differences)에서 검수 차이를 사유별로 걸러 본다. 원본 연결이 확인된 필지만 지도로 이동할 수 있다. **차이 엑셀 저장**은 조회에 해당하는 모든 페이지를 한 시트에 저장한다. 한 항목이 여러 사유에 걸릴 수 있어 차이 수와 필지 수가 다를 수 있다.
 
 [필지별 보기에서 이력 저장](https://geo-workbench-33r.pages.dev/guides/spatial-analysis/#selected-history)을 참고한다. 원본 행 또는 도형 없는 항목을 체크하고 **선택 이력 엑셀 저장**을 누르면 `그룹-선택-이력.xlsx`를 받는다. 검색과 페이지 이동으로 가려진 선택도 모든 회차를 포함한다. **선택 이력만**을 켜면 기존 조회 조건을 풀어 선택 범위를 확인할 수 있다. **수정 이력 엑셀 저장**은 기존대로 전체 이력을 저장한다.
