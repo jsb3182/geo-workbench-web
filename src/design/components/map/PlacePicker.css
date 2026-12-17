@@ -1,4 +1,4 @@
-dialog{width:min(900px,calc(100vw - 32px));height:min(644px,calc(100dvh - 32px));max-width:none;max-height:none;padding:0;border:1px solid var(--edge);border-radius:6px;background:var(--paper);color:var(--ink)}
+dialog{width:min(900px,calc(100vw - 32px));height:min(698px,calc(100dvh - 32px));max-width:none;max-height:none;padding:0;border:1px solid var(--edge);border-radius:6px;background:var(--paper);color:var(--ink)}
 dialog[open]{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(200px,1fr) auto auto}
 dialog::backdrop{background:var(--scrim)}
 .title,.actions,.summary,.map-head,h2{display:flex;align-items:center;gap:var(--space-2)}
@@ -48,18 +48,57 @@ li+li{border-top:1px solid var(--edge)}
 .actions button{width:auto;min-height:40px;flex:none;padding-inline:var(--space-5)}
 .primary:disabled{border-color:var(--edge)}
 .primary:enabled:hover{color:var(--paper);background:var(--hover)}
+.summary{margin-left:auto}
+.compare-toggle{flex:none;min-height:40px}
+.compare-toggle:enabled,.save[aria-pressed=true]{color:var(--action);border-color:var(--action)}
+.compare-toggle svg,.save svg,.compare-tools svg{width:18px;height:18px}
+form.expanded{grid-template-columns:minmax(0,5fr) minmax(0,5fr) minmax(0,5fr) auto auto}
+.pickable{position:relative}
+.pickable .place{padding-right:54px}
+.save{position:absolute;top:var(--space-2);right:var(--space-2);width:40px;min-height:40px;padding:0}
+.save[aria-pressed=true] svg{fill:currentColor}
+.assign,.compare-tools{display:flex;align-items:center;gap:var(--space-2)}
+.assign{padding:0 var(--space-3) var(--space-3) 50px}
+.assign button{min-height:38px;flex:1}
+.compare-tools{padding:var(--space-3) var(--space-4);background:var(--surface);border-bottom:1px solid var(--edge)}
+.compare-tools button{min-height:40px}
+.compare-tools button:last-child{margin-left:auto}
+.terminal{font-weight:700;padding:var(--space-2) var(--space-3);border-radius:var(--control-radius)}
+.terminal.from,.assign .from[aria-pressed=true],.viewport :deep(.place-pin[data-role=start]){color:var(--paper);background:var(--action);border-color:var(--action)}
+.terminal.to,.assign .to[aria-pressed=true],.viewport :deep(.place-pin[data-role=end]){color:var(--paper);background:#006b57;border-color:#006b57}
+.viewport :deep(.place-pin[data-role=start]),.viewport :deep(.place-pin[data-role=end]){border-color:var(--paper);width:44px;z-index:1}
+.comparison{font-weight:700;min-height:46px}
+@media(min-width:661px) and (max-width:860px){
+  form.expanded label{display:grid;gap:var(--space-1)}
+}
 @media(max-width:660px){
+  .title{grid-template-columns:minmax(0,1fr) auto}
+  h2{font-size:var(--type-16);gap:var(--space-1)}
+  h2 svg{width:17px}
+  .summary{margin:0;grid-column:1/-1;font-size:var(--type-12)}
+  .compare-toggle{grid-column:2;grid-row:1;min-height:36px;padding-inline:var(--space-2);gap:var(--space-1);font-size:var(--type-13)}
+  form.expanded{grid-template-columns:repeat(2,minmax(0,1fr))}
+  form.expanded .keyword{display:flex;grid-column:1/-1;gap:var(--space-2)}
+  .save{right:var(--space-1)}
+  .pickable .place{padding-right:46px}
+  .assign{padding:0 var(--space-2) var(--space-2) 37px}
+  .compare-tools{padding:var(--space-2);gap:var(--space-1)}
+  .compare-tools button{width:40px;padding:0}
+  .terminal{font-size:var(--type-13);padding-inline:var(--space-2)}
+  .compare-tools button span{display:none}
+  .pagination.comparison{min-height:42px;justify-content:center}
+
   dialog{width:calc(100vw - 16px);height:min(740px,calc(100dvh - 16px))}
-  dialog[open]{grid-template-rows:auto auto minmax(272px,1fr) auto auto}
+  dialog[open]{grid-template-rows:auto auto minmax(246px,1fr) auto auto}
   .title,.actions{padding:var(--space-2) var(--space-3)}
-  .title{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-1)}
+  .title{display:grid;gap:var(--space-1)}
   .filter{padding:var(--space-2) var(--space-3)}
   form{grid-template-columns:repeat(2,minmax(0,1fr))}
   label{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-1);font-size:var(--type-13)}
   select,input{padding-inline:var(--space-2)}
   .pagination{justify-content:space-between;gap:var(--space-1);padding:var(--space-1) var(--space-2);font-size:var(--type-13)}
   .pagination button{min-width:60px;min-height:40px;padding-inline:var(--space-1)}
-  .options{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(164px,42%) minmax(0,1fr)}
+  .options{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(136px,42%) minmax(0,1fr)}
   .preview{grid-row:1;border:0;border-bottom:1px solid var(--edge)}
   .map-head,.summary,.actions span,.preview p{font-size:var(--type-12)}
   .map-head{padding-block:2px}
