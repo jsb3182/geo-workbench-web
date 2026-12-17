@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,onBeforeUnmount,onMounted,ref,watch} from 'vue'
-import {ArrowLeftRight,Bookmark,Check,ChevronLeft,ChevronRight,MapPin,Scan,Trash2,ArrowLeft} from 'lucide-vue-next'
+import {ArrowLeftRight,Bookmark,Check,ChevronLeft,ChevronRight,Download,MapPin,Scan,Trash2,ArrowLeft} from 'lucide-vue-next'
 import maplibre from 'maplibre-gl'
 import {provinces} from './placeRegion'
 import type {createRoadClient} from '../roads/roadClient'
@@ -21,6 +21,12 @@ const {rows:saved,start,end,pair,indexOf,add,remove,assign,swap,clear}=usePlaceC
 const comparing=ref(false)
 const distances=ref(false)
 const table=ref<InstanceType<typeof PlaceDistances>>()
+const coordinates=ref(false),saveError=ref('')
+function exportTable(){
+  saveError.value=''
+  try{table.value?.saveExcel(coordinates.value)}
+  catch{saveError.value='엑셀 파일을 만들지 못했습니다. 다시 시도하세요.'}
+}
 let overlay:ReturnType<typeof distanceOverlay>|undefined
 const rows=computed(()=>comparing.value?saved.value:current.value.rows)
 const distance=computed(()=>{
@@ -67,6 +73,8 @@ function closeTable(choose=false){
   const row=choice.value
   if(choose&&row)assign('end',row)
   distances.value=false
+  coordinates.value=false
+  saveError.value=''
   selected.value=-1
   overlay?.clear()
   updateRoles()
@@ -281,9 +289,16 @@ onBeforeUnmount(()=>{
         </button>
       </div>
       <div class="actions">
-        <span aria-live="polite">
+        <div v-if="distances" class="excel-controls">
+          <label title="출발지와 목적지의 경도·위도를 엑셀에 추가합니다.">
+            <input type="checkbox" v-model="coordinates" aria-describedby="excel-scope"/>좌표 포함
+          </label>
+          <button type="button" :disabled="!table||!!table.loading" @click="exportTable"><Download aria-hidden="true"/>엑셀 저장</button>
+          <small v-if="saveError" id="excel-scope" role="alert">{{saveError}}</small>
+          <small v-else id="excel-scope" role="status">{{table?.loading?'계산 후 저장':'장소명·주소 포함'}}</small>
+        </div>
+        <span v-else aria-live="polite">
           <button v-if="busy" type="button" @click="stop">조회 중단</button>
-          <template v-else-if="distances">표나 지도에서 목적지를 선택하세요.</template>
           <template v-else-if="comparing">창을 닫으면 관심 목록이 비워집니다.</template>
           <template v-else-if="dirty">지역 검색을 눌러 조건을 적용하세요.</template>
           <template v-else-if="allowTrip&&saved.length>=compareLimit">관심 장소는 최대 {{compareLimit}}곳입니다.</template>

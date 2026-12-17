@@ -2,6 +2,8 @@ import {expect,test,type Page} from '@playwright/test'
 import {gzipSync} from 'node:zlib'
 import {createHash} from 'node:crypto'
 import {setup} from './compareFixture'
+import {readFile} from 'node:fs/promises'
+import readXlsxFile from 'read-excel-file/universal-single-thread'
 
 // 1→2는 직선거리가 더 짧고 1→3은 도로가 더 짧다. 6은 도로가 멀고 12는 고립된 노드다.
 async function comparison(page:Page,slow=false,mobile=false){
@@ -38,6 +40,81 @@ async function comparison(page:Page,slow=false,mobile=false){
   const order=()=>results.evaluateAll(rows=>rows.map(r=>Number(r.getAttribute('data-number'))))
   return {...ui,table,results,order,show,loads:()=>loads,finish}
 }
+
+async function exportRows(page:Page,coordinates=false){
+  const dialog=page.getByRole('dialog',{name:'장소 선택'})
+  const save=dialog.getByRole('button',{name:'엑셀 저장',exact:true})
+  const [download]=await Promise.all([page.waitForEvent('download'),save.click()])
+  expect(download.suggestedFilename()).toBe(coordinates?'관심-장소-거리-비교-좌표포함.xlsx':'관심-장소-거리-비교.xlsx')
+  const bytes=await readFile(await download.path())
+  const [distances,criteria]=await readXlsxFile(bytes)
+  return {rows:distances.data.slice(1),header:distances.data[0],info:Object.fromEntries(criteria.data.slice(1))}
+}
+
+test('엑셀 저장은 정렬 순서와 지도 번호를 유지하고 좌표 포함을 따로 선택한다',async({page})=>{
+  const {action,dialog,results,order,loads,queries,leaks,show}=await comparison(page)
+  const coordinates=dialog.getByRole('checkbox',{name:'좌표 포함',exact:true})
+  await expect(coordinates).not.toBeChecked()
+  await action('도로 최단거리순 정렬').click()
+  await results.nth(1).getByRole('button').click()
+  const selected=dialog.locator('.place-pin[data-role=end]')
+  await expect(selected).toHaveText('도2')
+  const plain=await exportRows(page)
+  expect(plain.header).toHaveLength(9)
+  expect(plain.rows.map(r=>r[1])).toEqual(await order())
+  expect(plain.rows.map(r=>r[5])).toEqual([3200,3800,null,null])
+  expect(plain.rows[2][6]).toContain('1.5 km')
+  expect(plain.rows[3][6]).toContain('자동차 경로')
+  expect(plain.info['정렬 순서']).toBe('오름차순')
+  await expect(selected).toHaveText('도2')
+  await action('도로 최단거리순 정렬').click()
+  await coordinates.check()
+  const detailed=await exportRows(page,true)
+  expect(detailed.rows.map(r=>r[1])).toEqual(await order())
+  expect(detailed.rows[0].slice(9)).toEqual([127.01,36.01,127.02,36.02])
+  expect(detailed.rows[3].slice(9)).toEqual([127.01,36.01,127.12,36.12])
+  expect(detailed.info['정렬 순서']).toBe('내림차순')
+  await action('직선거리순 정렬').click()
+  await action('직선거리순 정렬').click()
+  await coordinates.uncheck()
+  const reverse=await exportRows(page)
+  expect(reverse.rows.map(r=>r[1])).toEqual([5,4,3,2])
+  expect(reverse.info['정렬 기준']).toBe('직선거리')
+  expect(reverse.header).toHaveLength(9)
+  await coordinates.check()
+  await action('비교 목록').click()
+  await show.click()
+  await expect(coordinates).not.toBeChecked()
+  await expect(action('엑셀 저장')).toBeEnabled()
+  expect(loads()).toBe(1)
+  expect(queries).toEqual(['중앙역 1','중앙역 2'])
+  expect(leaks).toEqual([])
+})
+
+test('작은 화면에서 계산 중 저장을 막고 중단 또는 실패는 빈 도로 칸과 사유를 저장한다',async({page})=>{
+  await page.setViewportSize({width:320,height:660})
+  const {dialog,action,finish,order,loads}=await comparison(page,true,true)
+  const save=action('엑셀 저장')
+  await expect.poll(loads).toBe(1)
+  await expect(save).toBeDisabled()
+  await action('도로 계산 중단').click()
+  await action('직선거리순 정렬').click()
+  await expect(save).toBeInViewport()
+  const partial=await exportRows(page)
+  expect(partial.rows.map(r=>r[1])).toEqual(await order())
+  for(const row of partial.rows){
+    expect(typeof row[4]).toBe('number')
+    expect(row.slice(5)).toEqual([null,'중단',null,null])
+  }
+  await page.route('**/roads/0.bin?*',r=>r.fulfill({body:'invalid'}))
+  finish()
+  await action('도로 다시 계산').click()
+  await expect(dialog.getByRole('alert')).toContainText('도로망')
+  const failed=await exportRows(page)
+  expect(failed.rows.every(r=>r[5]===null&&r[6]==='계산 불가')).toBe(true)
+  expect(await dialog.evaluate(d=>d.scrollWidth-d.clientWidth)).toBeLessThan(2)
+  await expect(action('도착지로 지정')).toBeVisible()
+})
 
 test('두 페이지 거리표의 직선과 도로 정렬은 독립적이고 미연결 행은 끝에 둔다',async({page})=>{
   const {table,results,order,action,loads,dialog,queries,leaks,endpoint,show}=await comparison(page)
