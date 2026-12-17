@@ -16,7 +16,7 @@ async function parcels(){
   const features=order.map((row,i)=>{
     const x=200000+i*10,y=600000
     const geometry=shape({type:'Polygon',coordinates:[[[x,y],[x+2,y],[x+2,y+4],[x,y+4],[x,y]]]})
-    return feature(geometry,{group_no:1,row_b:row,source_m2:8,area_m2:8,overlap_m2:4,ratio_pct:50,from_m:2,to_m:4})
+    return feature(geometry,{group_no:1,row_b:row,source_m2:8,area_m2:8,overlap_m2:4,ratio_pct:50,from_m:2,to_m:4,jibun:'가상리 9876-5432'})
   })
   return file('순서가 다른 필지.gpkg',geoPackage(await init(),features,5186))
 }
@@ -38,7 +38,8 @@ async function history(page:Page,base:ReturnType<typeof book>,status:string,revi
   await page.goto('./#snap')
   await button(page,'예제').click()
   await expect(page.locator('.map')).toHaveAttribute('data-ready','true')
-  await page.getByLabel('경계 파일').setInputFiles([await parcels(),base])
+  const source=await parcels()
+  await page.getByLabel('경계 파일').setInputFiles([source,base])
   const panel=page.getByRole('region',{name:'저장 그룹 복원'})
   await expect(panel).toContainText(status,{timeout:15000})
   const summary=panel.locator('details[aria-label="수정 이력"] summary')
@@ -52,7 +53,7 @@ async function history(page:Page,base:ReturnType<typeof book>,status:string,revi
   const drill=(name:string)=>tracks.getByRole('region',{name:name+' 해당 필지',exact:true})
   const detail=(round:number)=>tracks.getByRole('group',{name:round+'차 변화 상세',exact:true})
   const expand=(round:number)=>tracks.getByRole('button',{name:new RegExp('^'+round+'차 변화 상세 ')})
-  return {panel,tracks,drill,detail,expand,errors}
+  return {source,panel,tracks,drill,detail,expand,errors}
 }
 
 test('조회 조건을 유지한 채 회차별 필지를 5개씩 찾고 원본 행에 맞는 도형으로 이동한다',async({page})=>{
@@ -531,5 +532,72 @@ test('누락된 원본만 지도로 연결하고 목록 외·도형 없음과 �
   expect(await list.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThan(2)
   await tracks.getByLabel('원본 2행 이력 선택').uncheck()
   await expect(result).toBeHidden()
+  expect(errors).toEqual([])
+})
+
+async function savedProject(page:Page){
+  const all={C2:9,C3:9,C4:9,C5:9,C6:9,C7:9,C8:9,C9:9}
+  const state=await history(page,book(all),'불일치 8건',[book({...all,C3:8}),book(all)])
+  await button(state.tracks,'조회 결과 전체 선택').click()
+  await expect(state.tracks).toContainText('선택 8개')
+  await button(state.panel,'1번 그룹 표시').click()
+  const bytes=await savedFile(page,button(page,'프로젝트 저장'),/\.gwp\.json$/i)
+  const project=file('이어서 검수.gwp.json',bytes)
+  const area=page.getByRole('region',{name:'검수 프로젝트'})
+  const summary=state.panel.locator('details[aria-label="수정 이력"] summary')
+  async function restore(work:typeof project){
+    await area.getByLabel('프로젝트 파일',{exact:true}).setInputFiles(work)
+    await button(area,'프로젝트 복원').click()
+  }
+  // 같은 도형을 다시 생성해도 파일 내부 생성 시각이 달라질 수 있어 최초 바이트를 사용한다.
+  await page.reload()
+  await button(page,'예제').click()
+  await expect(page.locator('.map')).toHaveAttribute('data-ready','true')
+  return {...state,project,area,summary,restore}
+}
+
+test('프로젝트는 원본 자료를 싣지 않고 새로고침 후 필지 선택과 비교 이력을 복원한다',async({page})=>{
+  const {source,project,restore,summary,panel,tracks,errors}=await savedProject(page)
+  const data=JSON.stringify(JSON.parse(project.buffer.toString('utf8')))
+  expect(data).not.toMatch(/순서가 다른 필지|비교표\.xlsx|가상리 9876-5432|coordinates|group_value|SQLite format|200000,600000/)
+  await page.getByLabel('경계 파일').setInputFiles(source)
+  await expect(panel).toBeVisible()
+  await expect(summary).toHaveCount(0)
+  await restore(project)
+  await expect(button(panel,'1번 그룹 표시')).toHaveAttribute('aria-pressed','false')
+  await expect(summary).toContainText('수정 이력 2회')
+  await expect(summary).toContainText('최근 재발 1건')
+  if(!await button(panel,'필지별 보기').isVisible())await summary.click()
+  await button(panel,'필지별 보기').click()
+  await expect(tracks).toContainText('선택 8개')
+  await expect(tracks.getByLabel('원본 2행 이력 선택')).toBeChecked()
+  await button(tracks,'다음 필지 이력').click()
+  await expect(tracks.getByLabel('원본 18행 이력 선택')).toBeChecked()
+  await panel.getByLabel('수정본 엑셀 파일').setInputFiles(book())
+  await expect(summary).toContainText('수정 이력 3회')
+  await expect(summary).toContainText('최근 재발 0건')
+  expect(errors).toEqual([])
+})
+
+test('같은 이름의 다른 원본과 손상된 프로젝트를 거부해도 현재 검수 이력을 유지한다',async({page})=>{
+  const {source,project,restore,area,panel,summary,errors}=await savedProject(page)
+  const SQL=await init(),db=new SQL.Database(source.buffer)
+  try{
+    db.run("UPDATE gpkg_contents SET description='다른 검수 자료'")
+    await page.getByLabel('경계 파일').setInputFiles([file(source.name,db.export()),book()])
+  }finally{db.close()}
+  await expect(panel).toContainText('8필지 일치')
+  await panel.getByLabel('수정본 엑셀 파일').setInputFiles(book({C2:9}))
+  await expect(summary).toContainText('수정 이력 1회')
+  const alert=area.getByRole('alert')
+  await restore(project)
+  await expect(alert).toContainText('원본')
+  await expect(summary).toContainText('수정 이력 1회')
+  const message=await alert.innerText()
+  await restore(file(project.name,project.buffer.subarray(0,12)))
+  await expect(alert).not.toHaveText(message)
+  await expect(alert).toContainText('프로젝트')
+  await expect(summary).toContainText('수정 이력 1회')
+  await expect(panel).toBeVisible()
   expect(errors).toEqual([])
 })

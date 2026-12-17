@@ -14,7 +14,7 @@ import {tableKeys,maxLayers,bufferSpec,validDistance,overlayNames,type OverlayMo
 import type {Sheet,AnalysisSheet} from '../snap/snapLayers'
 
 const props=defineProps<{layers:Layer[],stack:Sheet[],selections:Record<number,number[]>,busy:boolean}>()
-const emit=defineEmits<{fit:[sheet:Sheet],extent:[rows:Feature[]],closeTable:[],table:[sheet:Sheet,row?:number],save:[layer:Layer,mode:OverlayMode],report:[task:Extract<Task,{action:'impactExcel'|'bandExcel'|'comparisonExcel'|'groupPackage'|'parcelExport'}>]}>()
+const emit=defineEmits<{working:[value:boolean],fit:[sheet:Sheet],extent:[rows:Feature[]],closeTable:[],table:[sheet:Sheet,row?:number],save:[layer:Layer,mode:OverlayMode],report:[task:Extract<Task,{action:'impactExcel'|'bandExcel'|'comparisonExcel'|'groupPackage'|'parcelExport'}>]}>()
 const overlays=defineModel<AnalysisSheet[]>({required:true})
 type Method=Exclude<OverlayMode,'ring'|'covered'|'partial'>
 const mode=ref<Method>(props.layers.length===1?'dissolve':'intersection')
@@ -220,7 +220,8 @@ function show(data:Exclude<Response,{error:string}>){
   overlays.value=comparing?[...sheets,...overlays.value]:sheets
   if(sheets.length)emit('extent',sheets.flatMap(s=>s.rows))
 }
-onBeforeUnmount(stop)
+watch(running,job=>emit('working',!!job),{flush:'sync'})
+onBeforeUnmount(()=>{stop();emit('working',false)})
 watch(()=>props.layers,(now,before)=>{
   if(footprint.value&&now.length>before.length&&before.every((layer,i)=>layer===now[i]))return
   clear()

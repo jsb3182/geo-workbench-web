@@ -1,3 +1,4 @@
+import {readProject,mismatched,invalid} from './snapProject'
 import {restoreGroups} from '../review/savedGroups'
 import {reviewPackage} from './snapArchive'
 import {comparisonWorkbook,parcelWorkbook} from '../analysis/bandSelection'
@@ -37,7 +38,23 @@ function mapped(output:Output){
 }
 
 let result:ReturnType<typeof inspect>|undefined
-self.onmessage=async({data:t}:MessageEvent<Task>)=>{
+type ProjectTask={action:'project',file:File,layers:Layer[]}
+self.onmessage=async({data:t}:MessageEvent<Task|ProjectTask>)=>{
+  if(t.action==='project'){
+    try{
+      const project=await readProject(t.file,t.layers)
+      const maps=project.sheets.map(s=>{
+        const layer={...t.layers.find(l=>l.projectId===s.id)!,crs:s.crs}
+        const rows=display(layer)
+        if(rows.length!==s.count)throw Error()
+        const stats=s.hidden===null?undefined:restoreGroups(layer)
+        if(s.hidden?.some(no=>!stats?.groups.some(g=>g.no===no)))throw Error()
+        return {rows,stats}
+      })
+      self.postMessage({project,maps})
+    }catch(e){self.postMessage({error:e instanceof Error&&e.message===mismatched?mismatched:invalid})}
+    return
+  }
   try{
     if(t.action==='read'){
       const books=t.files.filter(f=>/\.xlsx$/i.test(f.name))

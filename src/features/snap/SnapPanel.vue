@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import {computed,ref,shallowRef,onBeforeUnmount,nextTick,markRaw} from 'vue'
+import {computed,ref,shallowRef,shallowReactive,onBeforeUnmount,nextTick,markRaw} from 'vue'
 import {FileUp,X,ScanLine,TriangleAlert,ChevronRight,Check,LocateFixed,Eye,EyeOff,ArrowUp,ArrowDown,GripVertical,ScanSearch,Table2} from 'lucide-vue-next'
+import SnapProject from './SnapProject.vue'
 import SnapCompare from './SnapCompare.vue'
 import {downloadFile} from './downloadFile'
 import {originalFace,groupColors} from '../analysis/bandSelection'
 import {connectedFace,highlightSheet} from '../review/historyMap'
+import type {ProjectWork} from './snapProject'
 import type {GroupReport} from '../review/useGroupReview'
 import SavedGroupsPanel from '../review/SavedGroupsPanel.vue'
 import type {SavedGroups} from '../review/savedGroups'
@@ -19,6 +21,8 @@ const props=defineProps<{local:boolean,offline:boolean,active:boolean}>()
 const emit=defineEmits<{openTable:[],fit:[rows:Feature[],reveal?:boolean],draw:[rows:Feature[],zoom?:Feature],save:[record:{issues:number,sync:boolean,afterArea:number}]}>()
 const layers=shallowRef<Layer[]>([])
 const stack=ref<Sheet[]>([])
+const projectEpoch=ref(0),projectBusy=ref(false),analysisBusy=ref(false)
+const groupWork=shallowReactive(new WeakSet<Sheet>())
 const moving=ref(-1)
 const comparing=ref(false)
 const jump=ref<{row:number}>()
@@ -86,7 +90,7 @@ function reviewFace(s:Sheet,face?:number){
   openTable(s,face+1)
 }
 function pickFace(id:number){
-  if(!sheet.value?.rows[id])return
+  if(projectBusy.value||!sheet.value?.rows[id])return
   chosen.value=chosen.value.includes(id)?chosen.value.filter(n=>n!==id):[...chosen.value,id]
 }
 function zoomChosen(){
@@ -146,6 +150,21 @@ function resetSession(keepBuffer=false){
   note.value=''
   anchor.value=-1
 }
+function restoreProject(work:ProjectWork){
+  cancel()
+  resetSession()
+  comparing.value=false
+  moving.value=-1
+  projectEpoch.value++
+  layers.value=work.layers
+  stack.value=work.stack
+  selections.value=work.selections
+  scope.value=work.scope
+  sync.value=work.sync
+  cm.value=work.cm
+  anchor.value=work.anchor
+  fitVisible()
+}
 function decision(state:string){
   const f=report.value!.findings[selected.value]
   return [state,f.type,label(f.a),label(f.b),String(cm.value),String(f.distance),String(f.area),
@@ -169,7 +188,7 @@ function apply(edits:Edit[],undo=false){
       count+=vertices(e.geometry)-vertices(faces[e.row])
       faces[e.row]=e.geometry
     }
-    return {...l,faces,vertices:count}
+    return {...l,faces,vertices:count,projectEdits:(l.projectEdits??0)+(undo?-1:1)}
   })
   if(!props.local&&next.reduce((n,l)=>n+(l.vertices||0),0)>webBudget.vertices){
     error.value='보정 후 정점 수가 웹 한도인 40만 개를 초과합니다.'
@@ -222,7 +241,7 @@ function saveGroupFile(bytes:Uint8Array,report:GroupReport){
 function saveFile(bytes:Uint8Array,format:Format,selection=false,overlayMode?:OverlayMode,reportType?:keyof typeof reportNames){
   const name=overlayMode==='intersection'?'교차영역':overlayMode&&overlayNames[overlayMode]
   const filename=reportType?reportNames[reportType]+'.'+format:name?name+'.gpkg':
-    '경계검수-'+(selection?'선택객체':history.value.length?'보정본':'검토본')+'.'+(format==='shp'?'zip':format)
+    '경계검수-'+(selection?'선택객체':layers.value.some(l=>l.projectEdits)?'보정본':'검토본')+'.'+(format==='shp'?'zip':format)
   downloadFile(bytes,filename)
 }
 const pageSize=25
@@ -393,7 +412,7 @@ function inspect(){
   const sample={name:'예제',crs:'5186',source:{size:0},faces:[square(199951,200000),square(200000.03,200049)]}
   runInspection(example.value?[sample]:layers.value)
 }
-function demo(){overlays.value=[];example.value=true;inspect()}
+function demo(){if(projectBusy.value)return;overlays.value=[];example.value=true;inspect()}
 // 면 번호가 있는 원본 행만 지도 좌표와 연결한다. 빈 도형 뒤에서도 속성 행이 밀리지 않는다.
 const joinSources=computed(()=>layers.value.map((l,i)=>{
   const mapRows=stack.value.find(s=>s.index===i)?.rows
@@ -409,7 +428,7 @@ const joinSources=computed(()=>layers.value.map((l,i)=>{
 defineExpose({demo,restore,display,pickFace,joinSources})
 </script>
 <template>
-  <section class="snap" aria-label="국소 스냅 검수">
+  <section class="snap" :inert="projectBusy" aria-label="국소 스냅 검수">
     <div class="heading"><h1>국소 스냅 검수</h1><span class="counter" aria-label="레이어 수">{{layers.length}} / {{maxLayers}}</span></div>
     <button class="drop" :class="{drag}" :disabled="!!busy" @click="picker?.click()" @dragover.prevent="drag=true" @dragleave="drag=false" @drop.prevent="add($event.dataTransfer?.files||null)">
       <FileUp/><strong>레이어 추가</strong><span>GeoJSON, SHP, ZIP, GeoPackage</span>
@@ -417,6 +436,7 @@ defineExpose({demo,restore,display,pickFace,joinSources})
     <input hidden ref="picker" type="file" aria-label="경계 파일" multiple accept=".json,.geojson,.shp,.shx,.dbf,.prj,.qpj,.cpg,.sbn,.sbx,.qix,.xml,.zip,.gpkg,.xlsx" @change="add(picker?.files||null)">
     <p v-if="!layers.length&&!example" class="help">면 레이어를 최대 8개까지 선택하거나 끌어 놓으세요. .shp와 같은 이름의 .prj를 함께 선택하면 좌표계를 읽습니다.</p>
     <p v-if="!layers.length&&!example" class="help">저장한 그룹 GeoPackage를 열면 통계를 복원합니다. 비교 엑셀(.xlsx)도 함께 선택할 수 있습니다.</p>
+    <p v-if="!layers.length&&!example" class="help">검수를 이어가려면 원본 경계를 먼저 열고 프로젝트 파일(.gwp.json)을 선택하세요.</p>
     <p class="help">파일은 브라우저에서만 처리합니다.{{local?'':' 압축 해제 후 합계 20MB, 면 2만 건, 정점 40만 개까지 지원합니다.'}}</p>
     <p ref="alert" role="alert" v-if="error">{{error}}</p>
     <div v-if="example" class="demo-note">
@@ -424,16 +444,18 @@ defineExpose({demo,restore,display,pickFace,joinSources})
       <button class="back-to-layers" :disabled="!!busy" @click="cancel">내 레이어로 돌아가기</button>
     </div>
     <template v-else-if="layers.length">
+      <SnapProject :layers="layers" :stack="stack" :selections="selections" :scope="scope" :cm="cm" :sync="sync" :anchor="anchor"
+        :busy="!!busy||analysisBusy||stack.some(s=>s.saved?.book||groupWork.has(s))" @working="projectBusy=$event" @restore="restoreProject"/>
       <div class="heading">
         <h2>검사 레이어</h2>
         <button class="link" :disabled="!!busy" @click="remove()">전체 삭제</button>
       </div>
       <Teleport defer to="article">
-        <SnapTable v-if="active&&sheet" :key="table" :jump="jump" :layer="layers[table]" :selected="chosen" :busy="busy" :error="error"
+        <SnapTable v-if="active&&sheet" :inert="projectBusy" :key="table" :jump="jump" :layer="layers[table]" :selected="chosen" :busy="busy" :error="error"
           :projected="!!sheet.rows.length" :available="sheet.shown&&sheet.transparency<100&&!!sheet.rows.length" @close="closeTable" @select="ids=>chosen=ids" @zoom="zoomChosen" @save="saveChosen"/>
       </Teleport>
       <div class="layer-list">
-        <div class="layer" v-for="(s,pos) in stack" :key="layers[s.index].name"
+        <div class="layer" v-for="(s,pos) in stack" :key="projectEpoch+'-'+layers[s.index].name"
           @dragover.prevent @drop.prevent="move(moving,pos)" :class="{moving:moving===pos}">
           <div class="layer-title">
             <span draggable="true" @dragstart="moving=pos" @dragend="moving=-1" title="끌어서 순서 변경"><GripVertical/></span>
@@ -460,16 +482,16 @@ defineExpose({demo,restore,display,pickFace,joinSources})
           <span v-if="layers[s.index].crs&&!s.rows.length&&!busy">지도에 표시할 수 없습니다. 좌표계를 확인하세요.</span>
         </div>
       </div>
-      <template v-for="s in stack" :key="layers[s.index].name">
+      <template v-for="s in stack" :key="projectEpoch+'-'+layers[s.index].name">
         <SavedGroupsPanel v-if="s.saved" v-model="s.saved.hidden" v-model:review="s.saved.review" :layer="layers[s.index]"
           :saved="s.saved.stats" :book="s.saved.book" :visible="s.shown&&s.transparency<100"
           :highlighted="highlight?.index===s.index" @highlight="faces=>highlightFaces(s,faces)"
           @consumed="s.saved.book=undefined" @zoom="locate(s)" @jump="face=>reviewFace(s,face)"
-          @download="saveGroupFile"/>
+          @working="value=>value?groupWork.add(s):groupWork.delete(s)" @download="saveGroupFile"/>
       </template>
       <p class="help">위쪽 레이어를 앞에 그립니다. 숨긴 면도 검사와 전체 저장에 포함됩니다.</p>
       <p class="help" v-if="layers.some(l=>!l.crs)">좌표계 정보가 없는 레이어의 좌표계 코드를 선택하세요.</p>
-      <SnapIntersection v-if="layers.length" v-model="overlays" :layers="layers" :stack="stack"
+      <SnapIntersection :key="projectEpoch" @working="analysisBusy=$event" v-if="layers.length" v-model="overlays" :layers="layers" :stack="stack"
         :selections="selections" :busy="!!busy" @fit="locate" @extent="rows=>{highlight=undefined;emit('fit',rows,true)}" @table="openTable" @close-table="closeTable"
         @report="send" @save="(layer,overlayMode)=>send({action:'export',format:'gpkg',overlayMode,layers:[layer],log:[]})"/>
       <label>검사 범위<select v-model="scope" @change="clearResult" :disabled="!!busy">

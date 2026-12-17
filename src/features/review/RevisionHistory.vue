@@ -4,13 +4,18 @@ import {ChevronLeft,ChevronRight,Download,LocateFixed} from 'lucide-vue-next'
 import type {Revision,HistoryState} from './revisionHistory'
 import ParcelHistory from './ParcelHistory.vue'
 import {parcelHistory,type ParcelTrack} from './parcelHistory'
-import {emptySelection} from './historySelection'
+import {emptySelection,type HistorySelection} from './historySelection'
+import type {ParcelSelection} from './useGroupReview'
 
-const props=defineProps<{steps:Revision[],busy:boolean}>()
-const emit=defineEmits<{save:[tracks?:ParcelTrack[]],clear:[],collapse:[],jump:[face:number]}>()
+const props=defineProps<{steps:Revision[],busy:boolean,parcels?:ParcelSelection}>()
+const emit=defineEmits<{select:[parcels:ParcelSelection],save:[tracks?:ParcelTrack[]],clear:[],collapse:[],jump:[face:number]}>()
 // 보기 방식을 바꿔도 같은 항목을 가리키도록 이력과 선택을 함께 유지한다.
-const tracks=computed(()=>parcelHistory(props.steps))
-const selection=shallowRef(emptySelection())
+const tracks=computed(()=>props.parcels?.tracks??parcelHistory(props.steps))
+const selection=shallowRef(props.parcels?.selection??emptySelection())
+function select(value:HistorySelection){
+  selection.value=value
+  emit('select',{tracks:tracks.value,selection:value})
+}
 const number=ref(props.steps.length),filter=ref<HistoryState|''>('')
 const confirming=ref(false),page=ref(0)
 const byParcel=ref(false),startRow=ref<number>()
@@ -30,7 +35,7 @@ watch(()=>props.steps,()=>{
   number.value=props.steps.length
   filter.value=''
   page.value=0
-  selection.value=emptySelection()
+  selection.value=props.parcels?.selection??emptySelection()
 })
 watch([number,filter],()=>page.value=0)
 watch([number,filter,byParcel,()=>props.busy],()=>confirming.value=false)
@@ -44,7 +49,7 @@ watch([number,filter,byParcel,()=>props.busy],()=>confirming.value=false)
         <button :aria-pressed="!byParcel" @click="byParcel=false">회차별 보기</button>
         <button :aria-pressed="byParcel" @click="!byParcel&&showParcels()">필지별 보기</button>
       </div>
-      <ParcelHistory v-if="byParcel" v-model:selection="selection" :tracks="tracks" :rounds="steps.length" :start-row="startRow" :busy="busy"
+      <ParcelHistory v-if="byParcel" :selection="selection" @update:selection="select" :tracks="tracks" :rounds="steps.length" :start-row="startRow" :busy="busy"
         @jump="face=>emit('jump',face)" @save="emit('save',$event)"/>
       <template v-else>
         <div class="row">
