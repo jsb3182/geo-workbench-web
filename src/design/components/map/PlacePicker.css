@@ -111,3 +111,33 @@ form.expanded{grid-template-columns:minmax(0,5fr) minmax(0,5fr) minmax(0,5fr) au
 .options.fallback{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
 .fallback .preview{grid-row:1;border:0}
 .fallback p{background:var(--surface);border-top:0;border-bottom:1px solid var(--edge)}
+dialog.wide{width:min(1100px,calc(100vw - 32px))}
+.wide .options:not(.fallback){grid-template-columns:minmax(0,48fr) minmax(0,52fr)}
+.origin,.distance-note,.key-lines{display:flex;align-items:center;gap:var(--space-2);color:var(--secondary)}
+.origin,.distance-note{padding:var(--space-3) var(--space-4)}
+.origin{background:var(--surface);border-bottom:1px solid var(--edge)}
+.origin .terminal{flex:none}
+.origin strong,.distance-note b{color:var(--ink)}
+.origin strong,.origin span:last-child,.distance-note b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.distance-note{border-top:1px solid var(--edge);font-size:var(--type-13)}
+.distance-note span{flex:none}
+.key-lines{flex-wrap:wrap;justify-content:center;gap:var(--space-2);background:var(--paper);padding:var(--space-2);font-size:var(--type-12)}
+.key-lines span:before{display:inline-block;content:"";width:23px;vertical-align:middle;margin-right:var(--space-1);border-top:3px dashed var(--action)}
+.key-lines span+span:before{border-top:4px solid #007548}
+.key-lines a{color:var(--secondary)}
+.comparison button{flex:none;border-color:var(--action);color:var(--action);padding-inline:var(--space-3)}
+.comparison button:disabled{color:var(--secondary);border-color:var(--edge)}
+@media(max-width:660px){
+  dialog.wide{width:calc(100vw - 16px)}
+  .wide .options:not(.fallback){grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(198px,47%) minmax(152px,1fr)}
+  dialog.wide[open]{grid-template-rows:auto auto minmax(350px,1fr) auto auto}
+  .wide .summary,.wide .actions span{display:none}
+  .wide .viewport :deep(.place-pin){width:27px;height:27px;font-size:var(--type-12)}
+  .wide .viewport :deep(.place-pin[data-role=start]),.wide .viewport :deep(.place-pin[data-role=end]){width:36px}
+  .origin,.distance-note{padding:var(--space-2);font-size:var(--type-12)}
+  .origin span:last-child{display:none}
+  .key-lines{font-size:11px;padding:var(--space-1);gap:4px}
+  .key-lines span:before{width:16px}
+  .distance-note{display:grid;grid-template-columns:minmax(0,1fr);gap:2px}
+  .comparison span{white-space:normal}
+}

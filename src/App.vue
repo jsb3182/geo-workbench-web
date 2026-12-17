@@ -11,6 +11,7 @@ import RoadContext from './features/roads/RoadContext.vue'
 import RouteChat from './features/roads/RouteChat.vue'
 import MapView from './features/map/MapView.vue'
 import PlacePicker from './features/map/PlacePicker.vue'
+import {createRoadClient} from './features/roads/roadClient'
 import {usePlaceChoice} from './features/map/placeChoice'
 import {xy,sample,center,feature,type XY} from './core/geo'
 import {request} from './api/client'
@@ -73,6 +74,9 @@ function drawAnalysis(rows:Feature[]){
 const brief=ref<any>(),note=ref(''),status=ref('연결 확인 중')
 const offline=import.meta.env.VITE_DEMO==='true'
 const {choice,pickPlace}=usePlaceChoice()
+// 두 지점 분석과 거리표가 같은 공개 도로망을 사용한다.
+const roads=createRoadClient()
+onBeforeUnmount(()=>roads.dispose())
 const chat=ref<InstanceType<typeof SpatialChat>>()
 const direct=shallowRef<AbortController>()
 function stopDirect(){direct.value?.abort()}
@@ -548,7 +552,7 @@ onMounted(async()=>{
       <button :class="{active:!analysisMode&&!routeMode}" :aria-pressed="!analysisMode&&!routeMode" @click="analysisMode=false;routeMode=false">위치 브리핑</button>
       <button :class="{active:routeMode}" :aria-pressed="routeMode" @click="analysisMode=false;routeMode=true;routeOpened=true;picking=false">최단거리 챗봇</button>
     </div>
-    <SpatialChat ref="chat" :pick-place="pickPlace" v-show="analysisMode" :active="drawer&&analysisMode" :box="three?[]:bounds" :sources="analysisSources" :focus="()=>view?.focus()" :features="features" :token="key" @draw="drawAnalysis" @reveal="drawer=false" @locate="requestPosition"/>
+    <SpatialChat ref="chat" :roads="roads" :pick-place="pickPlace" v-show="analysisMode" :active="drawer&&analysisMode" :box="three?[]:bounds" :sources="analysisSources" :focus="()=>view?.focus()" :features="features" :token="key" @draw="drawAnalysis" @reveal="drawer=false" @locate="requestPosition"/>
     <p v-if="routeMode" class="hint">파일과 로컬 모델용입니다. 설치 없이 장소로 경로를 찾으려면 <button @click="analysisMode=true;routeMode=false">공간분석 열기</button></p>
     <RoadContext v-if="routeOpened" v-show="routeMode" :focus="()=>view?.focus()" @locate="locateRoad"/>
     <RouteChat v-if="routeOpened" v-show="routeMode"/>
@@ -573,7 +577,7 @@ onMounted(async()=>{
   </div>
   <div v-if="message||busy||warning||mapWarning" role="status" class="notice" :data-map-warning="!!mapWarning">{{busy?'처리 중…':message||warning||mapWarning}}<button v-if="!busy" @click="message='';warning='';mapWarning=''" aria-label="알림 닫기"><X/></button></div>
 </main>
-<PlacePicker v-if="choice" :token="key" :first="choice.first" :allow-trip="choice.allowTrip" :query="choice.query" :purpose="choice.purpose"
+<PlacePicker v-if="choice" :roads="roads" :token="key" :first="choice.first" :allow-trip="choice.allowTrip" :query="choice.query" :purpose="choice.purpose"
   @choose="choice.choose" @cancel="choice.cancel"/>
 <StatusBar :mouse="mouse" :zoom="zoom" :mode="mode" :osm="features.some(f=>f.properties?.osm)"/>
 </template>

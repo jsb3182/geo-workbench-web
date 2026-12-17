@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {computed,nextTick,onBeforeUnmount,ref,shallowRef,watch} from 'vue'
 import {checkMcp,deviceLocation,followUp} from './dialogue'
+import type {createRoadClient} from '../roads/roadClient'
 import type {PlaceChoice,PlaceTrip} from '../map/placeChoice'
 import ParcelReview from './ParcelReview.vue'
 import {parseParcelsQuestion,type Intent} from './parcelAnalysis'
@@ -12,7 +13,7 @@ import {addressLookup,placePage,type PlaceResult} from '../../api/vworld'
 import {batchTime} from '../../api/snapshot'
 import {nearestZone,traffic,zones,type Zone,type Speeds} from '../../api/traffic'
 
-const props=defineProps<{pickPlace:PlaceChoice,token:string,focus:()=>XY|undefined,features:Feature[],box:number[],active:boolean,sources:{name:string,features:Feature[]}[]}>()
+const props=defineProps<{roads:ReturnType<typeof createRoadClient>,pickPlace:PlaceChoice,token:string,focus:()=>XY|undefined,features:Feature[],box:number[],active:boolean,sources:{name:string,features:Feature[]}[]}>()
 const emit=defineEmits<{draw:[data:Feature[]],reveal:[],locate:[]}>()
 const landmarks:Record<string,XY>={'서울역':[126.9707,37.5547],'용산역':[126.9648,37.5298],'서울시청':[126.9784,37.5664],'강남역':[127.0276,37.4981],'부산역':[129.0414,35.115]}
 const question=ref(''),progress=ref(''),zone=ref<Zone>('seoul')
@@ -72,20 +73,11 @@ function finish(text:string,location?:Location,layer?:Layer){
   messages.value=[...messages.value.slice(-5),{query,text:text+(checked&&layer?' · OpenMausBot 조건 일치':'')}]
   cancel()
 }
-let worker:Worker|undefined
-onBeforeUnmount(()=>{work.value?.abort();worker?.terminate()})
-function route(a:XY,b:XY,signal:AbortSignal){
-  const engine=worker??=new Worker(new URL('../roads/publicRoad.worker.ts',import.meta.url),{type:'module'})
-  return new Promise<{meters:number,line:XY[],startGap:number,endGap:number}>((resolve,reject)=>{
-    signal.onabort=()=>{engine.terminate();worker=undefined;reject(signal.reason)}
-    engine.onerror=()=>{engine.terminate();worker=undefined;reject(Error('도로망을 열지 못했습니다. 다시 시도하세요.'))}
-    engine.onmessage=({data})=>{
-      if(data.progress)progress.value=data.progress
-      else if(data.error)reject(Error(data.error))
-      else resolve(data.result)
-    }
-    engine.postMessage({a,b})
-  })
+onBeforeUnmount(()=>work.value?.abort())
+async function route(a:XY,b:XY,signal:AbortSignal){
+  const [path]=await props.roads.paths(a,[b],signal,message=>{progress.value=message})
+  if('error' in path)throw Error(path.error)
+  return path
 }
 function namedPlace(row:PlaceResult,detailNeeded=true):Location{
   const detail=row.road||row.parcel||(detailNeeded?'위도 '+row.lat.toFixed(6)+', 경도 '+row.lon.toFixed(6):'')
