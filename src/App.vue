@@ -73,6 +73,7 @@ function drawAnalysis(rows:Feature[]){
 const brief=ref<any>(),note=ref(''),status=ref('연결 확인 중')
 const offline=import.meta.env.VITE_DEMO==='true'
 const {choice,pickPlace}=usePlaceChoice()
+const chat=ref<InstanceType<typeof SpatialChat>>()
 const direct=shallowRef<AbortController>()
 function stopDirect(){direct.value?.abort()}
 onBeforeUnmount(stopDirect)
@@ -229,7 +230,7 @@ function resetLocation(){
 }
 watch([input,type],resetLocation,{flush:'sync'})
 watch([input,type,tab,sub,mode,key,drawer,sidebar,statsMode],stopDirect,{flush:'sync'})
-async function locate(p?:XY){
+async function locate(p?:XY,compare=false){
   const text=input.value.trim()
   if(!p&&!text)throw Error(type.value==='PLACE'?'장소명을 입력하세요.':'조회할 주소를 입력하세요.')
   const started=revision,kind=type.value
@@ -238,10 +239,24 @@ async function locate(p?:XY){
     direct.value=request
     try{
       const first=await placePage(key.value,text,1,request.signal)
-      const {row,rows}=await pickPlace(first,text,'장소 검색',request.signal)
+      const mode=chat.value?.canCompare?(compare?'compare':'optional'):'single'
+      const selected=await pickPlace(first,text,'장소 검색',request.signal,mode)
       if(request.signal.aborted||started!==revision)return
-      places.value=rows
-      selectLocation(row)
+      // 패널 전환 감시자가 확정한 검색을 취소하지 않도록 먼저 단건 요청을 마친다.
+      direct.value=undefined
+      if('points' in selected){
+        if(!chat.value?.canCompare)throw Error('진행 중인 공간분석을 마친 뒤 다시 비교하세요.')
+        analysisMode.value=true
+        routeMode.value=picking.value=false
+        drawer.value=true
+        if(innerWidth<900)sidebar.value=false
+        await nextTick()
+        chat.value?.reviewTrip(selected)
+        return
+      }
+      if(input.value.trim()!==selected.term)input.value=selected.term
+      places.value=selected.rows
+      selectLocation(selected.row)
       sidebar.value=true
     }catch(error){
       if(!request.signal.aborted&&!(error instanceof DOMException&&error.name==='AbortError'))throw error
@@ -456,6 +471,7 @@ onMounted(async()=>{
           <div class="radios"><label><input type="radio" v-model="addressKind" value="ROAD">도로명주소</label><label><input type="radio" v-model="addressKind" value="PARCEL">지번주소</label><label v-if="real&&sub==='단건 조회'"><input type="radio" v-model="addressKind" value="PLACE">장소명</label></div>
           <template v-if="sub==='단건 조회'">
             <form @submit.prevent="run(()=>locate())"><input :aria-label="type==='PLACE'?'장소':'주소'" v-model="input" :placeholder="type==='PLACE'?'예) 서울시청':offline&&!real?'수림동 4-1':'조회할 주소를 입력하세요'"><button class="primary"><Search/>{{type==='PLACE'?'장소 검색':'주소 검색'}}</button></form>
+            <button v-if="real&&type==='PLACE'" :disabled="busy||!chat?.canCompare" @click="run(()=>locate(undefined,true))"><Waypoints/>장소 비교</button>
             <button v-if="direct&&!choice" @click="stopDirect">장소 검색 취소</button>
             <div v-if="places.length" class="places">
               <button v-for="(item,i) in places" :key="i" :aria-pressed="item===geo" @click="selectLocation(item)">{{item.address}}<small>{{item.road||item.parcel}}</small></button>
@@ -532,7 +548,7 @@ onMounted(async()=>{
       <button :class="{active:!analysisMode&&!routeMode}" :aria-pressed="!analysisMode&&!routeMode" @click="analysisMode=false;routeMode=false">위치 브리핑</button>
       <button :class="{active:routeMode}" :aria-pressed="routeMode" @click="analysisMode=false;routeMode=true;routeOpened=true;picking=false">최단거리 챗봇</button>
     </div>
-    <SpatialChat :pick-place="pickPlace" v-show="analysisMode" :active="drawer&&analysisMode" :box="three?[]:bounds" :sources="analysisSources" :focus="()=>view?.focus()" :features="features" :token="key" @draw="drawAnalysis" @reveal="drawer=false" @locate="requestPosition"/>
+    <SpatialChat ref="chat" :pick-place="pickPlace" v-show="analysisMode" :active="drawer&&analysisMode" :box="three?[]:bounds" :sources="analysisSources" :focus="()=>view?.focus()" :features="features" :token="key" @draw="drawAnalysis" @reveal="drawer=false" @locate="requestPosition"/>
     <p v-if="routeMode" class="hint">파일과 로컬 모델용입니다. 설치 없이 장소로 경로를 찾으려면 <button @click="analysisMode=true;routeMode=false">공간분석 열기</button></p>
     <RoadContext v-if="routeOpened" v-show="routeMode" :focus="()=>view?.focus()" @locate="locateRoad"/>
     <RouteChat v-if="routeOpened" v-show="routeMode"/>
@@ -557,7 +573,7 @@ onMounted(async()=>{
   </div>
   <div v-if="message||busy||warning||mapWarning" role="status" class="notice" :data-map-warning="!!mapWarning">{{busy?'처리 중…':message||warning||mapWarning}}<button v-if="!busy" @click="message='';warning='';mapWarning=''" aria-label="알림 닫기"><X/></button></div>
 </main>
-<PlacePicker v-if="choice" :token="key" :first="choice.first" :query="choice.query" :purpose="choice.purpose"
+<PlacePicker v-if="choice" :token="key" :first="choice.first" :allow-trip="choice.allowTrip" :query="choice.query" :purpose="choice.purpose"
   @choose="choice.choose" @cancel="choice.cancel"/>
 <StatusBar :mouse="mouse" :zoom="zoom" :mode="mode" :osm="features.some(f=>f.properties?.osm)"/>
 </template>

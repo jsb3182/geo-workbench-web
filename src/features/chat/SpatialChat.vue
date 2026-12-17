@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import {computed,nextTick,onBeforeUnmount,ref,shallowRef,watch} from 'vue'
 import {checkMcp,deviceLocation,followUp} from './dialogue'
-import type {PlaceChoice} from '../map/placeChoice'
+import type {PlaceChoice,PlaceTrip} from '../map/placeChoice'
 import ParcelReview from './ParcelReview.vue'
 import {parseParcelsQuestion,type Intent} from './parcelAnalysis'
 import {ArrowUp,MapPin} from 'lucide-vue-next'
 import type {Feature} from 'geojson'
 import {feature,xy,type XY} from '../../core/geo'
 import {circle,straight,surface,understand,type Plan} from './spatial'
-import {addressLookup,placePage} from '../../api/vworld'
+import {addressLookup,placePage,type PlaceResult} from '../../api/vworld'
 import {batchTime} from '../../api/snapshot'
 import {nearestZone,traffic,zones,type Zone,type Speeds} from '../../api/traffic'
 
@@ -22,7 +22,7 @@ const fmt=(n:number)=>n.toLocaleString('ko-KR',{maximumFractionDigits:2})
 const distance=(m:number)=>m>=1000?fmt(m/1000)+' km':fmt(m)+' m'
 const editor=ref<HTMLTextAreaElement>()
 type Location={point:XY,title:string}
-type Action=Plan&{pair?:[Location,Location]}
+type Action=Plan&{pair?:[Location,Location],comparison?:boolean}
 type Layer=WeakRef<Feature[]>|'sample'
 const pending=shallowRef<{query:string,plan:Intent,checked:boolean,layer?:Layer,anchor?:Location}>()
 const work=shallowRef<AbortController>()
@@ -87,7 +87,26 @@ function route(a:XY,b:XY,signal:AbortSignal){
     engine.postMessage({a,b})
   })
 }
+function namedPlace(row:PlaceResult,detailNeeded=true):Location{
+  const detail=row.road||row.parcel||(detailNeeded?'위도 '+row.lat.toFixed(6)+', 경도 '+row.lon.toFixed(6):'')
+  return {point:[row.lon,row.lat],title:detail?row.address+' ('+detail+')':row.address}
+}
+const canCompare=computed(()=>!work.value&&!deciding.value&&!compare.value)
+function reviewTrip({points:[start,end]}:PlaceTrip){
+  const a=namedPlace(start),b=namedPlace(end)
+  const plan:Action={tool:'route',a:a.title,b:b.title,pair:[a,b],comparison:true}
+  review.value={query:'관심 장소 비교',plan,checked:false,choose:true}
+  nextTick(()=>heading.value?.focus())
+}
+defineExpose({canCompare,reviewTrip})
+
+// 필지와 교통 기준점은 한 곳만 확정한다.
 async function find(name:string|undefined,signal:AbortSignal,purpose:string,focus=props.focus()):Promise<Location>{
+  const location=await lookup(name,signal,purpose,focus,false)
+  if('points' in location)throw Error('기준점 한 곳을 선택하세요.')
+  return location
+}
+async function lookup(name:string|undefined,signal:AbortSignal,purpose:string,focus:XY|undefined,allowTrip:boolean):Promise<Location|PlaceTrip>{
   signal.throwIfAborted()
   if(/^(거기|그곳|그 지점|방금 위치|도착지)$/.test(name||'')){
     if(!previous)throw Error('먼저 장소를 찾거나 경로를 분석하세요.')
@@ -105,9 +124,8 @@ async function find(name:string|undefined,signal:AbortSignal,purpose:string,focu
     return {point:[row.lon,row.lat],title:row.address}
   }
   const first=await placePage(props.token,name,1,signal)
-  const {row,rows}=await props.pickPlace(first,name,purpose,signal)
-  const detail=row.road||row.parcel||(rows.length>1?'위도 '+row.lat.toFixed(6)+', 경도 '+row.lon.toFixed(6):'')
-  return {point:[row.lon,row.lat],title:detail?row.address+' ('+detail+')':row.address}
+  const selected=await props.pickPlace(first,name,purpose,signal,allowTrip?'optional':'single')
+  return 'points' in selected?selected:namedPlace(selected.row,selected.rows.length>1)
 }
 function interpret(q:string,follow:ReturnType<typeof followUp>):Action|Intent{
   if(!follow)return parseParcelsQuestion(q)??understand(q)
@@ -206,11 +224,14 @@ async function execute(query:string,plan:Action,chosen?:Zone,checked=false){
       if(place&&plan.a)text=place.title+' 기준\n'+text
     }else{
       const two=plan.tool==='route'||plan.tool==='line'
-      const a=plan.pair?.[0]??await find(plan.a,signal,two?'출발지':names[plan.tool],focus)
+      const allowTrip=!checked&&(two||plan.tool==='place'||plan.tool==='position')
+      const a=plan.pair?.[0]??await lookup(plan.a,signal,two?'출발지':names[plan.tool],focus,allowTrip)
       signal.throwIfAborted()
+      if('points' in a)return reviewTrip(a)
       if(two){
-        const b=plan.pair?.[1]??await find(plan.b,signal,'도착지',focus)
+        const b=plan.pair?.[1]??await lookup(plan.b,signal,'도착지',focus,allowTrip)
         signal.throwIfAborted()
+        if('points' in b)return reviewTrip(b)
         let line=[a.point,b.point]
         const pair=a.title+' → '+b.title
         if(plan.tool==='route'){
@@ -243,16 +264,21 @@ async function execute(query:string,plan:Action,chosen?:Zone,checked=false){
     if(checked)text+='\nOpenMausBot 조건 일치'
   }catch(ex){
     if(signal.aborted||ex instanceof DOMException&&ex.name==='AbortError'){
-      question.value=query
+      if(!plan.comparison)question.value=query
       return
     }
-    retry=true
+    retry=!plan.comparison
     text=ex instanceof Error?ex.message:'질문을 처리할 수 없습니다.'
+    if(plan.pair&&plan.tool==='route'){
+      // 도로 연결에 실패해도 직선거리 재질문은 방금 확정한 방향을 따른다.
+      pair=plan.pair
+      text=pair[0].title+' → '+pair[1].title+'\n'+text+' “직선으로는?”이라고 이어서 물어보세요.'
+    }
   }finally{
     signal.onabort=null
     work.value=undefined
     progress.value=''
-    if(props.active)nextTick(()=>editor.value?.focus())
+    if(props.active&&!deciding.value)nextTick(()=>editor.value?.focus())
   }
   messages.value=[...messages.value.slice(-5),{query,text,retry,route:isRoute,speeds,map:!!rows}]
   await nextTick()
@@ -311,7 +337,7 @@ async function execute(query:string,plan:Action,chosen?:Zone,checked=false){
           <button @click="approve('line')">직선거리</button>
         </template>
         <button v-else class="primary" @click="approve()">분석 실행</button>
-        <button @click="cancel(true)">질문 수정</button>
+        <button v-if="!review.plan.comparison" @click="cancel(true)">질문 수정</button>
         <button @click="cancel()">취소</button>
       </div>
     </section>

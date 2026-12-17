@@ -1,17 +1,38 @@
 <script setup lang="ts">
 import {computed,onBeforeUnmount,onMounted,ref,watch} from 'vue'
-import {Check,ChevronLeft,ChevronRight,MapPin,Scan} from 'lucide-vue-next'
+import {ArrowLeftRight,Bookmark,Check,ChevronLeft,ChevronRight,MapPin,Scan,Trash2,ArrowLeft} from 'lucide-vue-next'
 import maplibre from 'maplibre-gl'
 import {provinces} from './placeRegion'
+import {compareLimit,usePlaceCompare} from './placeCompare'
+import {straight} from '../chat/spatial'
 import {usePlacePages} from './placePages'
 import type {PlaceSelection} from './placeChoice'
-import type {PlacePage} from '../../api/vworld'
+import type {PlacePage,PlaceResult} from '../../api/vworld'
 import {style} from '../../core/geo'
 
-const props=defineProps<{first:PlacePage,query:string,purpose:string,token:string}>()
+const props=defineProps<{first:PlacePage,query:string,purpose:string,token:string,allowTrip:boolean}>()
 const emit=defineEmits<{choose:[selection:PlaceSelection],cancel:[]}>()
-const {province,district,current,dirty,busy,error,open,stop,reset}=usePlacePages(props.first,props.query,props.token)
-const rows=computed(()=>current.value.rows)
+const {keyword,province,district,current,dirty,busy,error,open,stop,reset}=usePlacePages(props.first,props.query,props.token)
+const {rows:saved,start,end,pair,indexOf,add,remove,assign,swap,clear}=usePlaceCompare()
+const comparing=ref(false)
+const rows=computed(()=>comparing.value?saved.value:current.value.rows)
+const distance=computed(()=>{
+  if(!pair.value)return ''
+  const [a,b]=pair.value
+  const meters=straight([a.lon,a.lat],[b.lon,b.lat])
+  return '직선 '+(meters<1000?Math.round(meters)+' m':(meters/1000).toFixed(2)+' km')
+})
+function same(point:PlaceResult|undefined,row:PlaceResult){
+  return point?.lon===row.lon&&point.lat===row.lat
+}
+function toggle(row:PlaceResult){
+  if(indexOf(row)<0)add(row)
+  else remove(row)
+  if(!saved.value.length)comparing.value=false
+}
+function analyze(){
+  if(comparing.value&&pair.value)emit('choose',{points:pair.value,rows:saved.value})
+}
 const pageInfo=ref<HTMLElement>()
 const dialog=ref<HTMLDialogElement>()
 const list=ref<HTMLOListElement>()
@@ -46,17 +67,33 @@ function markers(view:maplibre.Map){
     pins.push(new maplibre.Marker({element}).setLngLat([lon,lat]).addTo(view))
   })
 }
-watch(current,()=>{
+function updateRoles(){
+  pins.forEach((pin,i)=>{
+    const element=pin.getElement()
+    const role=!comparing.value?'':rows.value[i]===start.value?'start':rows.value[i]===end.value?'end':''
+    const label=role==='start'?'출발지':role==='end'?'도착지':''
+    element.dataset.role=role
+    element.textContent=label?label[0]+(i+1):String(i+1)
+    element.setAttribute('aria-label','지도 후보 '+(i+1)+(label?' '+label:''))
+  })
+}
+watch([start,end],()=>{
+  updateRoles()
+  if(comparing.value)showAll()
+},{flush:'post'})
+watch([rows,current],()=>{
   selected.value=-1
   list.value?.scrollTo({top:0})
   if(map){
     markers(map)
+    updateRoles()
     showAll()
   }
   pageInfo.value?.focus({preventScroll:true})
-})
+},{flush:'post'})
 function confirm(){
-  if(!busy.value&&!dirty.value&&choice.value)emit('choose',{row:choice.value,rows:rows.value})
+  if(!busy.value&&!dirty.value&&!comparing.value&&choice.value)
+    emit('choose',{row:choice.value,rows:rows.value,term:current.value.keyword})
 }
 
 // 같은 좌표의 다른 시설도 목록 번호로 구분한다. 확인 전에는 상위 지도를 바꾸지 않는다.
@@ -106,11 +143,27 @@ onBeforeUnmount(()=>{
   <Teleport to="body">
     <dialog ref="dialog" aria-label="장소 선택" @cancel.prevent="emit('cancel')">
       <div class="title">
-        <h2 autofocus tabindex="-1"><MapPin aria-hidden="true"/>{{purpose}} 선택</h2>
-        <div class="summary"><span :title="query">“{{query}}” 검색 결과</span><b>이 페이지 {{rows.length}}곳</b></div>
+        <h2 autofocus tabindex="-1"><MapPin aria-hidden="true"/>{{comparing?'관심 장소':purpose+' 선택'}}</h2>
+        <div class="summary">
+          <template v-if="!comparing"><span :title="current.keyword">“{{current.keyword}}”</span><b>이 페이지 {{rows.length}}곳</b></template>
+          <b v-else>{{saved.length}} / {{compareLimit}}곳</b>
+        </div>
+        <button v-if="comparing" type="button" class="compare-toggle" @click="comparing=false"><ArrowLeft aria-hidden="true"/>검색 목록</button>
+        <button v-else-if="allowTrip" class="compare-toggle" type="button" :disabled="!saved.length||busy" @click="comparing=true">
+          <Bookmark aria-hidden="true"/>관심 장소 비교 {{saved.length}}
+        </button>
       </div>
-      <div class="filter">
-        <form aria-label="장소 검색 지역" @submit.prevent="open(1)">
+      <div v-if="comparing" class="compare-tools">
+        <span class="terminal from">출발 {{start?(indexOf(start)+1)+'번':'미정'}}</span>
+        <button type="button" aria-label="출발지와 도착지 바꾸기" title="출발지와 도착지 바꾸기" :disabled="!pair" @click="swap"><ArrowLeftRight aria-hidden="true"/></button>
+        <span class="terminal to">도착 {{end?(indexOf(end)+1)+'번':'미정'}}</span>
+        <button type="button" aria-label="관심 장소 비우기" title="관심 장소 비우기" @click="clear();comparing=false"><Trash2 aria-hidden="true"/><span>비우기</span></button>
+      </div>
+      <div v-else class="filter">
+        <form aria-label="장소 검색 지역" :class="{expanded:allowTrip}" @submit.prevent="open(1)">
+          <label v-if="allowTrip" class="keyword">장소명
+            <input v-model="keyword" :disabled="busy" maxlength="60" autocomplete="off" spellcheck="false"/>
+          </label>
           <label>시·도
             <select v-model="province" :disabled="busy" aria-label="시·도">
               <option value="">전국</option>
@@ -127,8 +180,8 @@ onBeforeUnmount(()=>{
       </div>
       <div class="options" :class="{fallback:warning&&!available}">
         <p v-if="!rows.length" class="empty" role="status">이 페이지에 선택한 지역의 장소가 없습니다. 다른 페이지를 보거나 지역을 변경하세요.</p>
-        <ol v-else ref="list" aria-label="장소 후보">
-          <li v-for="(row,i) in rows" :key="i">
+        <ol v-else ref="list" :aria-label="comparing?'관심 장소':'장소 후보'">
+          <li v-for="(row,i) in rows" :key="i" :class="{pickable:allowTrip}">
             <button type="button" class="place" :aria-pressed="selected===i" @click="preview(i)">
               <span class="number">{{i+1}}</span>
               <span class="details">
@@ -137,8 +190,18 @@ onBeforeUnmount(()=>{
                 <span v-if="row.parcel && row.parcel!==row.road">지번 {{row.parcel}}</span>
                 <span class="coords">위도 <span>{{row.lat.toFixed(6)}}</span> 경도 <span>{{row.lon.toFixed(6)}}</span></span>
               </span>
-              <Check v-if="selected===i" aria-hidden="true"/>
+              <Check v-if="selected===i&&!allowTrip" aria-hidden="true"/>
             </button>
+            <button v-if="allowTrip" type="button" class="save" :aria-pressed="indexOf(row)>=0"
+              :aria-label="(i+1)+'번 관심 장소 '+(indexOf(row)>=0?'빼기':'담기')"
+              :title="indexOf(row)>=0?'관심 장소 빼기':'관심 장소 담기'"
+              :disabled="!comparing&&(busy||dirty||indexOf(row)<0&&saved.length>=compareLimit)" @click="toggle(row)">
+              <Bookmark aria-hidden="true"/>
+            </button>
+            <div v-if="comparing" class="assign">
+              <button type="button" class="from" :aria-pressed="start===row" :disabled="same(end,row)" @click="assign('start',row)">출발지</button>
+              <button type="button" class="to" :aria-pressed="end===row" :disabled="same(start,row)" @click="assign('end',row)">도착지</button>
+            </div>
           </li>
         </ol>
         <div class="preview">
@@ -150,7 +213,10 @@ onBeforeUnmount(()=>{
           <p v-if="warning" role="status">{{warning}}</p>
         </div>
       </div>
-      <div class="pagination" role="navigation" aria-label="검색 결과 페이지">
+      <div v-if="comparing" class="pagination comparison" role="status" tabindex="-1" ref="pageInfo">
+        {{distance||'서로 다른 두 지점의 출발지와 도착지를 지정하세요.'}}
+      </div>
+      <div v-else class="pagination" role="navigation" aria-label="검색 결과 페이지">
         <button type="button" aria-label="이전 페이지" :disabled="busy||dirty||current.page===1" @click="open(current.page-1)">
           <ChevronLeft aria-hidden="true"/>이전
         </button>
@@ -164,12 +230,16 @@ onBeforeUnmount(()=>{
       <div class="actions">
         <span aria-live="polite">
           <button v-if="busy" type="button" @click="stop">조회 중단</button>
+          <template v-else-if="comparing">창을 닫으면 관심 목록이 비워집니다.</template>
           <template v-else-if="dirty">지역 검색을 눌러 조건을 적용하세요.</template>
+          <template v-else-if="allowTrip&&saved.length>=compareLimit">관심 장소는 최대 {{compareLimit}}곳입니다.</template>
           <template v-else-if="choice">{{selected+1}}번 {{choice.address}}</template>
+          <template v-else-if="allowTrip&&rows.length">{{saved.length?'관심 장소 비교를 눌러 지도를 확인하세요.':'책갈피를 눌러 비교할 장소를 담으세요.'}}</template>
           <template v-else-if="rows.length">목록이나 지도에서 한 곳을 선택하세요.</template>
         </span>
         <button type="button" @click="emit('cancel')">취소</button>
-        <button type="button" class="primary" :disabled="busy||dirty||!choice" @click="confirm">이 장소 사용</button>
+        <button v-if="comparing" type="button" class="primary" :disabled="!pair" @click="analyze">두 지점 분석</button>
+        <button v-else type="button" class="primary" :disabled="busy||dirty||!choice" @click="confirm">이 장소 사용</button>
       </div>
     </dialog>
   </Teleport>

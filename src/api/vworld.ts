@@ -149,6 +149,9 @@ export function readPlacePage(response:unknown,input:string,page:number):PlacePa
 export async function placePage(key:string,input:string,page:number,signal?:AbortSignal):Promise<PlacePage>{
   if(!Number.isSafeInteger(page)||page<1||page>Math.ceil(Number.MAX_SAFE_INTEGER/pageSize))
     throw Error('검색할 페이지 번호를 확인하세요.')
+  // 장소명 입력란에 붙여 넣은 좌표·연락처·인증키 형식은 외부로 보내지 않는다.
+  if(/[<>{}@]|\d+\.\d+/.test(input)||/\d{7,}|[a-f\d]{32}/i.test(input.replace(/[\s()-]/g,'')))
+    throw Error('장소명만 입력하세요. 좌표·연락처·인증키는 제외하세요.')
   const response=await query('search',key,{request:'search',type:'place',query:input,size:String(pageSize),page:String(page)},signal)
   return readPlacePage(response,input,page)
 }
