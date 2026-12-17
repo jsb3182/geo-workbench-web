@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import {computed,onMounted,ref,nextTick,watch,defineAsyncComponent,shallowRef} from 'vue'
+import {computed,onBeforeUnmount,onMounted,ref,nextTick,watch,defineAsyncComponent,shallowRef} from 'vue'
 import {Layers3,MapPin,Scan,FileDown,Waypoints,Search,Download,ChevronRight,PanelLeft,Flag,Locate,Combine,X,FolderOpen} from 'lucide-vue-next'
 import WorkbenchHeader from './shell/WorkbenchHeader.vue'
 import StatusBar from './shell/StatusBar.vue'
@@ -10,6 +10,8 @@ import SpatialChat from './features/chat/SpatialChat.vue'
 import RoadContext from './features/roads/RoadContext.vue'
 import RouteChat from './features/roads/RouteChat.vue'
 import MapView from './features/map/MapView.vue'
+import PlacePicker from './features/map/PlacePicker.vue'
+import {usePlaceChoice} from './features/map/placeChoice'
 import {xy,sample,center,feature,type XY} from './core/geo'
 import {request} from './api/client'
 import {parseParcels} from './features/parcels/parcels'
@@ -70,6 +72,10 @@ function drawAnalysis(rows:Feature[]){
 }
 const brief=ref<any>(),note=ref(''),status=ref('연결 확인 중')
 const offline=import.meta.env.VITE_DEMO==='true'
+const {choice,pickPlace}=usePlaceChoice()
+const direct=shallowRef<AbortController>()
+function stopDirect(){direct.value?.abort()}
+onBeforeUnmount(stopDirect)
 const places=ref<Awaited<ReturnType<typeof placeLookup>>>([])
 const picking=ref(false),parcels=ref<Feature[]>(shared?[]:sample),batchResult=shallowRef<Feature[]>([]),layerResult=ref<Feature[]>([])
 const exportSet=computed(()=>tab.value===1?parcels.value:tab.value===2?layerResult.value:
@@ -222,20 +228,28 @@ function resetLocation(){
   if(tab.value===0&&sub.value==='단건 조회'){location.value=undefined;features.value=[]}
 }
 watch([input,type],resetLocation,{flush:'sync'})
+watch([input,type,tab,sub,mode,key,drawer,sidebar,statsMode],stopDirect,{flush:'sync'})
 async function locate(p?:XY){
   const text=input.value.trim()
   if(!p&&!text)throw Error(type.value==='PLACE'?'장소명을 입력하세요.':'조회할 주소를 입력하세요.')
-  if(!p)resetLocation()
-  else places.value=[]
   const started=revision,kind=type.value
   if(!p&&kind==='PLACE'){
-    const matches=await placeLookup(key.value,text)
-    if(started!==revision||input.value.trim()!==text||type.value!==kind)return
-    places.value=matches
-    selectLocation(matches[0])
-    sidebar.value=true
+    const request=new AbortController()
+    direct.value=request
+    try{
+      const matches=await placeLookup(key.value,text,request.signal)
+      const selected=await pickPlace(matches,text,'장소 검색',request.signal)
+      if(request.signal.aborted||started!==revision)return
+      places.value=matches
+      selectLocation(selected)
+      sidebar.value=true
+    }catch(error){
+      if(!request.signal.aborted&&!(error instanceof DOMException&&error.name==='AbortError'))throw error
+    }finally{direct.value=undefined}
     return
   }
+  if(!p)resetLocation()
+  else places.value=[]
   const item=offline&&real.value?await addressLookup(key.value,kind,text,p):
     p?await api('/reverse',{lon:p[0],lat:p[1]}):await api('/geocode',{address:text,type:kind})
   if(started!==revision||input.value.trim()!==text||type.value!==kind)return
@@ -442,6 +456,7 @@ onMounted(async()=>{
           <div class="radios"><label><input type="radio" v-model="addressKind" value="ROAD">도로명주소</label><label><input type="radio" v-model="addressKind" value="PARCEL">지번주소</label><label v-if="real&&sub==='단건 조회'"><input type="radio" v-model="addressKind" value="PLACE">장소명</label></div>
           <template v-if="sub==='단건 조회'">
             <form @submit.prevent="run(()=>locate())"><input :aria-label="type==='PLACE'?'장소':'주소'" v-model="input" :placeholder="type==='PLACE'?'예) 서울시청':offline&&!real?'수림동 4-1':'조회할 주소를 입력하세요'"><button class="primary"><Search/>{{type==='PLACE'?'장소 검색':'주소 검색'}}</button></form>
+            <button v-if="direct&&!choice" @click="stopDirect">장소 검색 취소</button>
             <div v-if="places.length" class="places">
               <button v-for="(item,i) in places" :key="i" :aria-pressed="item===geo" @click="selectLocation(item)">{{item.address}}<small>{{item.road||item.parcel}}</small></button>
             </div>
@@ -517,7 +532,7 @@ onMounted(async()=>{
       <button :class="{active:!analysisMode&&!routeMode}" :aria-pressed="!analysisMode&&!routeMode" @click="analysisMode=false;routeMode=false">위치 브리핑</button>
       <button :class="{active:routeMode}" :aria-pressed="routeMode" @click="analysisMode=false;routeMode=true;routeOpened=true;picking=false">최단거리 챗봇</button>
     </div>
-    <SpatialChat v-show="analysisMode" :active="drawer&&analysisMode" :box="three?[]:bounds" :sources="analysisSources" :focus="()=>view?.focus()" :features="features" :token="key" @draw="drawAnalysis" @reveal="drawer=false" @locate="requestPosition"/>
+    <SpatialChat :pick-place="pickPlace" v-show="analysisMode" :active="drawer&&analysisMode" :box="three?[]:bounds" :sources="analysisSources" :focus="()=>view?.focus()" :features="features" :token="key" @draw="drawAnalysis" @reveal="drawer=false" @locate="requestPosition"/>
     <p v-if="routeMode" class="hint">파일과 로컬 모델용입니다. 설치 없이 장소로 경로를 찾으려면 <button @click="analysisMode=true;routeMode=false">공간분석 열기</button></p>
     <RoadContext v-if="routeOpened" v-show="routeMode" :focus="()=>view?.focus()" @locate="locateRoad"/>
     <RouteChat v-if="routeOpened" v-show="routeMode"/>
@@ -542,5 +557,7 @@ onMounted(async()=>{
   </div>
   <div v-if="message||busy||warning||mapWarning" role="status" class="notice" :data-map-warning="!!mapWarning">{{busy?'처리 중…':message||warning||mapWarning}}<button v-if="!busy" @click="message='';warning='';mapWarning=''" aria-label="알림 닫기"><X/></button></div>
 </main>
+<PlacePicker v-if="choice" :token="key" :rows="choice.rows" :query="choice.query" :purpose="choice.purpose"
+  @choose="choice.choose" @cancel="choice.cancel"/>
 <StatusBar :mouse="mouse" :zoom="zoom" :mode="mode" :osm="features.some(f=>f.properties?.osm)"/>
 </template>
