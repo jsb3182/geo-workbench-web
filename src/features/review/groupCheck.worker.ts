@@ -9,6 +9,7 @@ import init from 'sql.js'
 import wasm from 'sql.js/dist/sql-wasm.wasm?url'
 import {historyParcels,reviewParcels} from './reviewParcels'
 import {checkHistory,chooseFiles,type CheckRequest,type CheckReport} from './historyFileCheck'
+import {reviewDifferences,type DifferenceRequest} from './historyDifferences'
 import {readHistoryPackage} from './historyPackageReader'
 import {readHistoryBook} from './historyBookReader'
 
@@ -46,10 +47,25 @@ async function checkFiles({files,change}:CheckRequest):Promise<CheckReport|strin
   }
 }
 
-self.onmessage=async({data}:MessageEvent<GroupTask|CheckRequest>)=>{
+let fileReview:ReturnType<typeof reviewDifferences>|undefined
+self.onmessage=async({data}:MessageEvent<GroupTask|CheckRequest|DifferenceRequest>)=>{
   try{
     if('files' in data){
-      self.postMessage(await checkFiles(data))
+      fileReview=undefined
+      const result=await checkFiles(data)
+      if(typeof result==='string'){self.postMessage(result);return}
+      fileReview=reviewDifferences(result,data.change.round,data.change.state)
+      self.postMessage(fileReview.page('',0))
+      return
+    }
+    if('reason' in data){
+      self.postMessage(fileReview?.page(data.reason,data.page)??null)
+      return
+    }
+    if('downloadDifferences' in data){
+      if(!fileReview)throw Error()
+      const bytes=fileReview.excel()
+      self.postMessage(bytes,{transfer:[bytes.buffer]})
       return
     }
     if(!('file' in data)){

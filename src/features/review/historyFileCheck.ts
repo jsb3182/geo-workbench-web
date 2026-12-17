@@ -8,12 +8,14 @@ type Summary=Item&{title:string}
 type Detail=Item&{sheet:string,kind:string,group?:number}
 type Files={parcels?:Parcel[],book?:{summary:Summary[],details:Detail[]}}
 type Source='GeoPackage'|'도형 없음'|'오류 상세'
-type Reason='누락'|'중복'|'건수 불일치'|'목록 외'|'회차·유형 불일치'|'항목 불일치'
+export const differenceReasons=['누락','중복','건수 불일치','목록 외','회차·유형 불일치','항목 불일치'] as const
+type Reason=typeof differenceReasons[number]
+export type DifferenceFilter=Reason|''
 type Section={
   source:Source,notice:string,expected:number,actual:number,expectedCount:number,actualCount:number,
   counts:Partial<Record<Reason,number>>
 }
-type Difference={source:Source,reason:Reason,title:string,position?:number,expected?:number,actual?:number,fileScope?:string}
+export type Difference={source:Source,reason:Reason,title:string,row?:number,face?:number,position?:number,expected?:number,actual?:number,fileScope?:string}
 export type CheckReport={sections:Section[],differences:Difference[]}
 export type CheckRequest={change:ChangeSlice,files:File[]}
 
@@ -29,7 +31,7 @@ export function chooseFiles(files:File[]){
   return chosen
 }
 
-type Expected={title:string,count:number,group?:number}
+type Expected={title:string,count:number,group?:number,row?:number,face?:number}
 const detailKey=({row,sheet,kind,group}:Omit<Detail,'round'|'state'>)=>JSON.stringify([row,sheet,kind,group])
 
 // 각 파일의 순서는 무시한다. 엑셀 상세의 오류 유형은 한 필지 안에서도 여럿일 수 있다.
@@ -39,14 +41,14 @@ export function checkHistory(change:ChangeSlice,files:Files):CheckReport{
   for(const [index,track] of change.tracks.entries()){
     const title=trackTitle(track),count=counts[index]
     if(track.face!==undefined){
-      parcels.set(track.row!,{title,count,group:track.events[0].item.group})
+      parcels.set(track.row!,{title,count,row:track.row,face:track.face,group:track.events[0].item.group})
       continue
     }
-    summary.set(track.row??title,{title,count})
+    summary.set(track.row??title,{title,count,row:track.row})
     if(files.book)for(const {item} of track.events){
       const key=detailKey(item)
       const label=track.row===undefined?title:title+' · '+item.kind
-      details.set(key,{title:label,count:item.count+(details.get(key)?.count??0)})
+      details.set(key,{title:label,row:track.row,count:item.count+(details.get(key)?.count??0)})
     }
   }
 
@@ -57,32 +59,34 @@ export function checkHistory(change:ChangeSlice,files:Files):CheckReport{
     const notice=!rows?'파일 누락':!expected.size?'대상 외 파일':''
     const seen=new Set<K>()
     let expectedCount=0,actualCount=0
-    function add(reason:Reason,title:string,position?:number,info?:Pick<Difference,'expected'|'actual'|'fileScope'>){
+    function add(reason:Reason,match?:Expected,item?:Item,position?:number){
       counts[reason]=(counts[reason]??0)+1
-      differences.push({source,reason,title,position,...info})
+      // 도형 번호는 검증된 원본에서만 받는다. 파일의 순번이나 임의 문자열로 연결하지 않는다.
+      const row=match?.row??item?.row
+      const title=match?.title??(row===undefined?'원본 행 없음':'원본 '+row+'행')
+      const fileScope=item&&(item.round!==change.round||item.state!==change.state)?item.round+'차 '+item.state:undefined
+      differences.push({source,reason,title,row,face:match?.face,position,expected:match?.count,actual:item?.count,fileScope})
     }
     for(const [index,item] of (rows??[]).entries()){
       actualCount+=item.count
       if(!Number.isSafeInteger(actualCount))throw Error('파일의 건수 합계를 확인하세요.')
       const id=key(item),match=expected.get(id)
-      // 파일에서 읽은 임의 문자열은 보고서에 싣지 않는다.
-      const title=match?.title??(item.row===undefined?'원본 행 없음':'원본 '+item.row+'행')
       const position=index+1
       if(item.round!==change.round||item.state!==change.state)
-        add('회차·유형 불일치',title,position,{fileScope:item.round+'차 '+item.state})
-      if(seen.has(id))add('중복',title,position)
-      else if(!match)add('목록 외',title,position)
+        add('회차·유형 불일치',match,item,position)
+      if(seen.has(id))add('중복',match,item,position)
+      else if(!match)add('목록 외',match,item,position)
       // 같은 행이 반복돼도 각 행의 속성과 건수는 별도로 비교한다.
       if(match){
         if(('group' in item&&source==='GeoPackage'&&item.group!==match.group)||
-           ('title' in item&&item.title!==match.title))add('항목 불일치',title,position)
-        if(item.count!==match.count)add('건수 불일치',title,position,{expected:match.count,actual:item.count})
+           ('title' in item&&item.title!==match.title))add('항목 불일치',match,item,position)
+        if(item.count!==match.count)add('건수 불일치',match,item,position)
       }
       seen.add(id)
     }
     for(const [id,item] of expected){
       expectedCount+=item.count
-      if(!seen.has(id))add('누락',item.title,undefined,{expected:item.count})
+      if(!seen.has(id))add('누락',item)
     }
     sections.push({source,notice,expected:expected.size,actual:rows?.length??0,expectedCount,actualCount,counts})
   }

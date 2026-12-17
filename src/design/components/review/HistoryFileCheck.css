@@ -9,6 +9,11 @@ strong{display:flex;align-items:center;gap:var(--space-1);color:var(--park);padd
 .part,.difference{padding:var(--space-2) 0;border-bottom:1px solid var(--edge)}
 .part p{font-variant-numeric:tabular-nums;color:var(--ink)}
 .part .warn{font-size:var(--type-12);font-weight:600}
+.tools{display:grid;gap:var(--space-1);padding-block:var(--space-2);border-bottom:1px solid var(--edge)}
+.tools label{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:var(--space-2);font-weight:600}
+.tools select{width:100%;min-width:0;min-height:36px;padding:var(--space-1);font-size:var(--type-13)}
+.tools button:enabled,.difference button:enabled{color:var(--action)}
 .difference b{font-size:var(--type-12)}
+.difference button{margin-top:var(--space-1);padding-inline:var(--space-2)}
 .pages{display:flex;align-items:center;justify-content:center;gap:var(--space-2);margin-top:var(--space-1)}
-@media(pointer:coarse){button{min-height:44px;min-width:44px}}
+@media(pointer:coarse){button,.tools select{min-height:44px;min-width:44px}}
