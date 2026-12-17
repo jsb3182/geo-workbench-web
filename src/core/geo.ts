@@ -64,6 +64,19 @@ const demo=district()
 export function tileURL(layer:string,key:string){
   return 'https://api.vworld.kr/req/wmts/1.0.0/'+encodeURIComponent(key)+'/'+layer+'/{z}/{y}/{x}.'+(layer==='Satellite'?'jpeg':'png')
 }
+// 작은 미리보기에서 남북 끝을 한 번에 맞추면 5단계 이하 요청에 XML이 반환된다.
+// 광역 화면은 6단계 타일을 축소해 쓰고, 확대하면 기본 해상도로 전환한다.
+export function placePreview(key:string){
+  const base={type:'raster' as const,tiles:[tileURL('Base',key)],tileSize:256,minzoom:6,maxzoom:19}
+  const style:StyleSpecification={version:8,sources:{
+    overview:{...base,tileSize:64,maxzoom:6},base
+  },layers:[
+    {id:'overview',type:'raster',source:'overview',maxzoom:5},
+    {id:'base',type:'raster',source:'base',minzoom:5}
+  ]}
+  return {style,minZoom:3,maxZoom:18}
+}
+
 export function style(mode:string,key:string):StyleSpecification{
   const offline=mode==='예제'
   const tiles=(type:string)=>({type:'raster' as const,tiles:[tileURL(type,key)],tileSize:256,maxzoom:19})

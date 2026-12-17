@@ -12,7 +12,7 @@ import {straight} from '../chat/spatial'
 import {usePlacePages} from './placePages'
 import type {PlaceSelection} from './placeChoice'
 import type {PlacePage,PlaceResult} from '../../api/vworld'
-import {style} from '../../core/geo'
+import {placePreview} from '../../core/geo'
 
 const props=defineProps<{roads:ReturnType<typeof createRoadClient>,first:PlacePage,query:string,purpose:string,token:string,allowTrip:boolean}>()
 const emit=defineEmits<{choose:[selection:PlaceSelection],cancel:[]}>()
@@ -156,7 +156,7 @@ onMounted(()=>{
   try{
     if(!props.token||!rows.value.length)throw Error()
     const view=new maplibre.Map({
-      container:host.value!,style:style('기본',props.token),bounds:bounds(),fitBoundsOptions:fit,
+      container:host.value!,...placePreview(props.token),bounds:bounds(),fitBoundsOptions:fit,
       attributionControl:false,renderWorldCopies:false,dragRotate:false,touchPitch:false
     })
     map=view
