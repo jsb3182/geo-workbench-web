@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import {defineAsyncComponent,onMounted,onBeforeUnmount,ref,watch,computed} from 'vue'
 import maplibre from 'maplibre-gl'
-import {LocateFixed,Plus,Minus,Compass,RotateCcw,RotateCw,Building2} from 'lucide-vue-next'
+import DeviceLocation from './DeviceLocation.vue'
+import {House,Plus,Minus,Compass,RotateCcw,RotateCw,Building2} from 'lucide-vue-next'
 import type {Feature,Geometry} from 'geojson'
 import {layerPainter,type Sheet} from '../snap/snapLayers'
 import {drawStatistics} from './mapStatistics'
@@ -122,6 +123,7 @@ function startGlobe(){
   })
   globe=instance
   globe.draw(props.features,props.location)
+  if(deviceMarker)globe.device(deviceMarker.getLngLat().toArray() as XY)
 }
 function navigate(delta:number,rotation?:number){
   const c=globe?.view()??camera()
@@ -133,6 +135,36 @@ watch(buildings,on=>{globe?.building(on);sync()})
 watch(tilt,v=>{globe?.tilt(v);sync()})
 let map:maplibre.Map
 let pin:maplibre.Marker|undefined
+const deviceControl=ref<InstanceType<typeof DeviceLocation>>()
+let deviceMarker:maplibre.Marker|undefined
+let accuracyScale=0
+function resizeAccuracy(){
+  if(!deviceMarker)return
+  const diameter=accuracyScale*2**map.getZoom()
+  // 크게 확대해 오차 원이 화면 밖으로 나가면 표시를 생략한다.
+  deviceMarker.getElement().style.setProperty('--uncertainty',diameter<=4096?diameter+'px':'0px')
+}
+function showDevice(fix?:{point:XY,accuracy:number}){
+  deviceMarker?.remove()
+  deviceMarker=undefined
+  globe?.device(fix?.point)
+  if(!fix)return
+  const {point,accuracy}=fix
+  const dot=document.createElement('div')
+  dot.className='device-position'
+  dot.setAttribute('aria-label','조회한 내 위치')
+  dot.setAttribute('role','img')
+  deviceMarker=new maplibre.Marker({element:dot}).setLngLat(point).addTo(map)
+  dot.removeAttribute('tabindex')
+  // MapLibre의 세계 너비는 확대 단계 0에서 512픽셀이다.
+  accuracyScale=1024*accuracy*maplibre.MercatorCoordinate.fromLngLat(point).meterInMercatorCoordinateUnits()
+  const size=Math.min(map.getContainer().clientWidth,map.getContainer().clientHeight)
+  const zoom=Math.max(4,Math.min(16.5,Math.log2(Math.max(100,size*.55)/accuracyScale)))
+  map.jumpTo({center:point,zoom})
+  resizeAccuracy()
+  globe?.fly({center:point,zoom,bearing:globe.view().bearing})
+}
+function requestPosition(){deviceControl.value?.locate()}
 let tags:maplibre.Marker[]=[]
 // 작업 패널 너비가 바뀔 때 지도 경계에 잘린 예제 지명을 감춘다.
 const tagVisibility=new IntersectionObserver(entries=>{
@@ -215,7 +247,7 @@ function home(){
 }
 function focus(){return globe?.view().center??camera().center}
 function wider(){map.easeTo({zoom:Math.max(6,Math.min(12,map.getZoom()-1)),duration:260})}
-defineExpose({fit,bbox,home,focus,wider})
+defineExpose({fit,bbox,home,focus,wider,requestPosition})
 onMounted(()=>{
   map=new maplibre.Map({container:root.value!,style:style(props.mode,props.token),attributionControl:false,center:real()?seoul:center,zoom:real()?16:16.65,maxPitch:70,maxZoom:22})
   if(real()&&window.location.hash==='#3d'){
@@ -249,6 +281,7 @@ onMounted(()=>{
     emit('click',e.lngLat.toArray() as XY)
   })
   map.on('mousemove',e=>emit('status',xy(e.lngLat.toArray(),4326,5186),map.getZoom()))
+  map.on('zoom',resizeAccuracy)
   map.on('zoomend',()=>{
     if(globe)return
     emit('status',xy(map.getCenter().toArray(),4326,5186),map.getZoom())
@@ -282,7 +315,7 @@ watch(()=>props.location,p=>{
   pin?.remove()
   if(p)pin=new maplibre.Marker({color:'#135ad7'}).setLngLat(p).addTo(map)
 })
-onBeforeUnmount(()=>{animate=undefined;tagVisibility.disconnect();observer.disconnect();stopGlobe();map.remove()})
+onBeforeUnmount(()=>{animate=undefined;tagVisibility.disconnect();observer.disconnect();deviceMarker?.remove();stopGlobe();map.remove()})
 </script>
 <template>
   <div class="map" ref="root" :data-ready="ready&&!loading" :data-selection="sheets?.find(s=>s.rows.length&&s.shown&&s.transparency<100&&s.selected)?.selected?.length||0" :data-view="label" aria-label="공간정보 지도" :aria-hidden="active" :inert="active"></div>
@@ -292,7 +325,8 @@ onBeforeUnmount(()=>{animate=undefined;tagVisibility.disconnect();observer.disco
     <button aria-label="북쪽 정렬" title="북쪽 정렬" @click="navigate(0,0)"><Compass :style="{transform:'rotate('+(-angle)+'deg)'}"/></button>
     <button aria-label="확대" title="확대" @click="navigate(1)"><Plus/></button>
     <button aria-label="축소" title="축소" @click="navigate(-1)"><Minus/></button>
-    <button :aria-label="real()?'서울시청으로':'예제 위치로'" :title="real()?'서울시청으로':'예제 위치로'" @click="home"><LocateFixed/></button>
+    <button :aria-label="real()?'서울시청으로':'예제 위치로'" :title="real()?'서울시청으로':'예제 위치로'" @click="home"><House/></button>
+    <DeviceLocation ref="deviceControl" :three="three" @position="showDevice"/>
     <template v-if="three">
       <button aria-label="왼쪽 회전" title="왼쪽 30도 회전" @click="navigate(0,-30)"><RotateCcw/></button>
       <button aria-label="오른쪽 회전" title="오른쪽 30도 회전" @click="navigate(0,30)"><RotateCw/></button>

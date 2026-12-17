@@ -31,6 +31,7 @@ function query(path:'address'|'search'|'data'|'wfs',key:string,args:Record<strin
     const frame=document.createElement('iframe')
     frame.hidden=true
     frame.sandbox.add('allow-scripts')
+    frame.allow="geolocation 'none'"
     frame.referrerPolicy='origin'
     const timer=setTimeout(()=>finish('브이월드 응답이 지연되고 있습니다. 잠시 후 다시 시도하세요.'),12000)
     function finish(message?:string){

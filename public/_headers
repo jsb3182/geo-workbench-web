@@ -3,7 +3,7 @@
   X-Frame-Options: SAMEORIGIN
   Strict-Transport-Security: max-age=86400
   Referrer-Policy: strict-origin-when-cross-origin
-  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()
+  Permissions-Policy: camera=(), microphone=(), geolocation=(self), payment=()
   Content-Security-Policy: frame-ancestors 'self'; base-uri 'none'; object-src 'none'; form-action 'none'
 
 /

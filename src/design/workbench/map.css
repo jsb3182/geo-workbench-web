@@ -24,7 +24,8 @@ article:has(.attributes) .legend{display:none}
 .map[data-view="입체 예제"] .label{display:none}
 @container (max-width:540px){
  .controls.turn{grid-template-columns:repeat(2,36px);gap:var(--space-1);top:156px}
- .controls.turn button{width:36px;height:36px}
+ .controls.turn>button{width:36px;height:36px}
+ .controls.turn:has(.device-info)~.scene-tools{display:none}
  .scene-tools:has(.region){right:92px}
 }
 .scene-tools .region{width:100px;height:32px;min-height:32px;padding:var(--space-1);font-size:var(--type-13)}

@@ -1,2 +1,4 @@
 /* Hallmark · theme: KRDS · scope: app · idea: 공간정보 작업실 MapView · posture: restrained · surface: absolute */
 .street-pick{position:absolute;z-index:4;bottom:15%;left:50%;transform:translateX(-50%);background:var(--action);color:var(--paper);max-width:95%;white-space:normal}
+.map :deep(.device-position){width:18px;height:18px;border:3px solid var(--paper);border-radius:50%;background:var(--device-color);box-shadow:0 0 0 1px var(--device-color),0 1px 5px #0003;pointer-events:none;z-index:1}
+.map[data-view="평면"] :deep(.device-position)::before{content:"";position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:var(--uncertainty);height:var(--uncertainty);border-radius:50%;border:1px solid color-mix(in srgb,var(--device-color) 56%,transparent);background:color-mix(in srgb,var(--device-color) 12%,transparent)}
