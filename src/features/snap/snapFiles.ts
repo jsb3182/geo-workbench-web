@@ -1,4 +1,5 @@
 import {attributes} from './snapDbf'
+import {identifyLayers,sourcePart} from './projectSource'
 import {unzipSync} from 'fflate'
 import {parseShp} from 'shpjs'
 import init from 'sql.js'
@@ -199,6 +200,7 @@ export async function readLayers(files:File[],remaining:number,available:number,
     if(result.length>=remaining)throw Error(limit)
     const b=new Uint8Array(await file.arrayBuffer())
     const source={size:file.size}
+    let parts:ReturnType<typeof sourcePart>[]|undefined
     try{
       if(ext==='gpkg')result.push(...await gpkg(b,name,source,remaining-result.length,usage))
       else if(ext==='geojson'||ext==='json'){
@@ -228,11 +230,12 @@ export async function readLayers(files:File[],remaining:number,available:number,
         })
         result.push(layer(name,items,crs(code),source,labels,originals))
       }else if(ext==='shp'){
-        const related=side.filter(s=>stem(s.name)===stem(name))
-        const prj=related.find(s=>/\.prj$/i.test(s.name))||related.find(s=>/\.qpj$/i.test(s.name))
+        const related=side.filter(s=>stem(s.name)===stem(name)||s.name.toLowerCase()===name.toLowerCase()+'.xml')
         source.size+=related.reduce((n,f)=>n+f.size,0)
-        const dbf=related.find(s=>/\.dbf$/i.test(s.name)),cpg=related.find(s=>/\.cpg$/i.test(s.name))
-        result.push(shapefile(name,b,prj?(await prj.text()).trim():'',source,dbf?new Uint8Array(await dbf.arrayBuffer()):undefined,await cpg?.text()))
+        parts=related.map(sourcePart)
+        const find=(kind:string)=>parts?.find(p=>p.kind===kind)
+        const prj=await (find('prj')??find('qpj'))?.read(),cpg=await find('cpg')?.read()
+        result.push(shapefile(name,b,prj?text(prj):'',source,await find('dbf')?.read(),cpg?text(cpg):''))
       }else if(ext==='zip'){
         let total=0
         // fflate는 UTF-8 표시가 있는 이름을 직접 읽는다. 구형 윈도우 ZIP에만 CP949를 적용한다.
@@ -264,6 +267,7 @@ export async function readLayers(files:File[],remaining:number,available:number,
       }
       available-=source.size
       if(available<0)throw Error(oversized)
+      await identifyLayers(result.slice(start),b,parts)
     }catch(e){
       const message=e instanceof Error&&/[가-힣]/.test(e.message)?e.message:'파일 형식이나 손상 여부를 확인하세요.'
       throw Error(name+' — '+message)

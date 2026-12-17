@@ -5,6 +5,8 @@ export type Attributes=Record<string,string|number|boolean|Uint8Array|null>
 export type SourceRow={fid?:string,values:Attributes,face?:number}
 export type Format='gpkg'|'shp'|'csv'|'xlsx'
 export type Layer={
+  projectId?:string
+  projectEdits?:number
   rows?:SourceRow[]
   warning?:string
   groupPackage?:boolean
