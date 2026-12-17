@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {onBeforeUnmount,onMounted,ref} from 'vue'
 import maplibre from 'maplibre-gl'
-import {style} from '../../core/geo'
+import {placePreview} from '../../core/geo'
 import type {DistanceReport,SavedPlace} from './distanceReader'
 
 const props=defineProps<{report:DistanceReport,token:string}>()
@@ -27,7 +27,7 @@ defineExpose({focus})
 onMounted(()=>{
   try{
     for(const place of places)bounds.extend(place.point!)
-    map=new maplibre.Map({container:host.value!,style:style('기본',props.token),bounds,
+    map=new maplibre.Map({container:host.value!,...placePreview(props.token),bounds,
       fitBoundsOptions:{padding:32,maxZoom:16},attributionControl:false,renderWorldCopies:false,dragRotate:false,touchPitch:false})
     const view=map
     view.on('moveend',()=>{

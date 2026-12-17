@@ -156,3 +156,33 @@ test('챗봇에서 좌표 포함 파일을 검수하고 요청할 때만 저장�
   expect([...queries,...leaks]).toEqual([])
   expect(roads).toBe(0)
 })
+
+test('320px에서 전국을 맞춰도 브이월드에 축척 6 미만의 배경지도를 요청하지 않는다',async({page})=>{
+  await page.setViewportSize({width:320,height:660})
+  const {dialog,open,map}=await review(page,true)
+  const far={...b,lon:126.5,lat:33.5}
+  const bytes=distanceWorkbook({start,startIndex:0,coordinates:true,sort:'direct',ascending:true,
+    rows:[{index:1,place:far,direct:direct(far),reason:'미연결'}]})
+  const levels:number[]=[]
+  page.on('request',r=>{
+    const z=new URL(r.url()).pathname.match(/\/Base\/(\d+)\//)
+    if(z)levels.push(Number(z[1]))
+  })
+  await open(bytes)
+  await map.click()
+  await expect.poll(()=>levels.some(n=>n<=6)).toBe(true)
+  expect(Math.min(...levels)).toBe(6)
+  const pins=dialog.locator('.maplibregl-marker')
+  await expect(pins).toHaveCount(2)
+  await expect.poll(()=>dialog.evaluate(d=>{
+    const area=d.querySelector('.maplibregl-map')!.getBoundingClientRect()
+    return Array.from(d.querySelectorAll('.maplibregl-marker')).every(e=>{
+      const box=e.getBoundingClientRect()
+      return box.left>=area.left&&box.right<=area.right&&box.top>=area.top&&box.bottom<=area.bottom
+    })
+  })).toBe(true)
+  await dialog.locator('tbody button').click()
+  await expect.poll(()=>levels.some(n=>n>=16)).toBe(true)
+  await dialog.getByRole('button',{name:'전체 보기'}).click()
+  await expect(dialog).not.toContainText('배경지도를 불러오지 못했습니다.')
+})
