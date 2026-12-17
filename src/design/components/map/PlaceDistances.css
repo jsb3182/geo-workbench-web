@@ -18,6 +18,9 @@ b{display:inline-block;min-width:22px;margin-right:var(--space-1);line-height:22
 small,.missing,p,.feedback{font-size:var(--type-13);font-weight:400;color:var(--secondary)}
 small{display:block;margin-top:var(--space-1)}
 td:not(.missing){font-weight:600}
+thead small,.road-change{margin:0;font-size:var(--type-12)}
+.saved-road,.road-change{word-break:keep-all}
+.road-change{color:var(--action);font-weight:600}
 .feedback,p{margin:0;padding:var(--space-2) var(--space-3);line-height:1.45;border-block:1px solid var(--edge)}
 .feedback{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2)}
 .feedback button{padding-inline:var(--space-2);flex:none;font-size:inherit}

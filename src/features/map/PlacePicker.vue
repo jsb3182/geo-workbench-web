@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import {computed,onBeforeUnmount,onMounted,ref,watch} from 'vue'
+import {computed,defineAsyncComponent,onBeforeUnmount,onMounted,ref,watch} from 'vue'
 import {ArrowLeftRight,Bookmark,Check,ChevronLeft,ChevronRight,Download,MapPin,Scan,Trash2,ArrowLeft} from 'lucide-vue-next'
 import maplibre from 'maplibre-gl'
 import {provinces} from './placeRegion'
@@ -13,12 +13,19 @@ import {usePlacePages} from './placePages'
 import type {PlaceSelection} from './placeChoice'
 import type {PlacePage,PlaceResult} from '../../api/vworld'
 import {placePreview} from '../../core/geo'
+import type {DistanceReport} from './distanceReader'
+const DistanceReview=defineAsyncComponent(()=>import('./DistanceReview.vue'))
 
-const props=defineProps<{roads:ReturnType<typeof createRoadClient>,first:PlacePage,query:string,purpose:string,token:string,allowTrip:boolean}>()
+const props=defineProps<{roads:ReturnType<typeof createRoadClient>,first:PlacePage,query:string,purpose:string,token:string,allowTrip:boolean,initial?:DistanceReport}>()
 const emit=defineEmits<{choose:[selection:PlaceSelection],cancel:[]}>()
 const {keyword,province,district,current,dirty,busy,error,open,stop,reset}=usePlacePages(props.first,props.query,props.token)
-const {rows:saved,start,end,pair,indexOf,add,remove,assign,swap,clear}=usePlaceCompare()
-const comparing=ref(false)
+const {rows:saved,start,end,pair,indexOf,add,remove,assign,swap,clear,restore,baseline}=usePlaceCompare()
+if(props.initial)restore(props.initial)
+const comparing=ref(!!props.initial),reviewing=ref(false)
+function replacePlaces(report:DistanceReport){
+  restore(report)
+  reviewing.value=false
+}
 const distances=ref(false)
 const table=ref<InstanceType<typeof PlaceDistances>>()
 const coordinates=ref(false),saveError=ref('')
@@ -41,7 +48,7 @@ function same(point:PlaceResult|undefined,row:PlaceResult){
 function toggle(row:PlaceResult){
   if(indexOf(row)<0)add(row)
   else remove(row)
-  if(!saved.value.length)comparing.value=false
+  if(!saved.value.length&&props.token)comparing.value=false
 }
 function analyze(){
   if(comparing.value&&pair.value)emit('choose',{points:pair.value,rows:saved.value})
@@ -68,6 +75,10 @@ function focusDistance(index:number,line?:XY[]){
     overlay.show([a.lon,a.lat],[b.lon,b.lat],line)
     if(same(a,b))map.jumpTo({center:[a.lon,a.lat],zoom:17})
   }
+}
+function openTable(){
+  selected.value=baseline.value&&end.value?indexOf(end.value):-1
+  distances.value=true
 }
 function closeTable(choose=false){
   const row=choice.value
@@ -171,6 +182,7 @@ onMounted(()=>{
     view.on('error',()=>{warning.value='배경지도를 불러오지 못했습니다. 목록에서 주소와 좌표를 확인하세요.'})
     view.getCanvas().setAttribute('aria-label','장소 후보 미리보기')
     markers(view)
+    updateRoles()
     available.value=true
   }catch{
     release()
@@ -195,7 +207,7 @@ onBeforeUnmount(()=>{
           <b v-else>{{saved.length}} / {{compareLimit}}곳</b>
         </div>
         <button v-if="distances" type="button" class="compare-toggle" @click="closeTable()"><ArrowLeft aria-hidden="true"/>비교 목록</button>
-        <button v-else-if="comparing" type="button" class="compare-toggle" @click="comparing=false"><ArrowLeft aria-hidden="true"/>검색 목록</button>
+        <button v-else-if="comparing" v-show="token" type="button" class="compare-toggle" @click="comparing=false"><ArrowLeft aria-hidden="true"/>검색 목록</button>
         <button v-else-if="allowTrip" class="compare-toggle" type="button" :disabled="!saved.length||busy" @click="comparing=true">
           <Bookmark aria-hidden="true"/>관심 장소 비교 {{saved.length}}
         </button>
@@ -208,7 +220,7 @@ onBeforeUnmount(()=>{
         <span class="terminal from">출발 {{start?(indexOf(start)+1)+'번':'미정'}}</span>
         <button type="button" aria-label="출발지와 도착지 바꾸기" title="출발지와 도착지 바꾸기" :disabled="!pair" @click="swap"><ArrowLeftRight aria-hidden="true"/></button>
         <span class="terminal to">도착 {{end?(indexOf(end)+1)+'번':'미정'}}</span>
-        <button type="button" aria-label="관심 장소 비우기" title="관심 장소 비우기" @click="clear();comparing=false"><Trash2 aria-hidden="true"/><span>비우기</span></button>
+        <button type="button" aria-label="관심 장소 비우기" title="관심 장소 비우기" @click="clear();comparing=!token"><Trash2 aria-hidden="true"/><span>비우기</span></button>
       </div>
       <div v-else class="filter">
         <form aria-label="장소 검색 지역" :class="{expanded:allowTrip}" @submit.prevent="open(1)">
@@ -230,7 +242,9 @@ onBeforeUnmount(()=>{
         <p v-if="error" role="alert">{{error}} 기존 목록을 유지했습니다.</p>
       </div>
       <div class="options" :class="{fallback:warning&&!available}">
-        <PlaceDistances v-if="distances&&start" ref="table" :roads="roads" :places="saved" :start="start" :selected="selected" @preview="focusDistance"/>
+        <PlaceDistances v-if="distances&&start" ref="table" :baseline="baseline" :roads="roads" :places="saved" :start="start" :selected="selected" @preview="focusDistance"/>
+        <p v-else-if="!rows.length&&comparing" class="empty" role="status">엑셀 복원으로 관심 장소를 다시 불러오세요.</p>
+        <p v-else-if="!rows.length&&!current.keyword" class="empty" role="status">추가할 장소명을 입력하고 지역 검색을 누르세요.</p>
         <p v-else-if="!rows.length" class="empty" role="status">이 페이지에 선택한 지역의 장소가 없습니다. 다른 페이지를 보거나 지역을 변경하세요.</p>
         <ol v-else ref="list" :aria-label="comparing?'관심 장소':'장소 후보'">
           <li v-for="(row,i) in rows" :key="i" :class="{pickable:allowTrip}">
@@ -238,7 +252,7 @@ onBeforeUnmount(()=>{
               <span class="number">{{i+1}}</span>
               <span class="details">
                 <strong>{{row.address}}</strong>
-                <span v-if="row.road">도로명 {{row.road}}</span>
+                <span v-if="row.road">{{row.source==='거리표 엑셀'?'저장 주소':'도로명'}} {{row.road}}</span>
                 <span v-if="row.parcel && row.parcel!==row.road">지번 {{row.parcel}}</span>
                 <span class="coords">위도 <span>{{row.lat.toFixed(6)}}</span> 경도 <span>{{row.lon.toFixed(6)}}</span></span>
               </span>
@@ -271,11 +285,13 @@ onBeforeUnmount(()=>{
       </div>
       <div v-if="distances" class="distance-note" aria-live="polite">
         <b v-if="choice">{{selected+1}}번 {{choice.address}}</b>
-        <span>도로 거리는 회전 제한과 실시간 교통을 반영하지 않습니다.</span>
+        <span v-if="baseline">엑셀에는 현재 결과만 저장합니다. 회전 제한·실시간 교통 제외</span>
+        <span v-else>도로 거리는 회전 제한과 실시간 교통을 반영하지 않습니다.</span>
       </div>
       <div v-else-if="comparing" class="pagination comparison" role="status" tabindex="-1" ref="pageInfo">
-        <span>{{distance||(!start?'출발지를 지정하세요.':saved.length<2?'장소를 한 곳 더 담으세요.':'모든 목적지까지 비교합니다.')}}</span>
-        <button type="button" :disabled="!start||saved.length<2" @click="distances=true">거리 비교표</button>
+        <span v-if="baseline">엑셀 {{saved.length}}곳 복원 · {{distance||'도로 거리 비교'}}</span>
+        <span v-else>{{distance||(!start?'출발지를 지정하세요.':saved.length<2?'장소를 한 곳 더 담으세요.':'모든 목적지까지 비교합니다.')}}</span>
+        <button type="button" :disabled="!start||saved.length<2" @click="openTable">{{baseline?'재계산 비교':'거리 비교표'}}</button>
       </div>
       <div v-else class="pagination" role="navigation" aria-label="검색 결과 페이지">
         <button type="button" aria-label="이전 페이지" :disabled="busy||dirty||current.page===1" @click="open(current.page-1)">
@@ -288,7 +304,7 @@ onBeforeUnmount(()=>{
           다음<ChevronRight aria-hidden="true"/>
         </button>
       </div>
-      <div class="actions">
+      <div class="actions" :class="{editing:comparing&&!distances}">
         <div v-if="distances" class="excel-controls">
           <label title="출발지와 목적지의 경도·위도를 엑셀에 추가합니다.">
             <input type="checkbox" v-model="coordinates" aria-describedby="excel-scope"/>좌표 포함
@@ -299,6 +315,7 @@ onBeforeUnmount(()=>{
         </div>
         <span v-else aria-live="polite">
           <button v-if="busy" type="button" @click="stop">조회 중단</button>
+          <template v-else-if="baseline&&comparing">목록·출발지를 바꾸면 저장값 비교가 해제됩니다.</template>
           <template v-else-if="comparing">창을 닫으면 관심 목록이 비워집니다.</template>
           <template v-else-if="dirty">지역 검색을 눌러 조건을 적용하세요.</template>
           <template v-else-if="allowTrip&&saved.length>=compareLimit">관심 장소는 최대 {{compareLimit}}곳입니다.</template>
@@ -306,13 +323,15 @@ onBeforeUnmount(()=>{
           <template v-else-if="allowTrip&&rows.length">{{saved.length?'관심 장소 비교를 눌러 지도를 확인하세요.':'책갈피를 눌러 비교할 장소를 담으세요.'}}</template>
           <template v-else-if="rows.length">목록이나 지도에서 한 곳을 선택하세요.</template>
         </span>
+        <button v-if="comparing&&!distances" type="button" @click="reviewing=true">엑셀 복원</button>
         <button type="button" @click="emit('cancel')">취소</button>
         <button v-if="distances" type="button" class="primary" :disabled="!choice||same(start,choice)" @click="closeTable(true)">도착지로 지정</button>
         <button v-else-if="comparing" type="button" class="primary" :disabled="!pair" @click="analyze">두 지점 분석</button>
-        <button v-else type="button" class="primary" :disabled="busy||dirty||!choice" @click="confirm">이 장소 사용</button>
+        <button v-else-if="!initial" type="button" class="primary" :disabled="busy||dirty||!choice" @click="confirm">이 장소 사용</button>
       </div>
     </dialog>
   </Teleport>
+  <DistanceReview v-if="reviewing" :token="token" :existing="saved.length" @close="reviewing=false" @restore="replacePlaces"/>
 </template>
 
 <style scoped src="../../design/components/map/PlacePicker.css"></style>

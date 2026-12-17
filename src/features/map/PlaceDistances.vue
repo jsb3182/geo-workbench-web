@@ -7,9 +7,11 @@ import type {RoadOutcome} from '../roads/publicGraph'
 import type {createRoadClient} from '../roads/roadClient'
 import {straight} from '../chat/spatial'
 import {distanceWorkbook} from './distanceWorkbook'
+import type {DistanceReport} from './distanceReader'
+import {roadDifference,roadMeters} from './roadDifference'
 import {downloadFile} from '../snap/downloadFile'
 
-const props=defineProps<{roads:ReturnType<typeof createRoadClient>,places:PlaceResult[],start:PlaceResult,selected:number}>()
+const props=defineProps<{roads:ReturnType<typeof createRoadClient>,places:PlaceResult[],start:PlaceResult,selected:number,baseline?:DistanceReport}>()
 const emit=defineEmits<{preview:[index:number,line?:XY[]]}>()
 const point=(p:PlaceResult):XY=>[p.lon,p.lat]
 const origin=point(props.start)
@@ -26,7 +28,8 @@ const rows=computed(()=>targets.map((t,i)=>{
   const result=results.value[i]
   const path=result&&'meters' in result?result:undefined
   const reason=result&&'error' in result?result.error.split('. ')[0]:undefined
-  return {...t,path,reason,road:path?.meters}
+  const difference=roadDifference(props.baseline?.rows,t.index+1,result,!!loading.value)
+  return {...t,path,reason,road:path?.meters,difference}
 }).sort((a,b)=>{
   const x=a[sort.value],y=b[sort.value]
   // 경로가 없는 항목은 정렬 방향과 관계없이 맨 아래에 둔다.
@@ -91,7 +94,8 @@ async function calculate(){
   }
 }
 onMounted(()=>{
-  select(rows.value[0].index,false)
+  if(props.selected>=0)select(props.selected)
+  else select(rows.value[0].index,false)
   calculate()
 })
 onBeforeUnmount(stop)
@@ -112,7 +116,8 @@ onBeforeUnmount(stop)
             <th scope="col">관심 장소</th>
             <th v-for="c in columns" :key="c.key" scope="col" :aria-sort="sort!==c.key?'none':ascending?'ascending':'descending'">
               <button type="button" :aria-label="c.label+'순 정렬'" :disabled="c.key==='road'&&!results.length" @click="order(c.key)">
-                {{c.label}}<component :is="sort!==c.key?ArrowUpDown:ascending?ArrowUp:ArrowDown" aria-hidden="true"/>
+                <span>{{c.label}}<small v-if="baseline&&c.key==='road'">현재 − 저장</small></span>
+                <component :is="sort!==c.key?ArrowUpDown:ascending?ArrowUp:ArrowDown" aria-hidden="true"/>
               </button>
             </th>
           </tr>
@@ -126,8 +131,14 @@ onBeforeUnmount(stop)
               <small>{{row.place.road||row.place.parcel}}</small>
             </th>
             <td>{{meters(row.direct)}}</td>
-            <td v-if="row.path">{{meters(row.path.meters)}}</td>
-            <td v-else class="missing">{{row.reason||(loading?'계산 중':cancelled?'중단':'계산 불가')}}</td>
+            <td :class="{missing:!row.path}">
+              <span v-if="row.path" class="current-road">{{row.difference?roadMeters(row.path.meters):meters(row.path.meters)}}</span>
+              <span v-else class="current-road">{{row.reason||(loading?'계산 중':cancelled?'중단':'계산 불가')}}</span>
+              <template v-if="row.difference">
+                <small class="saved-road">{{row.difference.saved}}</small>
+                <small class="road-change">{{row.difference.change}}</small>
+              </template>
+            </td>
           </tr>
         </tbody>
       </table>

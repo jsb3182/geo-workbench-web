@@ -11,6 +11,7 @@ import RoadContext from './features/roads/RoadContext.vue'
 import RouteChat from './features/roads/RouteChat.vue'
 import MapView from './features/map/MapView.vue'
 import PlacePicker from './features/map/PlacePicker.vue'
+import type {DistanceReport} from './features/map/distanceReader'
 import {createRoadClient} from './features/roads/roadClient'
 import {usePlaceChoice} from './features/map/placeChoice'
 import {xy,sample,center,feature,type XY} from './core/geo'
@@ -236,39 +237,45 @@ function resetLocation(){
 }
 watch([input,type],resetLocation,{flush:'sync'})
 watch([input,type,tab,sub,mode,key,drawer,sidebar,statsMode],stopDirect,{flush:'sync'})
+function openRestored(report:DistanceReport){
+  if(!chat.value?.canCompare||busy.value)return
+  reviewing.value=false
+  run(()=>choosePlace('',true,report))
+}
+async function choosePlace(text:string,compare:boolean,initial?:DistanceReport){
+  const started=revision
+  const request=new AbortController()
+  direct.value=request
+  try{
+    const first=initial?{rows:[],page:1,pages:1}:await placePage(key.value,text,1,request.signal)
+    const mode=chat.value?.canCompare?(compare?'compare':'optional'):'single'
+    const selected=await pickPlace(first,text,'장소 검색',request.signal,mode,initial)
+    if(request.signal.aborted||started!==revision)return
+    // 패널 전환 감시자가 확정한 검색을 취소하지 않도록 먼저 단건 요청을 마친다.
+    direct.value=undefined
+    if('points' in selected){
+      if(!chat.value?.canCompare)throw Error('진행 중인 공간분석을 마친 뒤 다시 비교하세요.')
+      analysisMode.value=true
+      routeMode.value=picking.value=false
+      drawer.value=true
+      if(innerWidth<900)sidebar.value=false
+      await nextTick()
+      chat.value?.reviewTrip(selected)
+      return
+    }
+    if(input.value.trim()!==selected.term)input.value=selected.term
+    places.value=selected.rows
+    selectLocation(selected.row)
+    sidebar.value=true
+  }catch(error){
+    if(!request.signal.aborted&&!(error instanceof DOMException&&error.name==='AbortError'))throw error
+  }finally{direct.value=undefined}
+}
 async function locate(p?:XY,compare=false){
   const text=input.value.trim()
   if(!p&&!text)throw Error(type.value==='PLACE'?'장소명을 입력하세요.':'조회할 주소를 입력하세요.')
   const started=revision,kind=type.value
-  if(!p&&kind==='PLACE'){
-    const request=new AbortController()
-    direct.value=request
-    try{
-      const first=await placePage(key.value,text,1,request.signal)
-      const mode=chat.value?.canCompare?(compare?'compare':'optional'):'single'
-      const selected=await pickPlace(first,text,'장소 검색',request.signal,mode)
-      if(request.signal.aborted||started!==revision)return
-      // 패널 전환 감시자가 확정한 검색을 취소하지 않도록 먼저 단건 요청을 마친다.
-      direct.value=undefined
-      if('points' in selected){
-        if(!chat.value?.canCompare)throw Error('진행 중인 공간분석을 마친 뒤 다시 비교하세요.')
-        analysisMode.value=true
-        routeMode.value=picking.value=false
-        drawer.value=true
-        if(innerWidth<900)sidebar.value=false
-        await nextTick()
-        chat.value?.reviewTrip(selected)
-        return
-      }
-      if(input.value.trim()!==selected.term)input.value=selected.term
-      places.value=selected.rows
-      selectLocation(selected.row)
-      sidebar.value=true
-    }catch(error){
-      if(!request.signal.aborted&&!(error instanceof DOMException&&error.name==='AbortError'))throw error
-    }finally{direct.value=undefined}
-    return
-  }
+  if(!p&&kind==='PLACE')return choosePlace(text,compare)
   if(!p)resetLocation()
   else places.value=[]
   const item=offline&&real.value?await addressLookup(key.value,kind,text,p):
@@ -583,8 +590,8 @@ onMounted(async()=>{
   </div>
   <div v-if="message||busy||warning||mapWarning" role="status" class="notice" :data-map-warning="!!mapWarning">{{busy?'처리 중…':message||warning||mapWarning}}<button v-if="!busy" @click="message='';warning='';mapWarning=''" aria-label="알림 닫기"><X/></button></div>
 </main>
-<DistanceReview v-if="reviewing" :token="key" @close="reviewing=false"/>
-<PlacePicker v-if="choice" :roads="roads" :token="key" :first="choice.first" :allow-trip="choice.allowTrip" :query="choice.query" :purpose="choice.purpose"
+<DistanceReview v-if="reviewing" :token="key" :blocked="busy||!chat?.canCompare" @restore="openRestored" @close="reviewing=false"/>
+<PlacePicker v-if="choice" :initial="choice.initial" :roads="roads" :token="key" :first="choice.first" :allow-trip="choice.allowTrip" :query="choice.query" :purpose="choice.purpose"
   @choose="choice.choose" @cancel="choice.cancel"/>
 <StatusBar :mouse="mouse" :zoom="zoom" :mode="mode" :osm="features.some(f=>f.properties?.osm)"/>
 </template>

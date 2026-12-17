@@ -4,8 +4,15 @@ import {CircleCheck,FileSpreadsheet,FolderOpen,MapPin,TriangleAlert,X} from 'luc
 import type {DistanceReport} from './distanceReader'
 import DistancePreview from './DistancePreview.vue'
 
-defineProps<{token:string}>()
-const emit=defineEmits<{close:[]}>()
+const props=defineProps<{token:string,existing?:number,blocked?:boolean}>()
+const emit=defineEmits<{close:[],restore:[report:DistanceReport]}>()
+const confirming=ref(false)
+function restore(){
+  const value=report.value
+  if(!value?.coordinates||value.issues.length||props.blocked)return
+  if(props.existing&&!confirming.value){confirming.value=true;return}
+  emit('restore',value)
+}
 const dialog=ref<HTMLDialogElement>(),input=ref<HTMLInputElement>()
 const report=shallowRef<DistanceReport>()
 const name=ref(''),busy=ref(false),error=ref(''),mapped=ref(false),selected=ref(0)
@@ -25,6 +32,7 @@ function check(){
   if(!file)return
   input.value!.value=''
   stop()
+  confirming.value=false
   report.value=undefined
   mapped.value=false
   selected.value=0
@@ -89,13 +97,27 @@ onBeforeUnmount(()=>{
             <div><strong>출발 {{report.start.number}}번 · {{report.start.name}}</strong><p>{{report.start.address}}</p></div>
             <span>{{report.sort}}</span>
           </div>
-          <div v-if="!report.issues.length&&report.coordinates&&token" class="map-choice">
-            <p>지도에는 저장한 위치만 표시합니다. 배경지도는 브이월드에서 불러옵니다.</p>
-            <button type="button" class="primary" @click="mapped=!mapped;selected=0"><MapPin aria-hidden="true"/>{{mapped?'지도 닫기':'지도에서 보기'}}</button>
+          <div v-if="!report.issues.length&&report.coordinates" class="restore">
+            <template v-if="confirming">
+              <p role="alert">기존 관심 장소 {{existing}}곳과 출발지·도착지 설정을 지우고 엑셀의 {{report.rows.length+1}}곳과 출발지로 바꿀까요?</p>
+              <div class="buttons">
+                <button type="button" @click="emit('close')">기존 목록 유지</button>
+                <button type="button" class="primary" @click="restore">목록 교체</button>
+              </div>
+            </template>
+            <template v-else>
+              <p v-if="blocked">진행 중인 분석을 마친 뒤 복원할 수 있습니다.</p>
+              <p v-else>복원한 뒤 ‘재계산 비교’를 누르면 도로 거리를 다시 계산합니다.</p>
+              <p v-if="token">지도 미리보기와 복원 시 브이월드 배경지도를 불러옵니다.</p>
+              <p v-else>배경지도 없이 목록만 복원합니다.</p>
+              <div class="buttons">
+                <button v-if="token" type="button" @click="mapped=!mapped;selected=0"><MapPin aria-hidden="true"/>{{mapped?'지도 닫기':'지도에서 보기'}}</button>
+                <button type="button" class="primary" :disabled="blocked" @click="restore">관심 장소 복원</button>
+              </div>
+            </template>
           </div>
           <p v-else-if="report.issues.length">엑셀에서 표시된 행을 확인한 뒤 파일을 다시 선택하세요.</p>
-          <p v-else-if="!report.coordinates">지도에서 보려면 원래 거리 비교표에서 ‘좌표 포함’을 선택해 다시 저장하세요.</p>
-          <p v-else>지도에서 보려면 브이월드 지도를 연결하세요.</p>
+          <p v-else>지도에서 보거나 복원하려면 원래 거리 비교표에서 ‘좌표 포함’을 선택해 다시 저장하세요.</p>
           <div class="results">
             <DistancePreview v-if="mapped" ref="preview" :report="report" :token="token" @select="n=>selected=n"/>
             <div class="scroll-table" v-if="report.rows.length" tabindex="0">

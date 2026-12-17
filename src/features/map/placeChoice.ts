@@ -1,12 +1,13 @@
 import {shallowRef} from 'vue'
+import type {DistanceReport} from './distanceReader'
 import type {PlacePage,PlaceResult} from '../../api/vworld'
 
 export type PlaceTrip={points:[PlaceResult,PlaceResult],rows:PlaceResult[]}
 export type PlaceSelection={row:PlaceResult,rows:PlaceResult[],term:string}|PlaceTrip
 type Mode='single'|'optional'|'compare'
-export type PlaceChoice=(first:PlacePage,query:string,purpose:string,signal:AbortSignal,mode?:Mode)=>Promise<PlaceSelection>
+export type PlaceChoice=(first:PlacePage,query:string,purpose:string,signal:AbortSignal,mode?:Mode,initial?:DistanceReport)=>Promise<PlaceSelection>
 type Prompt={
-  first:PlacePage,query:string,purpose:string,allowTrip:boolean,
+  first:PlacePage,query:string,purpose:string,allowTrip:boolean,initial?:DistanceReport,
   choose:(selection:PlaceSelection)=>void,cancel:()=>void
 }
 
@@ -20,7 +21,7 @@ function valid(selection:PlaceSelection,allowTrip:boolean){
 // 명시적으로 비교를 시작하면 결과가 하나라도 창을 열어 다른 검색어로 이어갈 수 있게 한다.
 export function usePlaceChoice(){
   const choice=shallowRef<Prompt>()
-  const pickPlace:PlaceChoice=async(first,query,purpose,signal,mode='single')=>{
+  const pickPlace:PlaceChoice=async(first,query,purpose,signal,mode='single',initial?:DistanceReport)=>{
     signal.throwIfAborted()
     choice.value?.cancel()
     const {rows}=first
@@ -35,7 +36,7 @@ export function usePlaceChoice(){
         else reject(new DOMException('장소 선택을 취소했습니다.','AbortError'))
       }
       const cancel=()=>finish()
-      choice.value={first,query,purpose,allowTrip,choose:finish,cancel}
+      choice.value={first,query,purpose,allowTrip,initial,choose:finish,cancel}
       signal.addEventListener('abort',cancel,{once:true})
     })
   }
