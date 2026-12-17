@@ -1,0 +1,10 @@
+.preview{display:flex;flex-direction:column;min-width:0;border:1px solid var(--edge)}
+.viewport{flex:1;min-height:230px;background:var(--surface)}
+.viewport :deep(.maplibregl-marker){padding:0;min-height:34px;min-width:34px;color:var(--paper);background:var(--action);border:2px solid var(--paper);box-shadow:0 1px 4px var(--scrim)}
+.viewport :deep(.start){background:var(--park)}
+.viewport :deep([aria-pressed=true]){background:var(--ink);z-index:1}
+.detail{padding:var(--space-2);display:flex;align-items:center;gap:var(--space-2);justify-content:space-between;border-top:1px solid var(--edge)}
+.detail button{flex:none;padding:var(--space-2)}
+.detail span,p{font-size:var(--type-13);color:var(--secondary);display:block}
+p{margin:var(--space-2)}
+@media(max-width:860px){.viewport{min-height:190px}}

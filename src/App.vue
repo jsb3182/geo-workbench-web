@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,onBeforeUnmount,onMounted,ref,nextTick,watch,defineAsyncComponent,shallowRef} from 'vue'
-import {Layers3,MapPin,Scan,FileDown,Waypoints,Search,Download,ChevronRight,PanelLeft,Flag,Locate,Combine,X,FolderOpen} from 'lucide-vue-next'
+import {Layers3,MapPin,Scan,FileDown,Waypoints,Search,Download,ChevronRight,PanelLeft,Flag,Locate,Combine,X,FolderOpen,FileSpreadsheet} from 'lucide-vue-next'
 import WorkbenchHeader from './shell/WorkbenchHeader.vue'
 import StatusBar from './shell/StatusBar.vue'
 import type {Feature} from 'geojson'
@@ -17,6 +17,8 @@ import {xy,sample,center,feature,type XY} from './core/geo'
 import {request} from './api/client'
 import {parseParcels} from './features/parcels/parcels'
 import {publicQueries,publicBatchLimit,publicRemaining,validKey,addressLookup,placePage,type PlaceResult,dataLookup,polygonFilter} from './api/vworld'
+const DistanceReview=defineAsyncComponent(()=>import('./features/map/DistanceReview.vue'))
+const reviewing=ref(false)
 const props=defineProps<{sharedKey?:string}>()
 const shared=props.sharedKey||''
 const three=ref(false)
@@ -475,7 +477,10 @@ onMounted(async()=>{
           <div class="radios"><label><input type="radio" v-model="addressKind" value="ROAD">도로명주소</label><label><input type="radio" v-model="addressKind" value="PARCEL">지번주소</label><label v-if="real&&sub==='단건 조회'"><input type="radio" v-model="addressKind" value="PLACE">장소명</label></div>
           <template v-if="sub==='단건 조회'">
             <form @submit.prevent="run(()=>locate())"><input :aria-label="type==='PLACE'?'장소':'주소'" v-model="input" :placeholder="type==='PLACE'?'예) 서울시청':offline&&!real?'수림동 4-1':'조회할 주소를 입력하세요'"><button class="primary"><Search/>{{type==='PLACE'?'장소 검색':'주소 검색'}}</button></form>
-            <button v-if="real&&type==='PLACE'" :disabled="busy||!chat?.canCompare" @click="run(()=>locate(undefined,true))"><Waypoints/>장소 비교</button>
+            <div class="place-tools">
+              <button v-if="real&&type==='PLACE'" :disabled="busy||!chat?.canCompare" @click="run(()=>locate(undefined,true))"><Waypoints/>장소 비교</button>
+              <button type="button" :disabled="busy" @click="reviewing=true"><FileSpreadsheet aria-hidden="true"/>거리표 엑셀 검수</button>
+            </div>
             <button v-if="direct&&!choice" @click="stopDirect">장소 검색 취소</button>
             <div v-if="places.length" class="places">
               <button v-for="(item,i) in places" :key="i" :aria-pressed="item===geo" @click="selectLocation(item)">{{item.address}}<small>{{item.road||item.parcel}}</small></button>
@@ -553,6 +558,7 @@ onMounted(async()=>{
       <button :class="{active:routeMode}" :aria-pressed="routeMode" @click="analysisMode=false;routeMode=true;routeOpened=true;picking=false">최단거리 챗봇</button>
     </div>
     <SpatialChat ref="chat" :roads="roads" :pick-place="pickPlace" v-show="analysisMode" :active="drawer&&analysisMode" :box="three?[]:bounds" :sources="analysisSources" :focus="()=>view?.focus()" :features="features" :token="key" @draw="drawAnalysis" @reveal="drawer=false" @locate="requestPosition"/>
+    <button v-if="analysisMode" type="button" @click="reviewing=true"><FileSpreadsheet aria-hidden="true"/>거리표 엑셀 검수</button>
     <p v-if="routeMode" class="hint">파일과 로컬 모델용입니다. 설치 없이 장소로 경로를 찾으려면 <button @click="analysisMode=true;routeMode=false">공간분석 열기</button></p>
     <RoadContext v-if="routeOpened" v-show="routeMode" :focus="()=>view?.focus()" @locate="locateRoad"/>
     <RouteChat v-if="routeOpened" v-show="routeMode"/>
@@ -577,6 +583,7 @@ onMounted(async()=>{
   </div>
   <div v-if="message||busy||warning||mapWarning" role="status" class="notice" :data-map-warning="!!mapWarning">{{busy?'처리 중…':message||warning||mapWarning}}<button v-if="!busy" @click="message='';warning='';mapWarning=''" aria-label="알림 닫기"><X/></button></div>
 </main>
+<DistanceReview v-if="reviewing" :token="key" @close="reviewing=false"/>
 <PlacePicker v-if="choice" :roads="roads" :token="key" :first="choice.first" :allow-trip="choice.allowTrip" :query="choice.query" :purpose="choice.purpose"
   @choose="choice.choose" @cancel="choice.cancel"/>
 <StatusBar :mouse="mouse" :zoom="zoom" :mode="mode" :osm="features.some(f=>f.properties?.osm)"/>
