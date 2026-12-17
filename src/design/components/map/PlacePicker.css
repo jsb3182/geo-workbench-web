@@ -112,6 +112,14 @@ form.expanded{grid-template-columns:minmax(0,5fr) minmax(0,5fr) minmax(0,5fr) au
 .fallback .preview{grid-row:1;border:0}
 .fallback p{background:var(--surface);border-top:0;border-bottom:1px solid var(--edge)}
 dialog.wide{width:min(1100px,calc(100vw - 32px))}
+.excel-controls{display:flex;align-items:center;gap:var(--space-3);margin-right:auto}
+.excel-controls label{display:flex;min-height:40px;gap:var(--space-2);cursor:pointer}
+.excel-controls input{width:18px;height:18px;flex:none;accent-color:var(--action)}
+.excel-controls button{padding-inline:var(--space-3)}
+.excel-controls button:enabled{border-color:var(--action);color:var(--action)}
+.excel-controls svg{width:17px;height:17px}
+.excel-controls small{font-size:var(--type-13);color:var(--secondary)}
+.excel-controls small[role=alert]{color:var(--error)}
 .wide .options:not(.fallback){grid-template-columns:minmax(0,48fr) minmax(0,52fr)}
 .origin,.distance-note,.key-lines{display:flex;align-items:center;gap:var(--space-2);color:var(--secondary)}
 .origin,.distance-note{padding:var(--space-3) var(--space-4)}
@@ -131,7 +139,11 @@ dialog.wide{width:min(1100px,calc(100vw - 32px))}
   dialog.wide{width:calc(100vw - 16px)}
   .wide .options:not(.fallback){grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(198px,47%) minmax(152px,1fr)}
   dialog.wide[open]{grid-template-rows:auto auto minmax(350px,1fr) auto auto}
-  .wide .summary,.wide .actions span{display:none}
+  .wide .summary{display:none}
+  .excel-controls{grid-column:1/-1;width:100%;gap:var(--space-2);justify-content:space-between}
+  .excel-controls label{gap:var(--space-1)}
+  .excel-controls small{font-size:var(--type-12);text-align:center}
+  .excel-controls button{order:1;gap:var(--space-1);font-size:var(--type-13)}
   .wide .viewport :deep(.place-pin){width:27px;height:27px;font-size:var(--type-12)}
   .wide .viewport :deep(.place-pin[data-role=start]),.wide .viewport :deep(.place-pin[data-role=end]){width:36px}
   .origin,.distance-note{padding:var(--space-2);font-size:var(--type-12)}

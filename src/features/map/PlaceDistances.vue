@@ -6,6 +6,8 @@ import type {XY} from '../../core/geo'
 import type {RoadOutcome} from '../roads/publicGraph'
 import type {createRoadClient} from '../roads/roadClient'
 import {straight} from '../chat/spatial'
+import {distanceWorkbook} from './distanceWorkbook'
+import {downloadFile} from '../snap/downloadFile'
 
 const props=defineProps<{roads:ReturnType<typeof createRoadClient>,places:PlaceResult[],start:PlaceResult,selected:number}>()
 const emit=defineEmits<{preview:[index:number,line?:XY[]]}>()
@@ -48,7 +50,16 @@ function select(index:number,scroll=true){
   emit('preview',index,row.path?.line)
   if(scroll)nextTick(()=>list.value?.querySelector('[aria-pressed=true]')?.scrollIntoView({block:'nearest'}))
 }
-defineExpose({select})
+function saveExcel(coordinates:boolean){
+  if(loading.value)throw Error('도로 계산이 끝난 뒤 저장하세요.')
+  const bytes=distanceWorkbook({
+    start:props.start,startIndex:props.places.indexOf(props.start),rows:rows.value,
+    sort:sort.value,ascending:ascending.value,coordinates,
+    unavailable:cancelled.value?'중단':error.value?'계산 불가':undefined
+  })
+  downloadFile(bytes,coordinates?'관심-장소-거리-비교-좌표포함.xlsx':'관심-장소-거리-비교.xlsx')
+}
+defineExpose({select,saveExcel,loading})
 let request:AbortController|undefined
 function stop(){
   request?.abort()
