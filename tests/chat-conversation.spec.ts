@@ -40,6 +40,10 @@ test('대화로 거리 방식을 고르고 이전 지점의 반경을 조정한�
 
 test('필지 후속 질문은 레이어와 면적 제한을 보존하고 취소하면 기존 집계를 유지한다',async({page})=>{
   const {ask,last,approve,leaked}=await openChat(page)
+  await ask('필지 수')
+  const first=page.getByRole('region',{name:'필지 분석 확인'})
+  await expect(first).toContainText('레이어 전체')
+  await first.getByRole('button',{name:'취소'}).click()
   await ask('전체 1000㎡ 이상 필지는 몇 개야?')
   const panel=page.getByRole('region',{name:'필지 분석 확인'})
   const demo=panel.getByRole('button',{name:'예제 필지 사용'})

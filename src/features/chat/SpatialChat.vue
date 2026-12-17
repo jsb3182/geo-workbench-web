@@ -97,7 +97,11 @@ function interpret(q:string,follow:ReturnType<typeof followUp>):Action|Intent{
     return {tool:follow.pair,a:a.title,b:b.title,pair:[a,b]}
   }
   if('metric' in follow){
-    if(!aggregate)throw Error('먼저 “현재 화면 필지 수”처럼 대상과 집계를 함께 알려 주세요.')
+    if(!aggregate){
+      const standalone=parseParcelsQuestion(q)
+      if(standalone)return standalone
+      throw Error('먼저 “현재 화면 필지 수”처럼 대상과 집계를 함께 알려 주세요.')
+    }
     return {...aggregate.plan,metric:follow.metric}
   }
   if(aggregate?.plan.radius){

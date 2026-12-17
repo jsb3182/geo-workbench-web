@@ -62,7 +62,7 @@ function location(raw:string,endpoint=false){
 
 function amount(value:string){
   if(value==='반')return .5
-  if(/^\d/.test(value))return Number(value)
+  if(/^\d/.test(value))return Number(value.replaceAll(',',''))
   // 한글 수사는 만·천·백·십 순서와 한 자리 숫자만 허용한다.
   let total=0,digit=0,last=100000
   for(const char of value){
@@ -87,7 +87,7 @@ export function understand(input:string):Plan{
     .replace(/^(?:혹시 |지금 |지도에서 )+/,'')
     .replace(/\s*(?:좀\s*)?(?:알려|봐|재|그려|계산해|확인해|구해)\s*(?:줘요?|줄래요?|줄 수 있어요?|주세요|주시겠어요)$/,'')
     .trim()
-  const range=q.match(/^(.*?)(반경|반지름|버퍼)?\s*(\d+(?:\.\d+)?|반|[일이삼사오육칠팔구십백천만]{1,9})\s*(km|킬로미터|키로미터|킬로|키로|미터|m)(.*)$/i)
+  const range=q.match(/^(.*?)(반경|반지름|버퍼)?\s*((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|반|[일이삼사오육칠팔구십백천만]{1,9})\s*(km|킬로미터|키로미터|킬로|키로|미터|m)(.*)$/i)
   if(range){
     const [,prefix,marker,value,unit,tail]=range
     if((!marker&&!/주변|근처|인근/.test(prefix)&&!/원|이내|버퍼/.test(tail))||
@@ -98,15 +98,19 @@ export function understand(input:string):Plan{
     return {tool:'buffer',a:location(prefix),radius}
   }
 
-  const pair=q.replace(/^([여거]기)서/,'$1에서').match(/^(.+?)(에서|부터|이랑|하고|(?:랑|와|과)(?=\s)|→|->)\s*(.+?)\s*(까지|사이의?|가는 길|가는길|직선|일직선|최단|도로|거리|얼마나|차로|자동차|길찾기|몇 km)(.*)$/i)
-  const arrow=q.match(/^(.+?)(→|->)(.+)$/)
-  if(pair||arrow){
-    const [,start,sep,end,mark='',rest='']=pair||arrow!
+  const trip=q.replace(/^([여거]기)서/,'$1에서').match(/^(.+?)(에서|부터|이랑|하고|(?:랑|와|과)(?=\s)|→|->)\s*(.+)$/)
+  // ‘미아사거리역’의 ‘거리’처럼 지명 안에 든 표현보다 명시한 도착지 경계를 우선한다.
+  const pair=trip&&(trip[3].match(/^(.+?)(까지)(.*)$/)||
+    trip[3].match(/^(.+?)(사이의?|가는 길|가는길|직선|일직선|최단|도로|(?<![사삼오네십])거리(?!역)|얼마나|차로|자동차|길찾기|몇 km)(.*)$/i)||
+    (/→|->/.test(trip[2])?[trip[3],trip[3]]:undefined))
+  if(trip&&pair){
+    const [,start,sep]=trip
+    const [,end,mark='',rest='']=pair
     const suffix=(mark+rest).replaceAll(' ','').replace(/^(?:까지|사이의?)/,'').replace(/[을를]$/,'')
     if(!suffix&&/^(?:이랑|랑|하고|와|과)$/.test(sep)||
       !/^(?:(?:일?직선|자동차도로|자동차|도로|차)(?:으로|로)?)?(?:제일짧은|최단)?(?:가는길|길찾기|길|경로|거리|길이)?(?:가|는|이|은)?(?:얼마나(?:멀어|먼가|떨어져있어|떨어져있나)|몇km야?)?요?$/i.test(suffix))
       throw Error('출발지와 도착지, 거리 기준 한 가지를 지정하세요.')
-    const destination=suffix.includes('가는길')?end.replace(/으로$/,''):end
+    const destination=suffix.includes('가는길')?end.trim().replace(/으로$/,''):end
     return {tool:suffix.includes('직선')?'line':'route',a:location(start,true),b:location(destination,true)}
   }
 

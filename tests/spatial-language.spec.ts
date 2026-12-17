@@ -3,6 +3,11 @@ import {understand} from '../src/features/chat/spatial'
 
 test('거리 질문의 조사와 말투를 제거하고 두 지점과 거리 기준만 남긴다',()=>{
   const pair={a:'서울역',b:'용산역'}
+  expect(understand('서울역에서 미아사거리역까지 직선거리')).toEqual({tool:'line',a:'서울역',b:'미아사거리역'})
+  expect(understand('서울역에서 강남구청사거리까지 최단거리')).toEqual({tool:'route',a:'서울역',b:'강남구청사거리'})
+  expect(understand('서울역 → 미아사거리역')).toEqual({tool:'route',a:'서울역',b:'미아사거리역'})
+  expect(understand('여기 반경 1,000m 그려 줘')).toEqual({tool:'buffer',a:'',radius:1000})
+  expect(()=>understand('서울역에서 용산역까지 강남역까지 최단거리')).toThrow()
   for(const q of ['서울역이랑 용산역 사이 직선으로 얼마나 떨어져 있어?','서울역과 용산역 사이의 직선 거리를 알려주세요.',
     '서울역에서 용산역까지 직선거리 좀 재 줄래?','서울역 -> 용산역 직선거리'])
     expect(understand(q),q).toEqual({tool:'line',...pair})
