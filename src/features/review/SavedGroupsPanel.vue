@@ -4,14 +4,14 @@ import {Eye,EyeOff,FileSpreadsheet,ScanSearch} from 'lucide-vue-next'
 import {groupColors} from '../analysis/bandSelection'
 import type {Layer} from '../snap/snap'
 import type {SavedGroups} from './savedGroups'
-import {useGroupReview,type GroupSession,type GroupReport} from './useGroupReview'
+import {useGroupReview,type GroupSession,type GroupReport,type ParcelSelection} from './useGroupReview'
 import {connectedFace,historyMapKey} from './historyMap'
 import RevisionHistory from './RevisionHistory.vue'
 import GroupIssues from './GroupIssues.vue'
 
 const props=defineProps<{layer:Layer,saved:SavedGroups,book?:File,visible:boolean,highlighted:boolean}>()
 const hidden=defineModel<number[]>({required:true})
-const emit=defineEmits<{zoom:[],highlight:[faces:number[]],consumed:[],jump:[face?:number],download:[bytes:Uint8Array,report:GroupReport]}>()
+const emit=defineEmits<{working:[busy:boolean],zoom:[],highlight:[faces:number[]],consumed:[],jump:[face?:number],download:[bytes:Uint8Array,report:GroupReport]}>()
 function clearHighlight(){
   if(props.highlighted)emit('highlight',[])
 }
@@ -36,6 +36,10 @@ const input=ref<HTMLInputElement>(),edited=ref<HTMLInputElement>()
 const session=defineModel<GroupSession>('review')
 const result=computed(()=>session.value?.result)
 const {compare,restore,busy,message,saveHistory,saveChanges,save,saveSelected}=useGroupReview(session,(bytes,report)=>emit('download',bytes,report))
+watch(busy,value=>emit('working',value),{flush:'sync'})
+function select(parcels:ParcelSelection){
+  if(session.value)session.value.parcels=parcels
+}
 function pick(control?:HTMLInputElement){
   const file=control?.files?.[0]
   if(!file)return
@@ -85,6 +89,7 @@ onMounted(()=>{if(props.book){compare(props.book,props.saved,false);emit('consum
     <button v-if="session&&session.base!==result" @click="emit('jump');restore()">기준 결과 보기</button>
     <p v-if="session?.notice" role="status">{{session.notice}}</p>
     <RevisionHistory v-if="session?.history" :steps="session.history.steps" :busy="busy"
+      :parcels="session.parcels" @select="select"
       @collapse="clearHighlight" @save="saveHistory" @clear="emit('jump');restore(true)" @jump="face=>emit('jump',face)"/>
     <template v-if="result">
       <strong v-if="'issues' in result" role="status">{{result.count?'불일치 '+result.count.toLocaleString()+'건':saved.count.toLocaleString()+'필지 일치'}}</strong>

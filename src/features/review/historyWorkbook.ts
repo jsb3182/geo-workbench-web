@@ -6,7 +6,7 @@ import {trackTitle,type ChangeSlice,type ParcelTrack} from './parcelHistory'
 import {workbook} from '../table/tableReport'
 
 // 원본 시트의 셀 내용이 아니라 대조기가 만든 오류 이름만 내보낸다.
-const kinds=new Map([
+export const kinds=new Map([
   ['선택 필지',new Set(['원본 행 번호 오류','엑셀 중복','그룹 번호 오류','공간자료 누락','그룹 다름','면적 다름','비율 다름','엑셀 누락'])],
   ['그룹 비교',new Set(['선택 합계 중복','선택 합계 다름','그룹 번호 오류','그룹 번호 중복','그룹 합계 다름','그룹 값 다름','선택 합계 누락','그룹 누락'])],
   ['선택 기준',new Set(['선택 기준 항목 오류','선택 기준 중복',...Object.keys(settingFields),

@@ -5,9 +5,13 @@ import type {GroupCheck} from './groupCheck'
 import {createReview,type IssueReview} from './groupReview'
 import type {RevisionHistory} from './revisionHistory'
 import type {ChangeSlice,ParcelTrack} from './parcelHistory'
+import type {HistorySelection} from './historySelection'
 import type {GroupResult,GroupReply,GroupTask,SelectionReport} from './groupCheck.worker'
 
-export type GroupSession={base:GroupCheck,result?:GroupResult,review?:IssueReview,history?:RevisionHistory,notice?:string}
+export type ParcelSelection={tracks:ParcelTrack[],selection:HistorySelection}
+export type GroupSession={
+  base:GroupCheck,result?:GroupResult,review?:IssueReview,history?:RevisionHistory,parcels?:ParcelSelection,notice?:string
+}
 export type ChangeReport=Pick<ChangeSlice,'round'|'state'>&{output:'historyParcels'|'historyMissing'}
 export type GroupReport=ChangeReport|'groupIssues'|'groupChanges'|'groupHistory'|'selectedHistory'|SelectionReport
 
@@ -67,7 +71,7 @@ export function useGroupReview(session:Ref<GroupSession|undefined>,download:(byt
   function compare(file:File,saved:SavedGroups,revision:boolean){
     // 수정본 오류와 저장 실패가 최초 기준을 덮어쓰지 않도록 한다.
     const prior=session.value
-    if(prior)session.value=markRaw({base:prior.base,history:prior.history})
+    if(prior)session.value=markRaw({base:prior.base,history:prior.history,parcels:prior.parcels})
     if(!/\.xlsx$/i.test(file.name)||file.size>webLimit){
       stop()
       message.value='20MB 이내의 그룹 비교 엑셀을 확인하세요.'
@@ -79,8 +83,8 @@ export function useGroupReview(session:Ref<GroupSession|undefined>,download:(byt
     stop()
     message.value=''
     if(!session.value)return
-    const {base,history}=session.value
-    session.value=markRaw({base,result:base,history:clearHistory?undefined:history})
+    const {base,history,parcels}=session.value
+    session.value=markRaw(clearHistory?{base,result:base}:{base,result:base,history,parcels})
   }
   function saveHistory(tracks?:ParcelTrack[]){
     const history=session.value?.history

@@ -14,8 +14,8 @@ export function createReview(result:GroupChanges){
       else selected.add(i)
     }
   }
-  function setStatus(value:ReviewStatus){
-    for(const i of selected){
+  function setStatus(value:ReviewStatus,items:Iterable<Change>=selected){
+    for(const i of items){
       if(value==='미검토')marks.delete(i)
       else marks.set(i,value)
     }
