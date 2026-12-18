@@ -1,10 +1,11 @@
+/* Hallmark · theme: KRDS · scope: map · idea: 지도와 관심 장소 선택 · posture: restrained · surface: absolute */
 dialog{width:min(900px,calc(100vw - 32px));height:min(698px,calc(100dvh - 32px));max-width:none;max-height:none;padding:0;border:1px solid var(--edge);border-radius:6px;background:var(--paper);color:var(--ink)}
 dialog[open]{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(200px,1fr) auto auto}
 dialog::backdrop{background:var(--scrim)}
 .title,.actions,.summary,.map-head,h2{display:flex;align-items:center;gap:var(--space-2)}
 .title,.actions{padding:var(--space-3) var(--space-4)}
 .title{border-bottom:1px solid var(--edge);justify-content:space-between}
-h2{font-size:18px;margin:0;flex-shrink:0}
+h2{text-wrap:balance;font-size:18px;margin:0;flex-shrink:0}
 h2 svg,.summary b,.place svg{color:var(--action)}
 .summary,.actions span,.map-head{color:var(--secondary);min-width:0}
 .summary span,.actions span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -54,18 +55,18 @@ li+li{border-top:1px solid var(--edge)}
 .compare-toggle svg,.save svg,.compare-tools svg{width:18px;height:18px}
 form.expanded{grid-template-columns:minmax(0,5fr) minmax(0,5fr) minmax(0,5fr) auto auto}
 .pickable{position:relative}
-.pickable .place{padding-right:54px}
+.pickable .place{padding-right:56px}
 .save{position:absolute;top:var(--space-2);right:var(--space-2);width:40px;min-height:40px;padding:0}
 .save[aria-pressed=true] svg{fill:currentColor}
 .assign,.compare-tools{display:flex;align-items:center;gap:var(--space-2)}
-.assign{padding:0 var(--space-3) var(--space-3) 50px}
+.assign{padding:0 var(--space-3) var(--space-3) 48px}
 .assign button{min-height:38px;flex:1}
 .compare-tools{padding:var(--space-3) var(--space-4);background:var(--surface);border-bottom:1px solid var(--edge)}
 .compare-tools button{min-height:40px}
 .compare-tools button:last-child{margin-left:auto}
 .terminal{font-weight:700;padding:var(--space-2) var(--space-3);border-radius:var(--control-radius)}
 .terminal.from,.assign .from[aria-pressed=true],.viewport :deep(.place-pin[data-role=start]){color:var(--paper);background:var(--action);border-color:var(--action)}
-.terminal.to,.assign .to[aria-pressed=true],.viewport :deep(.place-pin[data-role=end]){color:var(--paper);background:#006b57;border-color:#006b57}
+.terminal.to,.assign .to[aria-pressed=true],.viewport :deep(.place-pin[data-role=end]){color:var(--paper);background:var(--route-destination);border-color:var(--route-destination)}
 .viewport :deep(.place-pin[data-role=start]),.viewport :deep(.place-pin[data-role=end]){border-color:var(--paper);width:44px;z-index:1}
 .comparison{font-weight:700;min-height:46px}
 @media(min-width:661px) and (max-width:860px){
@@ -80,8 +81,8 @@ form.expanded{grid-template-columns:minmax(0,5fr) minmax(0,5fr) minmax(0,5fr) au
   form.expanded{grid-template-columns:repeat(2,minmax(0,1fr))}
   form.expanded .keyword{display:flex;grid-column:1/-1;gap:var(--space-2)}
   .save{right:var(--space-1)}
-  .pickable .place{padding-right:46px}
-  .assign{padding:0 var(--space-2) var(--space-2) 37px}
+  .pickable .place{padding-right:48px}
+  .assign{padding:0 var(--space-2) var(--space-2) 36px}
   .compare-tools{padding:var(--space-2);gap:var(--space-1)}
   .compare-tools button{width:40px;padding:0}
   .terminal{font-size:var(--type-13);padding-inline:var(--space-2)}
@@ -134,7 +135,7 @@ dialog.wide{width:min(1100px,calc(100vw - 32px))}
 .distance-note span{flex:none}
 .key-lines{flex-wrap:wrap;justify-content:center;gap:var(--space-2);background:var(--paper);padding:var(--space-2);font-size:var(--type-12)}
 .key-lines span:before{display:inline-block;content:"";width:23px;vertical-align:middle;margin-right:var(--space-1);border-top:3px dashed var(--action)}
-.key-lines span+span:before{border-top:4px solid #007548}
+.key-lines span+span:before{border-top:4px solid var(--route-road)}
 .key-lines a{color:var(--secondary)}
 .comparison button{flex:none;border-color:var(--action);color:var(--action);padding-inline:var(--space-3)}
 .comparison button:disabled{color:var(--secondary);border-color:var(--edge)}
@@ -155,4 +156,20 @@ dialog.wide{width:min(1100px,calc(100vw - 32px))}
   .key-lines span:before{width:16px}
   .distance-note{display:grid;grid-template-columns:minmax(0,1fr);gap:2px}
   .comparison span{white-space:normal}
+}
+.viewport :deep(.place-pin[hidden]){display:none}
+.excel-controls button:focus-visible{outline:3px solid var(--action);outline-offset:2px}
+.excel-controls button:enabled:active{background:var(--selected)}
+@media(max-width:860px){
+  .excel-controls.restored{gap:var(--space-2);font-size:var(--type-13)}
+  .restored button{padding-inline:var(--space-2);font-size:var(--type-13)}
+  .restored svg{display:none}
+}
+@media(max-width:780px){
+  .restored small:not([role=alert]){position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+  .restored{flex-wrap:wrap}
+  .restored small[role=alert]{order:2;width:100%}
+}
+@media(max-width:660px){
+  .wide .options:not(.fallback):has(.change-controls){grid-template-rows:minmax(218px,55%) minmax(132px,1fr)}
 }

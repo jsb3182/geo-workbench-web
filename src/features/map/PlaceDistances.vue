@@ -1,18 +1,19 @@
 <script setup lang="ts">
-import {computed,nextTick,onBeforeUnmount,onMounted,ref,shallowRef} from 'vue'
+import {computed,nextTick,onBeforeUnmount,onMounted,ref,shallowRef,watch} from 'vue'
 import {ArrowDown,ArrowUp,ArrowUpDown} from 'lucide-vue-next'
 import type {PlaceResult} from '../../api/vworld'
 import type {XY} from '../../core/geo'
 import type {RoadOutcome} from '../roads/publicGraph'
 import type {createRoadClient} from '../roads/roadClient'
 import {straight} from '../chat/spatial'
-import {distanceWorkbook} from './distanceWorkbook'
+import {changeWorkbook} from './changeWorkbook'
+import {distanceWorkbook,type DistanceExport} from './distanceWorkbook'
 import type {DistanceReport} from './distanceReader'
-import {roadDifference,roadMeters} from './roadDifference'
+import {roadDifference,roadMeters,changeFilters,type ChangeFilter} from './roadDifference'
 import {downloadFile} from '../snap/downloadFile'
 
 const props=defineProps<{roads:ReturnType<typeof createRoadClient>,places:PlaceResult[],start:PlaceResult,selected:number,baseline?:DistanceReport}>()
-const emit=defineEmits<{preview:[index:number,line?:XY[]]}>()
+const emit=defineEmits<{preview:[index:number,line?:XY[]],visible:[indexes:number[]]}>()
 const point=(p:PlaceResult):XY=>[p.lon,p.lat]
 const origin=point(props.start)
 // 관심 장소를 편집할 때는 표를 닫는다. 정렬해도 지도 번호와 도로 응답의 순번은 변하지 않는다.
@@ -38,7 +39,18 @@ const rows=computed(()=>targets.map((t,i)=>{
   if(y===undefined)return -1
   return ascending.value?x-y:y-x
 }))
-const chosen=computed(()=>rows.value.find(row=>row.index===props.selected))
+const filter=ref<ChangeFilter>('전체')
+const ready=computed(()=>!!props.baseline&&!loading.value&&results.value.length===targets.length)
+const options=computed(()=>changeFilters.map(kind=>({
+  kind,count:kind==='전체'?rows.value.length:rows.value.filter(row=>row.difference?.kind===kind).length
+})))
+const visible=computed(()=>filter.value==='전체'?rows.value:rows.value.filter(row=>row.difference?.kind===filter.value))
+const canExportChanges=computed(()=>ready.value&&visible.value.length>0)
+watch(filter,()=>{
+  if(list.value)list.value.scrollTop=0
+  emit('visible',visible.value.map(row=>row.index))
+})
+const chosen=computed(()=>visible.value.find(row=>row.index===props.selected))
 function order(key:Sort){
   ascending.value=key===sort.value?!ascending.value:true
   sort.value=key
@@ -48,21 +60,27 @@ function meters(value:number){
   return value<1000?Number(value.toFixed(1))+' m':Number((value/1000).toFixed(2))+' km'
 }
 function select(index:number,scroll=true){
-  const row=rows.value.find(r=>r.index===index)
+  const row=visible.value.find(r=>r.index===index)
   if(!row)return
   emit('preview',index,row.path?.line)
   if(scroll)nextTick(()=>list.value?.querySelector('[aria-pressed=true]')?.scrollIntoView({block:'nearest'}))
 }
-function saveExcel(coordinates:boolean){
+function saveExcel(coordinates:boolean,changes=false){
   if(loading.value)throw Error('도로 계산이 끝난 뒤 저장하세요.')
-  const bytes=distanceWorkbook({
+  const data:DistanceExport={
     start:props.start,startIndex:props.places.indexOf(props.start),rows:rows.value,
     sort:sort.value,ascending:ascending.value,coordinates,
     unavailable:cancelled.value?'중단':error.value?'계산 불가':undefined
-  })
-  downloadFile(bytes,coordinates?'관심-장소-거리-비교-좌표포함.xlsx':'관심-장소-거리-비교.xlsx')
+  }
+  if(changes){
+    if(!props.baseline||!canExportChanges.value)throw Error('비교할 목적지를 확인하세요.')
+    const bytes=changeWorkbook({...data,baseline:props.baseline,filter:filter.value})
+    return downloadFile(bytes,coordinates?'도로-거리-변화표-좌표포함.xlsx':'도로-거리-변화표.xlsx')
+  }
+  // 기존 파일은 지도 번호와 전체 목적지를 유지해 그대로 검수·복원할 수 있다.
+  downloadFile(distanceWorkbook(data),coordinates?'관심-장소-거리-비교-좌표포함.xlsx':'관심-장소-거리-비교.xlsx')
 }
-defineExpose({select,saveExcel,loading})
+defineExpose({select,saveExcel,loading,canExportChanges})
 let request:AbortController|undefined
 function stop(){
   request?.abort()
@@ -109,6 +127,14 @@ onBeforeUnmount(stop)
       <button v-if="loading" type="button" @click="stop">도로 계산 중단</button>
       <button v-else type="button" @click="calculate">도로 다시 계산</button>
     </div>
+    <div v-if="baseline" class="change-controls">
+      <label>변화 유형
+        <select aria-label="변화 유형" v-model="filter" :disabled="!ready">
+          <option v-for="item in options" :key="item.kind" :value="item.kind">{{item.kind}}{{ready?' ('+item.count+')':''}}</option>
+        </select>
+      </label>
+      <span role="status">{{ready?visible.length+' / '+rows.length+'곳':'재계산 후 선택'}}</span>
+    </div>
     <div class="distance-scroll" ref="list">
       <table aria-label="관심 장소 거리 비교표">
         <thead>
@@ -123,7 +149,7 @@ onBeforeUnmount(stop)
           </tr>
         </thead>
         <tbody>
-          <tr v-for="row in rows" :key="row.index" :data-number="row.index+1" :class="{chosen:selected===row.index}" @click="select(row.index,false)">
+          <tr v-for="row in visible" :key="row.index" :data-number="row.index+1" :class="{chosen:selected===row.index}" @click="select(row.index,false)">
             <th scope="row">
               <button type="button" :aria-pressed="selected===row.index" :aria-label="(row.index+1)+'번 지도에서 보기 '+row.place.address">
                 <b>{{row.index+1}}</b>{{row.place.address}}
@@ -142,6 +168,7 @@ onBeforeUnmount(stop)
           </tr>
         </tbody>
       </table>
+      <p v-if="!visible.length" class="no-match" role="status">해당하는 목적지가 없습니다. 다른 변화 유형을 선택하세요.</p>
     </div>
     <p role="status" v-if="chosen?.path">{{chosen.index+1}}번 · 도로 연결 간격 제외 (출발 {{chosen.path.startGap}} m, 도착 {{chosen.path.endGap}} m)</p>
   </div>
