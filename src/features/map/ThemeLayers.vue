@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {computed,onBeforeUnmount,onMounted,ref,shallowRef,watch} from 'vue'
 import type {Map as MapView} from 'maplibre-gl'
+import type {ThemeCommand} from '../chat/themeCommand'
 import {MapPinned,X,ZoomIn} from 'lucide-vue-next'
 import {themes,themeFrame,themeImage,type Theme} from './themes'
 
@@ -62,6 +63,29 @@ function reset(){
   selected.value=[]
   clear()
 }
+function applyTheme(cmd:ThemeCommand):string{
+  if(cmd.action==='open'){
+    open.value=true
+    return '지도 왼쪽에 지적도·주제도 목록을 열었습니다. 항목별로 표시를 바꾸거나 불투명도를 조절하세요.'
+  }
+  if(cmd.action==='clear'){
+    reset()
+    return '지적도·주제도를 모두 껐습니다.'
+  }
+  const t=themes.find(row=>row.data===cmd.theme?.data)
+  if(!t||!['on','off'].includes(cmd.action))throw Error('지적도·주제도에서 항목과 표시 방법을 확인하세요.')
+  const on=cmd.action==='on'
+  const changed=selected.value.includes(t.data)!==on
+  if(changed)toggle(t)
+  const prefix=t.name+' · '
+  if(!on)return prefix+(changed?'표시를 껐습니다.':'이미 꺼져 있습니다.')
+  const status=prefix+(changed?'표시를 켰습니다.':'이미 켜져 있습니다.')
+  if(tilted.value)return status+' 지적도·주제도에서 기울기 해제를 누르세요.'
+  if(tooSmall(t))return status+' 확대가 필요합니다. 지적도·주제도에서 '+t.name+' 옆의 확대를 누르세요.'
+  if(failed.value.includes(t.data))return status+' 수신에 실패했습니다. 지적도·주제도에서 다시 시도를 누르세요.'
+  return status+' 현재 범위에 해당 경계가 없는 곳은 투명하게 보입니다.'
+}
+defineExpose({applyTheme})
 watch(()=>props.token,reset)
 watch(()=>props.active,v=>{if(!v)open.value=false;refresh()})
 onMounted(()=>{

@@ -7,6 +7,7 @@ import type {Feature} from 'geojson'
 import BatchPanel from './features/table/BatchPanel.vue'
 import SnapPanel from './features/snap/SnapPanel.vue'
 import SpatialChat from './features/chat/SpatialChat.vue'
+import type {ThemeCommand} from './features/chat/themeCommand'
 import RoadContext from './features/roads/RoadContext.vue'
 import RouteChat from './features/roads/RouteChat.vue'
 import MapView from './features/map/MapView.vue'
@@ -72,7 +73,16 @@ const areaCode=ref('')
 const fmt=ref('gpkg'),epsg=ref(5186),layer=ref('LP_PA_CBND_BUBUN'),scope=ref('지도 영역'),files=ref<string[]>([]),localFile=ref('')
 const snapPanel=ref<InstanceType<typeof SnapPanel>>()
 const routeMode=ref(false),routeOpened=ref(false),analysisMode=ref(true)
+function applyTheme(cmd:ThemeCommand){
+  if(!view.value||!real.value||three.value)throw Error('기본·위성·하이브리드 중 하나를 선택한 뒤 브이월드 2D 지도에서 다시 요청하세요.')
+  return view.value.applyTheme(cmd)
+}
+function revealAnalysis(){
+  drawer.value=false
+  if(innerWidth<720)sidebar.value=false
+}
 function drawAnalysis(rows:Feature[]){
+  statsMode.value=false
   three.value=false
   features.value=rows
   location.value=undefined
@@ -579,7 +589,7 @@ onMounted(async()=>{
       <button :class="{active:!analysisMode&&!routeMode}" :aria-pressed="!analysisMode&&!routeMode" @click="analysisMode=false;routeMode=false">위치 브리핑</button>
       <button :class="{active:routeMode}" :aria-pressed="routeMode" @click="analysisMode=false;routeMode=true;routeOpened=true;picking=false">최단거리 챗봇</button>
     </div>
-    <SpatialChat ref="chat" :roads="roads" :pick-place="pickPlace" v-show="analysisMode" :active="drawer&&analysisMode" :box="three?[]:bounds" :sources="analysisSources" :focus="()=>view?.focus()" :features="features" :token="key" @draw="drawAnalysis" @reveal="drawer=false" @locate="requestPosition"/>
+    <SpatialChat ref="chat" :roads="roads" :pick-place="pickPlace" v-show="analysisMode" :active="drawer&&analysisMode" :box="three?[]:bounds" :sources="analysisSources" :focus="()=>view?.focus()" :features="features" :token="key" @draw="drawAnalysis" :apply-theme="applyTheme" @reveal="revealAnalysis" @locate="requestPosition"/>
     <button v-if="analysisMode" type="button" @click="reviewing=true"><FileSpreadsheet aria-hidden="true"/>거리표 엑셀 검수</button>
     <p v-if="routeMode" class="hint">파일과 로컬 모델용입니다. 설치 없이 장소로 경로를 찾으려면 <button @click="analysisMode=true;routeMode=false">공간분석 열기</button></p>
     <RoadContext v-if="routeOpened" v-show="routeMode" :focus="()=>view?.focus()" @locate="locateRoad"/>

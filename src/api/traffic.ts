@@ -8,6 +8,14 @@ export function nearestZone([x,y]:number[]){
   if(d(zones[zone])>.04)throw Error('이 주변은 교통 조회 범위 밖입니다. 목록에서 가까운 도심을 선택하세요.')
   return zone
 }
-export function traffic(zone:Zone){
-  return readSnapshot<Speeds>('/traffic?zone='+zone)
+export async function traffic(zone:Zone,signal?:AbortSignal){
+  const path='/traffic?zone='+zone
+  if(!signal)return readSnapshot<Speeds>(path)
+  signal.throwIfAborted()
+  // 같은 권역의 수집본은 공유하므로 취소한 호출자만 대기에서 제외한다.
+  return new Promise<Speeds>((resolve,reject)=>{
+    const stop=()=>reject(signal.reason)
+    signal.addEventListener('abort',stop,{once:true})
+    readSnapshot<Speeds>(path).then(resolve,reject).finally(()=>signal.removeEventListener('abort',stop))
+  })
 }
