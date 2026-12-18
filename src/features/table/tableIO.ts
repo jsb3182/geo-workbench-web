@@ -6,19 +6,19 @@ import {prepareSheet,sizeError} from './tableJoin'
 export const fileLimit=20*1024*1024
 const tooLarge='파일과 압축 해제 후 용량을 각각 20MB 이내로 줄여 주세요.'
 export const distanceFileLimit=1024*1024
-type BookMode=boolean|'history'|'distance'
+type BookMode=boolean|'history'|'distance'|'distanceReview'
 const distanceError='거리표 엑셀의 두 시트와 셀 범위, 수식 및 외부 연결 여부를 확인하세요.'
 
 // 셀을 배열로 펼치기 전에 희소 시트와 같은 위치에 덮어 쓴 값을 거른다.
-function checkDistanceSheet(xml:string){
+function checkDistanceSheet(xml:string,lastColumn:'M'|'O'){
   let row=0,col='',dimension=false
   for(const [,tag,attrs] of xml.matchAll(/<(?:[\w.-]+:)?(dimension|row|c)\b([^<>]*)>/g)){
     const refs=attrs.match(/\s(?:r|ref)\s*=/g)
     if(refs?.length!==1)throw Error(distanceError)
     if(tag==='dimension'){
-      const range=/\sref\s*=\s*["']([A-M])([1-9]\d?)(?::([A-M])([1-9]\d?))?["']/.exec(attrs)
-      if(dimension||!range||Number(range[2])>64||
-          range[3]&&(range[1]>range[3]||Number(range[2])>Number(range[4])||Number(range[4])>64))throw Error(distanceError)
+      const range=/\sref\s*=\s*["']([A-O])([1-9]\d?)(?::([A-O])([1-9]\d?))?["']/.exec(attrs)
+      if(dimension||!range||range[1]>lastColumn||Number(range[2])>64||
+          range[3]&&(range[3]>lastColumn||range[1]>range[3]||Number(range[2])>Number(range[4])||Number(range[4])>64))throw Error(distanceError)
       dimension=true
       continue
     }
@@ -29,14 +29,14 @@ function checkDistanceSheet(xml:string){
       row=Number(ref)
       col=''
     }else{
-      if(!row||!/^[A-M][1-9]\d?$/.test(ref)||Number(ref.slice(1))!==row||ref[0]<=col)throw Error(distanceError)
+      if(!row||ref[0]>lastColumn||!/^[A-O][1-9]\d?$/.test(ref)||Number(ref.slice(1))!==row||ref[0]<=col)throw Error(distanceError)
       col=ref[0]
     }
   }
 }
 
 export function checkedBook(bytes:Uint8Array,comparison:BookMode=false){
-  if(comparison!=='distance')return unpackBook(bytes,comparison)
+  if(comparison!=='distance'&&comparison!=='distanceReview')return unpackBook(bytes,comparison)
   if(bytes.length>distanceFileLimit)throw Error('거리표 엑셀을 1MB 이내로 줄여 주세요.')
   // 압축 해제기와 문자 변환기의 내부 예외는 화면에 노출하지 않는다.
   try{return unpackBook(bytes,comparison)}
@@ -45,7 +45,7 @@ export function checkedBook(bytes:Uint8Array,comparison:BookMode=false){
 function unpackBook(bytes:Uint8Array,comparison:BookMode){
   if(bytes.length>fileLimit)throw Error(tooLarge)
   // 두 이력 시트는 각각 최대 10만 항목이다. 업로드 상한과 기존 대조·연계 시트의 한도는 유지한다.
-  const history=comparison==='history',distance=comparison==='distance'
+  const history=comparison==='history',distance=comparison==='distance'||comparison==='distanceReview'
   const paired=history||distance
   const names=new Set<string>()
   const limit=history?100001:comparison?20001:10001
@@ -72,6 +72,9 @@ function unpackBook(bytes:Uint8Array,comparison:BookMode){
     return /\.(xml|rels)$/i.test(item.name)&&!item.name.includes('..')
   }})
   if(distance&&(sheets!==2||!parts['xl/workbook.xml']||!parts['xl/_rels/workbook.xml.rels']))throw Error(distanceError)
+  // 좌표 포함 변화표는 O열, 기존 거리표는 M열까지다. 파일명과 무관하게 시트 이름으로 확인한다.
+  const changes=comparison==='distanceReview'&&/<(?:[\w.-]+:)?sheet\b[^<>]*?\sname\s*=\s*["']거리 변화["']/.test(
+    new TextDecoder('utf-8',{fatal:true}).decode(parts['xl/workbook.xml']))
   for(const [name,part] of Object.entries(parts)){
     const sheet=worksheet.test(name)
     if(!sheet&&!paired)continue
@@ -86,7 +89,7 @@ function unpackBook(bytes:Uint8Array,comparison:BookMode){
           !sheet&&/<(?:[\w.-]+:)?dimension\b/i.test(xml)||
           /\.rels$/i.test(name)&&/\bTargetMode\s*=\s*["'](?!Internal["'])|\bTarget\s*=\s*["'](?!\/?[\w.-]+(?:\/[\w.-]+)*["'])/i.test(xml))
         throw Error(distanceError)
-      if(sheet)checkDistanceSheet(xml)
+      if(sheet)checkDistanceSheet(xml,changes?'O':'M')
       continue
     }
     if(!sheet)continue

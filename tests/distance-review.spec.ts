@@ -1,4 +1,5 @@
 import {test,expect,type Page} from '@playwright/test'
+import {changeWorkbook} from '../src/features/map/changeWorkbook'
 import {distanceWorkbook} from '../src/features/map/distanceWorkbook'
 import {readDistanceBook} from '../src/features/map/distanceReader'
 import {straight} from '../src/features/chat/spatial'
@@ -185,4 +186,67 @@ test('320px에서 전국을 맞춰도 브이월드에 축척 6 미만의 배경�
   await expect.poll(()=>levels.some(n=>n>=16)).toBe(true)
   await dialog.getByRole('button',{name:'전체 보기'}).click()
   await expect(dialog).not.toContainText('배경지도를 불러오지 못했습니다.')
+})
+
+async function changes(coordinates:boolean){
+  const baseline=await readDistanceBook(file())
+  return changeWorkbook({baseline,start,startIndex:1,coordinates,sort:'road',ascending:false,filter:'감소',rows:[
+    {place:b,index:2,direct:direct(b),path:{meters:387987.5,startGap:0,endGap:35}},
+    {place:a,index:0,direct:direct(a),reason:'도로를 찾지 못했습니다'}
+  ]})
+}
+
+test('변화표를 자동으로 구분해 검수하고 원본으로 파일을 바꿀 때만 복원을 허용한다',async({page})=>{
+  const {open,dialog,map,queries,leaks}=await review(page)
+  const restore=dialog.getByRole('button',{name:'관심 장소 복원'})
+  const result=dialog.getByRole('table',{name:'거리 변화표 검수 결과'})
+  await open(file())
+  await expect(restore).toBeVisible()
+  await open(await changes(true),'일반이름.xlsx')
+  await expect(result).toBeVisible()
+  await expect(dialog).toContainText('검수 통과')
+  await expect(dialog).toContainText('변화 유형 감소')
+  await expect(dialog).toContainText('전체 2곳')
+  await expect(dialog).toContainText('좌표 포함')
+  await expect(result.locator('tbody tr')).toHaveCount(1)
+  await expect(result).toContainText('3번 · 두리역')
+  await expect(result).toContainText('−12.5')
+  await expect(dialog).not.toContainText('누락')
+  await expect(restore).toHaveCount(0)
+  await expect(map).toHaveCount(0)
+  await open(edit(await changes(false),xml=>xml.replace('<v>-12.5</v>','<v>-12.51</v>')))
+  await expect(dialog.getByRole('list',{name:'검수 오류'})).toContainText('2행 · 증감')
+  const row=result.locator('tbody tr')
+  await expect(row).toHaveAttribute('aria-invalid','true')
+  await expect(row).toContainText('확인')
+  await expect(row).toContainText('−12.51')
+  await expect(dialog).toContainText('좌표 미포함')
+  await open(file(),'변화표.xlsx')
+  await expect(result).toHaveCount(0)
+  await expect(dialog.getByRole('list',{name:'검수 오류'})).toHaveCount(0)
+  await expect(restore).toBeVisible()
+  expect([...queries,...leaks]).toEqual([])
+})
+
+test('대화의 변화표 검수는 모바일에서 파일만 읽고 수식이 있는 파일로 바꾸면 결과를 비운다',async({page})=>{
+  const {open,dialog,queries,leaks}=await review(page,true)
+  let roads=0
+  page.on('request',r=>{if(r.url().includes('/roads/'))roads++})
+  const bytes=await changes(false)
+  await open(bytes)
+  const table=dialog.getByRole('table',{name:'거리 변화표 검수 결과'})
+  await expect(table).toBeVisible()
+  for(const width of [320,390,560,768,1440]){
+    await page.setViewportSize({width,height:670})
+    for(const section of [dialog,dialog.locator('.scroll-table')]){
+      expect(await section.evaluate(d=>d.scrollWidth-d.clientWidth),'폭 '+width).toBeLessThan(2)
+    }
+  }
+  await open(edit(bytes,xml=>xml.replace('<v>-12.5</v>','<f>1</f><v>-12.5</v>')))
+  await expect(dialog.getByRole('alert')).toBeVisible()
+  await expect(table).toHaveCount(0)
+  await open(bytes)
+  await expect(table).toBeVisible()
+  expect([...queries,...leaks]).toEqual([])
+  expect(roads).toBe(0)
 })

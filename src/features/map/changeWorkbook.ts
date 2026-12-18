@@ -3,10 +3,11 @@ import {workbook} from '../table/tableReport'
 import type {DistanceReport,SavedPlace} from './distanceReader'
 import {coordinateLabel,type DistanceExport} from './distanceWorkbook'
 import {compareLimit} from './placeCompare'
-import {changeFilters,compareRoad,type ChangeFilter} from './roadDifference'
+import {changeFilters,compareRoad,unavailable as missingResult,type ChangeFilter} from './roadDifference'
 
 type Options=DistanceExport&{baseline:DistanceReport,filter:ChangeFilter}
 const headings=['순서','지도 번호','목적지','목적지 주소','직선거리(m)','저장 도로 거리(m)','현재 도로 거리(m)','증감(m)','변화 유형','저장 도로 결과','현재 도로 결과']
+export const changeColumns=(coordinates:boolean)=>coordinates?[...headings,'출발지 경도','출발지 위도','목적지 경도','목적지 위도']:headings
 const valid=(n:number)=>Number.isFinite(n)&&n>=0
 function invalid():never{throw Error('검수한 거리표와 현재 비교 목록의 장소·번호·거리를 확인하세요.')}
 
@@ -48,18 +49,15 @@ export function changeWorkbook({start,startIndex,rows,baseline,sort,ascending,co
     if(path&&(unavailable||reason||!valid(path.startGap)||!valid(path.endGap)))invalid()
     if(!valid(direct)||saved.direct===undefined||!valid(saved.direct)||Math.abs(direct-saved.direct)>0.051||
       Math.abs(direct-straight([start.lon,start.lat],[place.lon,place.lat]))>0.051)invalid()
-    const change=compareRoad(saved,path?.meters,status==='중단'||status==='계산 불가')
+    const change=compareRoad(saved,path?.meters,missingResult(status))
     return {row,saved,status,change}
   })
   const visible=changes.filter(c=>filter==='전체'||c.change.kind===filter)
   if(!visible.length)throw Error('선택한 변화 유형에 해당하는 목적지가 없습니다.')
 
   const widths=[9,13,30,42,18,22,22,18,23,44,44]
-  const header=[...headings]
-  if(coordinates){
-    header.push('출발지 경도','출발지 위도','목적지 경도','목적지 위도')
-    widths.push(21,21,21,21)
-  }
+  const header=changeColumns(coordinates)
+  if(coordinates)widths.push(21,21,21,21)
   const data=visible.map(({row,saved,status,change},i)=>[
     i+1,saved.number,saved.name,saved.address,Number(row.direct.toFixed(1)),saved.road??'',row.path?.meters??'',
     change.delta??'',change.kind,saved.status,status,...(coordinates?[start.lon,start.lat,row.place.lon,row.place.lat]:[])
