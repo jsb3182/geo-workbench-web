@@ -3,6 +3,7 @@ import {strFromU8,strToU8,unzipSync,zipSync} from 'fflate'
 import {straight} from '../src/features/chat/spatial'
 import {readChangeBook} from '../src/features/map/changeReader'
 import {changeWorkbook} from '../src/features/map/changeWorkbook'
+import {compareRevisions} from '../src/features/map/distanceRevision'
 import {crossCheckDistances} from '../src/features/map/distanceCross'
 import {readDistanceBook} from '../src/features/map/distanceReader'
 import {distanceWorkbook,type DistanceExport} from '../src/features/map/distanceWorkbook'
@@ -165,4 +166,14 @@ test('누락은 원본에서 찾고 바뀐 좌표가 들어온 경우에도 원�
   expect(missing).toMatchObject({number:4,previousLine:4,currentLine:2,point:[points[2].place.lon,36],pointSource:'현재 거리표'})
   expect(result.rows.find(r=>r.number===1)).toMatchObject({status:'불일치',point:[points[0].place.lon,36]})
   expect(result.origin).toMatchObject({number:2,point:[127,36]})
+})
+
+test('두 거리표에 좌표가 없으면 직선거리가 같아도 변화표의 위치 변경을 별도로 알린다',async()=>{
+  const {previous,current,changes}=await files('증가',[false,false,true])
+  const faulty=cell(cell(changes,'F2',151),'G2',181)
+  const first=await crossCheckDistances(previous,current,faulty)
+  const next=await crossCheckDistances(previous,current,cell(changes,'N2',126.999))
+  expect(next.issues).toEqual([])
+  expect(compareRevisions(first,next).moved).toEqual([1])
+  expect(compareRevisions(first,await crossCheckDistances(previous,current,changes)).moved).toEqual([])
 })

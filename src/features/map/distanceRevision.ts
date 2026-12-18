@@ -3,7 +3,7 @@ import type {CrossReport} from './distanceCross'
 type Row=CrossReport['rows'][number]
 export type RevisionReport={
   rows:{number:number,name:string,state:'해소'|'남음'|'신규',before:string,after:string}[]
-  unmatchedBefore:number[],unmatchedAfter:number[],previousIssues:string[]
+  moved:number[],unmatchedBefore:number[],unmatchedAfter:number[],previousIssues:string[]
 }
 
 function indexRows(report:CrossReport){
@@ -23,15 +23,18 @@ export function compareRevisions(first:CrossReport,current:CrossReport):Revision
   // 두 거리표는 그대로이므로 좌표 파일 수의 차이는 변화표의 검증 범위가 바뀌었다는 뜻이다.
   if(first.coordinateFiles!==current.coordinateFiles)throw Error('첫 변화표와 좌표 포함 설정이 같은 파일을 선택하세요.')
   const previous=indexRows(first),next=indexRows(current)
-  const rows:RevisionReport['rows']=[]
+  const rows:RevisionReport['rows']=[],moved:number[]=[]
   // 누락은 원본에 대응하는 검수 행이 남는다. 필터 밖의 행은 삭제하면 검수 목록에서도 사라진다.
   for(const [number,{name}] of new Map([...previous.places,...next.places])){
     const a=previous.places.get(number),b=next.places.get(number)
+    // 두 거리표에 좌표가 없으면 같은 직선거리만으로는 실제 위치를 판정할 수 없다.
+    if(a?.pointSource==='변화표'&&b?.pointSource==='변화표'&&a.point&&b.point&&
+      (Math.abs(a.point[0]-b.point[0])>1e-10||Math.abs(a.point[1]-b.point[1])>1e-10))moved.push(number)
     const hadError=a&&a.status!=='일치',hasError=b&&b.status!=='일치'
     if(!hadError&&!hasError)continue
     rows.push({number,name,state:!hadError?'신규':hasError?'남음':'해소',
       before:a?verdict(a):'행 없음',after:b?verdict(b):'대상 외 행 삭제'})
   }
   rows.sort((a,b)=>a.number-b.number)
-  return {rows,unmatchedBefore:previous.unmatched,unmatchedAfter:next.unmatched,previousIssues:[...first.issues]}
+  return {rows,moved:moved.sort((a,b)=>a-b),unmatchedBefore:previous.unmatched,unmatchedAfter:next.unmatched,previousIssues:[...first.issues]}
 }

@@ -24,6 +24,7 @@ const review=computed(()=>{
   catch(error){return {error:error instanceof Error?error.message:'수정본을 비교하지 못했습니다.'}}
 })
 const report=computed(()=>review.value.report)
+const unverified=computed(()=>!report.value?.origin&&report.value?.coordinateFiles===1)
 const statuses=['누락','대상 외','불일치','일치'] as const
 const counts=computed(()=>statuses.map(status=>({status,count:report.value?.rows.filter(r=>r.status===status).length||0})))
 const passed=computed(()=>report.value&&!report.value.issues.length&&report.value.rows.every(r=>r.status==='일치'))
@@ -135,11 +136,11 @@ watch(report,value=>{
     </div>
     <template v-if="report">
       <section v-if="review.revision" ref="comparison" tabindex="-1" aria-label="수정 전후 오류 비교">
-        <CrossRevision :revision="review.revision" :issues="report.issues.length"/>
+        <CrossRevision :revision="review.revision" :issues="report.issues.length" :unverified="unverified"/>
       </section>
       <div ref="summary" tabindex="-1" class="cross-summary" :class="{invalid:!passed}" role="status">
         <b v-if="first">수정본</b>
-        <strong v-if="passed"><CircleCheck aria-hidden="true"/>교차 검수 통과</strong>
+        <strong v-if="passed"><CircleCheck aria-hidden="true"/>{{first&&unverified?'교차 검수 통과 · 위치 미검증':'교차 검수 통과'}}</strong>
         <strong v-else><TriangleAlert aria-hidden="true"/>확인 필요</strong>
         <span v-for="item in counts" :key="item.status">{{item.status}} {{item.count}}곳</span>
         <p>출발 {{report.start}} · 전체 {{report.total}}곳 · {{report.filter}} 대상 {{report.expected}}곳 · 변화표 {{report.actual}}행</p>

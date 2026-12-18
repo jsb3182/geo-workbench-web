@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type {RevisionReport} from './distanceRevision'
 
-defineProps<{revision:RevisionReport,issues:number}>()
+defineProps<{revision:RevisionReport,issues:number,unverified:boolean}>()
 const states=['해소','남음','신규'] as const
 </script>
 
@@ -19,6 +19,9 @@ const states=['해소','남음','신규'] as const
     </li>
   </ul>
   <p v-else>원본과 연결된 장소에는 수정 전후 오류가 없습니다.</p>
+  <p v-if="unverified" class="unknown">두 거리표에 좌표가 없어 실제 위치를 확인할 수 없습니다.
+    <b v-if="revision.moved.length">위치가 바뀐 장소 · {{revision.moved.join('번, ')}}번</b>
+  </p>
   <p v-if="revision.unmatchedBefore.length||revision.unmatchedAfter.length" class="unknown">
     지도 번호를 확인할 수 없어 비교에서 제외한 행
     <span v-if="revision.unmatchedBefore.length"> · 수정 전 {{revision.unmatchedBefore.join(', ')}}행</span>

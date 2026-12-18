@@ -369,3 +369,19 @@ test('수정한 변화표에 원본 밖 번호와 기준 건수 오류가 있으
   await expect(dialog.getByLabel('변화표 내부 오류',{exact:true})).toBeVisible()
   await expect(dialog).not.toContainText('교차 검수 통과')
 })
+
+test('수정한 변화표에만 좌표가 있으면 검증하지 못한 위치와 바뀐 번호를 알린다',async({page})=>{
+  const {dialog,open,run}=await screen(page)
+  const {previous,current,changes}=await files(false)
+  await open('이전 거리표',previous)
+  await open('현재 거리표',current)
+  await open('변화표',changes)
+  await run.click()
+  await expect(dialog).toContainText('교차 검수 통과')
+  const parts=unzipSync(changes),path='xl/worksheets/sheet1.xml'
+  parts[path]=strToU8(strFromU8(parts[path]).replace('<v>127.01</v>','<v>126.99</v>'))
+  await open('수정한 변화표',zipSync(parts))
+  const panel=dialog.getByRole('region',{name:'수정 전후 오류 비교'})
+  await expect(panel).toContainText('두 거리표에 좌표가 없어')
+  await expect(panel).toContainText('위치가 바뀐 장소 · 2번')
+})

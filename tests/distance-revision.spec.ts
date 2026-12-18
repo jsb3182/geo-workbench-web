@@ -46,7 +46,7 @@ test('원본 연결이 없는 잘못된 번호와 출발지는 엑셀 행별로 
   const first=report([invalid(0,8),invalid(8,2),invalid(0,4),row(3,'일치')],['건수 불일치'])
   const current=report([invalid(8,5),invalid(0,2),row(3,'일치')])
   expect(compareRevisions(first,current)).toEqual({
-    rows:[],unmatchedBefore:[2,4,8],unmatchedAfter:[2,5],previousIssues:['건수 불일치']
+    rows:[],moved:[],unmatchedBefore:[2,4,8],unmatchedAfter:[2,5],previousIssues:['건수 불일치']
   })
 })
 
