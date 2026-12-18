@@ -17,8 +17,7 @@ export function pathBetween(g:Uint32Array,a:XY,b:XY):RoadPath{
   return result
 }
 
-export function pathsFrom(g:Uint32Array,a:XY,targets:XY[]):RoadOutcome[]{
-  if(!Array.isArray(targets)||targets.length>9)throw Error('목적지는 최대 9곳까지 지정하세요.')
+function graphLayout(g:Uint32Array){
   const n=g[0],m=g[1],off=2+2*n,to=off+n+1,len=to+m
   if(!n||!m||g.length!==len+m||g[off]!==0||g[to-1]!==m)throw Error(invalid)
   for(let i=0;i<n;i++){
@@ -27,6 +26,56 @@ export function pathsFrom(g:Uint32Array,a:XY,targets:XY[]):RoadOutcome[]{
   for(let j=0;j<m;j++){
     if(g[to+j]>=n||!g[len+j]||g[len+j]===inf)throw Error(invalid)
   }
+  return {n,off,to,len}
+}
+
+export type RoadSegment=[XY,XY]
+export const segmentLimit=6000
+
+// 오류 위치를 중심으로 동서·남북 약 700m씩 펼친 경위도 범위다.
+export function nearbyBounds(center:XY){
+  if(!Array.isArray(center)||center.length!==2||!Number.isFinite(center[0])||!Number.isFinite(center[1])||
+      center[0]<124||center[0]>132.5||center[1]<32||center[1]>40)throw Error('주변 도로를 확인할 국내 위치를 선택하세요.')
+  const [x,y]=center,dy=700/111195,dx=dy/Math.cos(y*Math.PI/180)
+  return {west:x-dx,east:x+dx,south:y-dy,north:y+dy}
+}
+
+export function nearbySegments(g:Uint32Array,center:XY):RoadSegment[]{
+  const {west,east,south,north}=nearbyBounds(center)
+  const {n,off,to}=graphLayout(g)
+  const lines:RoadSegment[]=[],seen=new Set<string>()
+  // 노드가 둘 다 밖에 있는 긴 도로도 남기기 위해 각 축의 교차 구간을 구한다.
+  for(let i=0;i<n;i++){
+    const x=g[2+i]/1e5,y=g[2+n+i]/1e5
+    for(let j=g[off+i];j<g[off+i+1];j++){
+      const k=g[to+j],u=g[2+k]/1e5,v=g[2+n+k]/1e5
+      if(x<west&&u<west||x>east&&u>east||y<south&&v<south||y>north&&v>north)continue
+      const dx=u-x,dy=v-y
+      if(!dx&&!dy)continue
+      let from=0,end=1
+      if(dx){
+        from=Math.max(from,((dx>0?west:east)-x)/dx)
+        end=Math.min(end,((dx>0?east:west)-x)/dx)
+      }
+      if(dy){
+        from=Math.max(from,((dy>0?south:north)-y)/dy)
+        end=Math.min(end,((dy>0?north:south)-y)/dy)
+      }
+      if(from>=end)continue
+      // 서로 다른 노드 번호가 같은 좌표를 나타내기도 한다. 방향과 무관하게 한 번만 그린다.
+      const key=x<u||x===u&&y<v?x+','+y+':'+u+','+v:u+','+v+':'+x+','+y
+      if(seen.has(key))continue
+      seen.add(key)
+      lines.push([[x+dx*from,y+dy*from],[u-dx*(1-end),v-dy*(1-end)]])
+      if(lines.length===segmentLimit)return lines
+    }
+  }
+  return lines
+}
+
+export function pathsFrom(g:Uint32Array,a:XY,targets:XY[]):RoadOutcome[]{
+  if(!Array.isArray(targets)||targets.length>9)throw Error('목적지는 최대 9곳까지 지정하세요.')
+  const {n,off,to,len}=graphLayout(g)
   function point(i:number):XY{return [g[2+i]/1e5,g[2+n+i]/1e5]}
   function candidates(p:XY){
     const list:Candidate[]=[]

@@ -1,7 +1,7 @@
-import {pathsFrom} from './publicGraph'
+import {nearbySegments,pathsFrom} from './publicGraph'
 
 let graph:Uint32Array|undefined
-// 출발지와 도착지는 워커 안에서만 사용한다. 도로망은 같은 출처의 고정 경로에서 받는다.
+// 출발지·도착지와 오류 위치는 워커 안에서만 사용한다. 도로망은 같은 출처의 고정 경로에서 받는다.
 async function download(url:string,cache:RequestCache='default'){
   const response=await fetch(url,{mode:'same-origin',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',
     cache,signal:AbortSignal.timeout(60000)})
@@ -29,7 +29,8 @@ self.onmessage=async({data})=>{
   const {id,a,targets}=data
   try{
     graph??=await load(id)
-    self.postMessage({id,result:pathsFrom(graph,a,targets)})
+    const result='center' in data?nearbySegments(graph,data.center):pathsFrom(graph,a,targets)
+    self.postMessage({id,result})
   }catch(e){
     self.postMessage({id,error:graph&&e instanceof Error?e.message:'도로망을 준비할 수 없습니다. 연결 상태와 브라우저 메모리를 확인하고 다시 시도하세요.'})
   }

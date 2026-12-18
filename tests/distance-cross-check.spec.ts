@@ -136,3 +136,33 @@ test('직선거리 원값과 0.1m 저장값을 구별하고 형식이 잘못된 
   expect(altered.rows.find(r=>r.number===1)?.status).toBe('불일치')
   await expect(crossCheckDistances(cell(previous,'B4',123,2),cell(current,'B4','',2),cell(changes,'B4','',2))).rejects.toThrow()
 })
+
+test('오류 위치는 두 원본을 우선하고 좌표가 없으면 검증된 변화표 한 행만 사용한다',async()=>{
+  for(const [coords,source] of [
+    [[true,true,true],'현재 거리표'],[[true,false,true],'이전 거리표'],[[false,false,true],'변화표'],[[false,false,false],undefined]
+  ] as const){
+    const {previous,current,changes}=await files('증가',[...coords],rows([180,400,550,'미연결']))
+    const result=await crossCheckDistances(previous,current,changes)
+    const extra=result.rows.find(r=>r.number===3)!
+    expect(extra).toMatchObject({status:'대상 외',previousLine:3,currentLine:3})
+    expect(extra.pointSource).toBe(source)
+    expect(extra.point).toEqual(source?[points[1].place.lon,points[1].place.lat]:undefined)
+    if(source==='변화표'){
+      for(const altered of [cell(changes,'C3','다른 장소'),cell(changes,'O3',99),cell(changes,'B4',3)]){
+        const problem=(await crossCheckDistances(previous,current,altered)).rows.find(r=>r.number===3)!
+        expect(problem.point).toBeUndefined()
+        expect(problem.pointSource).toBeUndefined()
+      }
+    }
+  }
+})
+
+test('누락은 원본에서 찾고 바뀐 좌표가 들어온 경우에도 원본 위치를 표시한다',async()=>{
+  const {previous,current,changes}=await files()
+  const dropped=edit(changes,s=>s.replace(/<row r="3">.*?<\/row>/,''))
+  const result=await crossCheckDistances(previous,current,cell(dropped,'N2',128))
+  const missing=result.rows.find(r=>r.status==='누락')!
+  expect(missing).toMatchObject({number:4,previousLine:4,currentLine:2,point:[points[2].place.lon,36],pointSource:'현재 거리표'})
+  expect(result.rows.find(r=>r.number===1)).toMatchObject({status:'불일치',point:[points[0].place.lon,36]})
+  expect(result.origin).toMatchObject({number:2,point:[127,36]})
+})

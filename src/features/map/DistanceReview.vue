@@ -3,11 +3,12 @@ import {onBeforeUnmount,onMounted,ref,shallowRef} from 'vue'
 import {CircleCheck,FileSpreadsheet,FolderOpen,MapPin,TriangleAlert,X} from 'lucide-vue-next'
 import type {ChangeReport} from './changeReader'
 import type {DistanceReport} from './distanceReader'
+import type {createRoadClient} from '../roads/roadClient'
 import type {CrossReport} from './distanceCross'
 import DistanceCrossReview from './DistanceCrossReview.vue'
 import DistancePreview from './DistancePreview.vue'
 
-const props=defineProps<{token:string,existing?:number,blocked?:boolean}>()
+const props=defineProps<{roads:ReturnType<typeof createRoadClient>,token:string,existing?:number,blocked?:boolean}>()
 const emit=defineEmits<{close:[],restore:[report:DistanceReport]}>()
 const confirming=ref(false),cross=ref(false)
 const crossReport=shallowRef<CrossReport>()
@@ -99,7 +100,7 @@ onBeforeUnmount(()=>{
         <button type="button" :aria-pressed="!cross" @click="switchMode(false)">파일 1개 검수</button>
         <button type="button" :aria-pressed="cross" @click="switchMode(true)">3개 파일 교차 검수</button>
       </div>
-      <DistanceCrossReview v-if="cross" class="body" :report="crossReport" :busy="busy" :error="error" @check="inspect" @reset="reset"/>
+      <DistanceCrossReview v-if="cross" :roads="roads" class="body" :report="crossReport" :busy="busy" :error="error" @check="inspect" @reset="reset" @mapped="mapped=$event"/>
       <div v-else class="body">
         <div class="file">
           <div>

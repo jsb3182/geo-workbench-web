@@ -1,10 +1,14 @@
 <script setup lang="ts">
-import {computed,ref,watch} from 'vue'
-import {CircleCheck,TriangleAlert} from 'lucide-vue-next'
+import {computed,nextTick,ref,watch} from 'vue'
+import {CircleCheck,Download,MapPin,TriangleAlert} from 'lucide-vue-next'
+import {downloadFile} from '../snap/downloadFile'
+import type {createRoadClient} from '../roads/roadClient'
+import CrossErrorMap from './CrossErrorMap.vue'
+import {crossErrorWorkbook} from './crossErrorWorkbook'
 import type {CrossReport} from './distanceCross'
 
-const props=defineProps<{report?:CrossReport,busy:boolean,error:string}>()
-const emit=defineEmits<{check:[files:File[]],reset:[]}>()
+const props=defineProps<{roads:ReturnType<typeof createRoadClient>,report?:CrossReport,busy:boolean,error:string}>()
+const emit=defineEmits<{check:[files:File[]],reset:[],mapped:[value:boolean]}>()
 const roles=['이전 거리표','현재 거리표','변화표']
 const files=ref<(File|undefined)[]>(roles.map(()=>undefined))
 const ready=computed(()=>files.value.every(Boolean))
@@ -12,6 +16,42 @@ const summary=ref<HTMLElement>()
 const statuses=['누락','대상 외','불일치','일치'] as const
 const counts=computed(()=>statuses.map(status=>({status,count:props.report?.rows.filter(r=>r.status===status).length||0})))
 const passed=computed(()=>props.report&&!props.report.issues.length&&props.report.rows.every(r=>r.status==='일치'))
+const preview=ref<InstanceType<typeof CrossErrorMap>>()
+const mapped=ref(false),selected=ref(0),coordinates=ref(false),saveError=ref('')
+const points=computed(()=>props.report?.rows.filter(r=>r.status!=='일치'&&r.point).length||0)
+const mapButton=ref<HTMLButtonElement>()
+const scroller=ref<HTMLElement>()
+watch(mapped,value=>emit('mapped',value))
+function highlight(number:number){
+  selected.value=number
+  nextTick(()=>{
+    const list=scroller.value
+    const tr=list?.querySelector('tr.chosen')
+    if(list&&tr&&list.scrollHeight>list.clientHeight){
+      const offset=tr.getBoundingClientRect().top-list.getBoundingClientRect().top
+      list.scrollTop+=offset-(list.clientHeight-tr.clientHeight)/2
+    }
+  })
+}
+async function locate(number=0){
+  if(!points.value)return
+  mapped.value=true
+  await nextTick()
+  preview.value?.locate(number)
+}
+function closeMap(){
+  mapped.value=false
+  selected.value=0
+  mapButton.value?.focus()
+}
+function save(){
+  if(!props.report||passed.value)return
+  saveError.value=''
+  try{
+    const data=crossErrorWorkbook(props.report,coordinates.value)
+    downloadFile(data,coordinates.value?'교차-검수-오류-좌표포함.xlsx':'교차-검수-오류.xlsx')
+  }catch{saveError.value='오류 엑셀을 저장하지 못했습니다. 파일과 위치 정보를 다시 확인하세요.'}
+}
 function choose(event:Event,index:number){
   const input=event.target as HTMLInputElement
   const file=input.files?.[0]
@@ -25,6 +65,9 @@ function inspect(){
   if(previous&&current&&changes&&!props.busy)emit('check',[previous,current,changes])
 }
 watch(()=>props.report,value=>{
+  mapped.value=coordinates.value=false
+  selected.value=0
+  saveError.value=''
   if(!value||!summary.value)return
   summary.value.focus({preventScroll:true})
   if(window.matchMedia('(max-width:560px)').matches)summary.value.scrollIntoView({block:'start'})
@@ -61,25 +104,45 @@ watch(()=>props.report,value=>{
       <ul v-if="report.issues.length" tabindex="0" aria-label="변화표 내부 오류">
         <li v-for="(issue,i) in report.issues" :key="i">{{issue}}</li>
       </ul>
-      <div class="scroll-table" tabindex="0" v-if="report.rows.length">
-        <table aria-label="거리표 교차 검수 결과">
-          <thead>
-            <tr><th scope="col">지도 번호 · 목적지</th><th scope="col">원본 도로 거리</th><th scope="col">검수 결과</th></tr>
-          </thead>
-          <tbody>
-            <tr v-for="(row,i) in report.rows" :key="i" :class="{problem:row.status!=='일치'}">
-              <th scope="row">{{row.number||'—'}}번 · {{row.name||'이름 없음'}}<small>{{row.address}}</small></th>
-              <td>이전 {{row.before}}<br/>현재 {{row.after}}<small>{{row.kind}}{{row.delta===undefined?'':' · '+(row.delta>0?'+':'')+row.delta+' m'}}</small></td>
-              <td>
-                <strong>{{row.status}}</strong>
-                <small v-if="row.lines.length">변화표 {{row.lines.join(', ')}}행</small>
-                <small v-for="reason in row.reasons" :key="reason">{{reason}}</small>
-              </td>
-            </tr>
-          </tbody>
-        </table>
+      <div class="error-tools" v-if="!passed">
+        <button type="button" ref="mapButton" :disabled="!points" :aria-expanded="mapped" @click="mapped?closeMap():locate()">
+          <MapPin aria-hidden="true"/>{{mapped?'지도 접기':'오류 지도'}}
+        </button>
+        <label><input type="checkbox" v-model="coordinates" :disabled="!points"/>좌표 포함</label>
+        <button type="button" @click="save"><Download aria-hidden="true"/>오류 엑셀 저장</button>
       </div>
-      <p v-if="report.coordinateFiles<3">좌표가 없는 파일은 지도 번호·이름·주소·직선거리로 대조했습니다.</p>
+      <p v-if="saveError" role="alert">{{saveError}}</p>
+      <div class="error-view" :class="{split:mapped}">
+        <CrossErrorMap v-if="mapped" :report="report" :roads="roads" ref="preview" @select="highlight" @close="closeMap"/>
+        <div ref="scroller" class="scroll-table" tabindex="0" v-if="report.rows.length">
+          <table aria-label="거리표 교차 검수 결과">
+            <thead>
+              <tr><th scope="col">지도 번호 · 목적지</th><th scope="col">원본 도로 거리</th><th scope="col">검수 결과</th></tr>
+            </thead>
+            <tbody>
+              <tr v-for="(row,i) in report.rows" :key="i" :class="{problem:row.status!=='일치',chosen:selected>0&&selected===row.number}">
+                <th scope="row">
+                  <button v-if="row.status!=='일치'&&row.point" class="find" type="button" :aria-pressed="selected===row.number"
+                    :aria-label="row.number+'번 '+row.name+' 지도에서 찾기'" @click="locate(row.number)">
+                    <MapPin aria-hidden="true"/>{{row.number}}번 · {{row.name}}
+                  </button>
+                  <template v-else>{{row.number||'—'}}번 · {{row.name||'이름 없음'}}</template>
+                  <small>{{row.address}}</small>
+                  <small v-if="row.status!=='일치'&&!row.point">좌표 없음</small>
+                </th>
+                <td>이전 {{row.before}}<br/>현재 {{row.after}}<small>{{row.kind}}{{row.delta===undefined?'':' · '+(row.delta>0?'+':'')+row.delta+' m'}}</small></td>
+                <td>
+                  <strong>{{row.status}}</strong>
+                  <small v-if="row.lines.length">변화표 {{row.lines.join(', ')}}행</small>
+                  <small v-for="reason in row.reasons" :key="reason">{{reason}}</small>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <p v-if="!passed">오류 엑셀에는 장소명과 주소가 포함됩니다. 좌표가 없는 오류도 목록에 남습니다.</p>
+      <p v-else-if="report.coordinateFiles<3">좌표가 없는 파일은 지도 번호·이름·주소·직선거리로 대조했습니다.</p>
     </template>
   </div>
 </template>

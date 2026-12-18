@@ -355,7 +355,7 @@ onBeforeUnmount(()=>{
       </div>
     </dialog>
   </Teleport>
-  <DistanceReview v-if="reviewing" :token="token" :existing="saved.length" @close="reviewing=false" @restore="replacePlaces"/>
+  <DistanceReview v-if="reviewing" :roads="roads" :token="token" :existing="saved.length" @close="reviewing=false" @restore="replacePlaces"/>
 </template>
 
 <style scoped src="../../design/components/map/PlacePicker.css"></style>

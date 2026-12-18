@@ -1,3 +1,4 @@
+import type {XY} from '../../core/geo'
 import {readDistanceBook,type DistanceReport,type SavedPlace} from './distanceReader'
 import {readChangeBook,type ChangeReport} from './changeReader'
 import type {PlaceRow} from './distanceSheet'
@@ -7,9 +8,11 @@ const priority={'누락':0,'대상 외':1,'불일치':2,'일치':3}
 type ResultRow={
   number:number,name:string,address:string,status:keyof typeof priority,reasons:string[],
   lines:number[],before:string,after:string,kind:string,delta?:number
+  previousLine?:number,currentLine?:number,point?:XY,pointSource?:'이전 거리표'|'현재 거리표'|'변화표'
 }
 export type CrossReport={
   start:string,filter:string,total:number,expected:number,actual:number,
+  origin?:{number:number,point:XY},
   rows:ResultRow[],issues:string[],coordinateFiles:number
 }
 
@@ -68,7 +71,13 @@ export async function crossCheckDistances(previous:Uint8Array,current:Uint8Array
       if(row.invalid&&!reasons.length)reasons.push('변화표 자체 오류')
     }
     const status=!included?'대상 외':!matches.length?'누락':reasons.length?'불일치':'일치'
+    // 누락·불일치도 검수한 원본에서 찾는다. 변화표만 좌표가 있으면 장소가 일치하는 유일한 정상 행만 허용한다.
+    const match=matches.length===1?matches[0]:undefined
+    const fallback=match&&!match.invalid&&samePlace(a,match)&&direct(a)===direct(match)?match.point:undefined
+    const point=b.point??a.point??fallback
     rows.push({number:a.number,name:a.name,address:a.address,status,reasons,lines:matches.map(r=>r.line),
+      previousLine:a.line,currentLine:b.line,point,
+      pointSource:b.point?'현재 거리표':a.point?'이전 거리표':fallback?'변화표':undefined,
       before:roadText(a),after:roadText(b),kind,delta})
   }
   for(const row of report.rows){
@@ -77,6 +86,8 @@ export async function crossCheckDistances(previous:Uint8Array,current:Uint8Array
       reasons:['지도 번호 확인'],before:'—',after:'—',kind:'원본 대조 불가'})
   }
   rows.sort((a,b)=>priority[a.status]-priority[b.status]||a.number-b.number)
+  const origin=after.start.point??before.start.point
   return {start:before.start.name,filter,total,expected,actual:report.rows.length,rows,issues,
+    origin:origin?{number:before.start.number,point:origin}:undefined,
     coordinateFiles:[before,after,report].filter(file=>file.coordinates).length}
 }
