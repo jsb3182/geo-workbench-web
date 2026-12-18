@@ -34,9 +34,10 @@ export async function fixture(page:Page,chat=true,reply?:(query:string,page:numb
       this.onload=async()=>{
         const target=this.contentWindow
         const response=await reply
-        if(this.isConnected)target?.postMessage({response},'*')
+        // 운영 CSP에서 임의 인라인 스크립트가 차단되므로 격리 프레임이 보내는 이벤트만 재현한다.
+        if(this.isConnected&&target)window.dispatchEvent(new MessageEvent('message',{data:{response},origin:'null',source:target}))
       }
-      descriptor.set!.call(this,'<script>window.onmessage=e=>parent.postMessage(e.data,"*")<\/script>')
+      descriptor.set!.call(this,'<!doctype html>')
     }})
   })
   await page.route('https://*.vworld.kr/**',async r=>{ await r.fulfill({headers:{'Access-Control-Allow-Origin':'*'},contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64')})
