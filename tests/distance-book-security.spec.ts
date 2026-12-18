@@ -52,3 +52,22 @@ test('거리표의 과도한 차원과 중복·누락·어긋난 셀 참조를 �
   reject(sheet(xml.replace('</sheetData>','<row r="2"/></sheetData>')))
   reject(sheet(xml.replace('<row r="2">','<row>')))
 })
+
+test('변화표에서만 O열을 허용하고 기존 거리표의 범위와 외부 연결 차단은 유지한다',()=>{
+  const checked=(bytes:Uint8Array)=>checkedBook(bytes,'distanceReview')
+  const modified=sheet(xml.replace('r="B2"','r="O2"'))
+  expect(()=>checked(modified)).toThrow()
+  const change=unzipSync(modified)
+  const path='xl/workbook.xml'
+  change[path]=strToU8(strFromU8(change[path]).replace('거리 비교','거리 변화'))
+  const bytes=zipSync(change)
+  expect(()=>checked(bytes)).not.toThrow()
+  reject(bytes)
+  const data='xl/worksheets/sheet1.xml'
+  for(const ref of ['P2','O65','XFD1048576']){
+    const altered=strFromU8(change[data]).replace('r="O2"','r="'+ref+'"')
+    expect(()=>checked(zipSync({...change,[data]:strToU8(altered)}))).toThrow()
+  }
+  expect(()=>checked(zipSync({...change,'xl/connections.xml':strToU8('<외부/>')}))).toThrow()
+  expect(()=>checked(new Uint8Array(distanceFileLimit+1))).toThrow()
+})
