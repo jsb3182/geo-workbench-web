@@ -122,3 +122,17 @@ test('현재 파일과 변화표에만 있는 위치와 원래 도로 사유도 
   expect(dup.rows.find(r=>r.number===1)?.status).toBe('불일치')
   expect(dup.rows.find(r=>r.number===3)?.status).toBe('누락')
 })
+
+test('직선거리 원값과 0.1m 저장값을 구별하고 형식이 잘못된 주소를 빈칸으로 보지 않는다',async()=>{
+  const {previous,current,changes}=await files()
+  const precise=cell(previous,'E2',points[0].direct)
+  expect((await readDistanceBook(precise)).issues).toEqual([])
+  const normal=await crossCheckDistances(precise,current,changes)
+  expect(normal.rows.every(r=>r.status==='일치')).toBe(true)
+  const blank=cell(previous,'D2','')
+  const empty=cell(current,'D4','')
+  const altered=await crossCheckDistances(blank,empty,cell(changes,'D2',123))
+  expect(altered.issues.join(' ')).toContain('주소')
+  expect(altered.rows.find(r=>r.number===1)?.status).toBe('불일치')
+  await expect(crossCheckDistances(cell(previous,'B4',123,2),cell(current,'B4','',2),cell(changes,'B4','',2))).rejects.toThrow()
+})

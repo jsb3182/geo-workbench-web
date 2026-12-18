@@ -1,5 +1,6 @@
 import {readDistanceBook,type DistanceReport,type SavedPlace} from './distanceReader'
 import {readChangeBook,type ChangeReport} from './changeReader'
+import type {PlaceRow} from './distanceSheet'
 import {compareRoad,unavailable} from './roadDifference'
 
 const priority={'누락':0,'대상 외':1,'불일치':2,'일치':3}
@@ -16,6 +17,10 @@ export type CrossReport={
 function samePlace(a:SavedPlace,b:SavedPlace){
   return a.number===b.number&&a.name===b.name&&a.address===b.address&&
     (!a.point||!b.point||a.point.every((n,i)=>Math.abs(n-b.point![i])<1e-10))
+}
+// 좌표로 직선거리를 검증한 행만 저장할 때와 같은 소수 첫째 자리로 맞춘다.
+function direct(row:PlaceRow){
+  return row.point&&row.direct!==undefined?Number(row.direct.toFixed(1)):row.direct
 }
 async function source(bytes:Uint8Array,role:string){
   let report:DistanceReport
@@ -44,7 +49,7 @@ export async function crossCheckDistances(previous:Uint8Array,current:Uint8Array
   let expected=0
   for(const a of before.rows){
     const b=after.rows.find(row=>row.number===a.number)
-    if(!b||!samePlace(a,b)||a.direct!==b.direct)
+    if(!b||!samePlace(a,b)||direct(a)!==direct(b))
       throw Error('이전·현재 거리표의 '+a.number+'번 목적지가 다릅니다. 장소명, 주소, 좌표와 직선거리를 확인하세요.')
     const {kind,delta}=compareRoad(a,b.road,unavailable(b.status))
     const included=filter==='전체'||kind===filter
@@ -56,7 +61,7 @@ export async function crossCheckDistances(previous:Uint8Array,current:Uint8Array
     // 같은 증감이라도 두 원본의 거리와 연결 사유를 각각 대조한다.
     if(matches.length===1){
       const row=matches[0]
-      if(!samePlace(a,row)||!samePlace(b,row)||a.direct!==row.direct)reasons.push('목적지 정보')
+      if(!samePlace(a,row)||!samePlace(b,row)||direct(a)!==direct(row))reasons.push('목적지 정보')
       if(row.saved!==a.road||row.before!==a.status)reasons.push('이전 거리·도로 결과')
       if(row.road!==b.road||row.after!==b.status)reasons.push('현재 거리·도로 결과')
       if(row.kind!==kind||row.delta!==delta)reasons.push('유형·증감')
