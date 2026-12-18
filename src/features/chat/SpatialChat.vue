@@ -10,6 +10,8 @@ import type {PlaceChoice,PlaceTrip} from '../map/placeChoice'
 import type {ThemeCommand} from './themeCommand'
 import {checkMcp} from './dialogue'
 import {freeQuestion} from './freeQuestion'
+import {analysisMemory} from './analysisMemory'
+import {useDeviceChat,mayNeedModel} from './useDeviceChat'
 import {direction,sensitive,type Context,type Draft,type Layer,type Place,type Task,type Answer} from './chatPlan'
 import {analyze,distance,findPlace,namedPlace,names} from './chatAnalysis'
 import type {Intent} from './parcelAnalysis'
@@ -23,7 +25,11 @@ const props=defineProps<{
 const emit=defineEmits<{draw:[data:Feature[]],reveal:[],locate:[]}>()
 type Message={query:string,text:string,speeds?:Speeds,route?:boolean,map?:boolean,retry?:boolean,suggestions?:string[]}
 const question=ref(''),progress=ref(''),zone=ref<Zone>('seoul')
+const demoHost=location.hostname==='jsb3182.github.io'
 const messages=shallowRef<Message[]>([])
+const memory=analysisMemory()
+const {engine,offer,state,percent,loading,close,start,assist}=useDeviceChat()
+const thinking=ref(false),proposal=ref(false)
 const latest=ref<HTMLElement>(),editor=ref<HTMLTextAreaElement>(),heading=ref<HTMLElement>()
 const pending=shallowRef<{query:string,plan:Intent,checked:boolean,layer?:Layer,anchor?:Place}>()
 const work=shallowRef<AbortController>()
@@ -73,6 +79,10 @@ function newChat(){
   messages.value=[]
   question.value=''
   context={}
+  memory.clear()
+  thinking.value=false
+  proposal.value=false
+  close()
   lastMap=undefined
   zone.value='seoul'
   cancel()
@@ -84,14 +94,15 @@ function confirmLocation(){
 }
 watch([()=>props.active,()=>props.token],([active,token],[,oldToken])=>{
   if(token!==oldToken)newChat()
-  else if(!active){work.value?.abort();cancel()}
+  else if(!active){work.value?.abort();if(loading.value)close();cancel()}
 },{flush:'sync'})
 watch(compare,on=>{if(!on)resetCheck()})
-onBeforeUnmount(()=>work.value?.abort())
+onBeforeUnmount(()=>{work.value?.abort();memory.clear();close()})
 function finish(text:string,location?:Place,layer?:Layer){
   if(!pending.value)return
   const {query,plan,checked}=pending.value
   if(layer)context={aggregate:{plan,layer,anchor:plan.place?location:undefined},previous:location?.point??context.previous}
+  if(layer)memory.remember({})
   append({query,text:text+(checked&&layer?' · OpenMausBot 조건 일치':''),
     suggestions:layer?['필지 수','평균 면적','최대 면적','총 넓이']:undefined})
   cancel()
@@ -105,6 +116,7 @@ function find(name:string|undefined,signal:AbortSignal,purpose:string){
 }
 function reviewTrip({points:[start,end]}:PlaceTrip){
   const a=namedPlace(start),b=namedPlace(end)
+  proposal.value=false
   review.value={query:'관심 장소 비교',plan:{tool:'route',a:a.title,b:b.title,pair:[a,b],comparison:true},checked:false,choose:true}
   nextTick(()=>heading.value?.focus())
 }
@@ -137,10 +149,37 @@ async function send(input=question.value,chosen?:Zone){
     append({query:'입력 보호',text:'인증키나 연락처 등 민감한 정보가 포함된 입력은 기록하거나 전송하지 않습니다. 해당 부분을 빼고 다시 입력하세요.'})
     return
   }
-  let answer:Answer
+  let answer:Answer|undefined
+  proposal.value=false
   try{
-    answer=chosen?{query:original,plan:{tool:'traffic'}}:
-      checked?{query:original,plan:checkMcp(original,result.value)}:freeQuestion(original,context,draft.value)
+    if(chosen)answer={query:original,plan:{tool:'traffic'}}
+    else if(checked)answer={query:original,plan:checkMcp(original,result.value)}
+    else if(draft.value)answer=freeQuestion(original,context,draft.value)
+    else{
+      let problem:unknown
+      try{answer=memory.recall(original)??freeQuestion(original,context)}catch(e){problem=e}
+      if(engine.value&&mayNeedModel(original,answer)){
+        const request=new AbortController()
+        work.value=request
+        thinking.value=true
+        progress.value='기기 AI가 최근 대화와 질문을 해석하고 있습니다.'
+        try{
+          const suggestion=await assist(original,context,messages.value,request.signal)
+          if(work.value!==request||request.signal.aborted||!props.active)return
+          if(suggestion){
+            answer=suggestion
+            proposal.value='plan' in suggestion
+          }
+        }finally{
+          if(work.value===request){
+            work.value=undefined
+            thinking.value=false
+            progress.value=''
+          }
+        }
+      }
+      if(!answer)throw problem??Error('어떤 장소에서 무엇을 살펴볼까요?')
+    }
   }catch(e){
     const text=reportError(e)
     if(checked){warning.value=text;return}
@@ -213,6 +252,7 @@ async function execute(query:string,plan:Task,chosen?:Zone,checked=false){
     if('points' in output)return reviewTrip(output)
     const {text,rows,route,speeds,retry}=output
     context=output.context
+    if(!retry)memory.remember(plan.tool==='traffic'||plan.tool==='area'?{}:context)
     if(output.zone)zone.value=output.zone
     if(rows)emit('draw',rows)
     const replies=context.nearby?undefined:retry?['직선으로는?']:context.method?suggestions[context.method]:
@@ -237,8 +277,29 @@ async function execute(query:string,plan:Task,chosen?:Zone,checked=false){
   <section class="analyst" aria-label="공간분석 챗봇">
     <div class="chat-tools">
       <a href="./guides/chat/" target="_blank" rel="noopener">질문 예시</a>
-      <button v-if="messages.length||draft||work||question||deciding||compare" type="button" @click="newChat" title="이 대화와 입력을 지웁니다. 지도 결과와 파일은 유지됩니다."><MessageSquarePlus/>새 대화</button>
+      <button v-if="!deciding&&!work&&!compare&&!draft&&!loading" type="button" :aria-expanded="offer" @click="engine?close():offer=!offer">{{engine?'기기 AI 끄기':'기기 AI 켜기'}}</button>
+      <button v-if="messages.length||draft||work||question||deciding||compare||engine||loading" type="button" @click="newChat" title="이 대화와 입력을 지웁니다. 지도 결과와 파일은 유지됩니다."><MessageSquarePlus/>새 대화</button>
     </div>
+    <section v-if="!compare&&!deciding&&(offer||engine||loading||state)" class="device" aria-label="기기 AI">
+      <strong v-if="engine">Qwen3 · 이 기기에서 실행 중</strong>
+      <strong v-else-if="offer">기기 AI로 대화하기</strong>
+      <template v-if="offer">
+        <p>Qwen3 모델 약 397 MB와 실행 파일을 내려받습니다. 기기에 따라 느리거나 메모리가 부족할 수 있습니다. Wi-Fi에서 시작하세요.</p>
+        <p>최근 대화와 분석은 각각 6건까지 이 탭에서만 기억합니다. 새 대화를 누르면 기록이 지워지고 AI가 꺼집니다.</p>
+        <div class="examples">
+          <a v-if="demoHost" href="https://geo-workbench-33r.pages.dev/#chat" target="_blank" rel="noopener">운영 챗봇 열기</a>
+          <button v-else class="primary" type="button" @click="start">모델 받기</button>
+          <button type="button" @click="close">닫기</button>
+        </div>
+      </template>
+      <small v-if="engine">일반 답변은 틀릴 수 있습니다. 최근 6건을 참고하며 제안한 분석은 확인 후 실행합니다.</small>
+      <p role="status" v-if="state">{{state}}</p>
+      <template v-if="loading">
+        <progress :value="percent" max="100" aria-label="기기 AI 다운로드"/>
+        <button type="button" @click="close">다운로드 취소</button>
+      </template>
+      <small v-if="offer||engine"><a href="./licenses/chat-model.txt" target="_blank" rel="noopener">모델과 실행 도구의 출처·라이선스</a></small>
+    </section>
     <p v-if="!messages.length&&!draft&&!deciding">장소 이름만 적어도 됩니다. “여기”는 지도 중심, “거기”는 직전에 찾은 위치입니다.</p>
     <div v-if="!messages.length&&!deciding&&!compare&&!draft" class="examples">
       <button v-for="s in ['서울역에서 용산역까지 최단거리','여기 반경 500m','지도 중심 좌표','서울역 근처 카페','주변 교통상황','전체 1,000㎡ 이상 필지 수','지적도 켜줘']" :key="s" :disabled="!!progress" @click="send(s)">{{s}}</button>
@@ -270,7 +331,7 @@ async function execute(query:string,plan:Task,chosen?:Zone,checked=false){
         </div>
       </article>
       <p v-if="progress">{{progress}}</p>
-      <button v-if="work" @click="work.abort()">{{progress.startsWith('장소')?'장소 검색 취소':'분석 취소'}}</button>
+      <button v-if="work" @click="work.abort()">{{thinking?'AI 답변 취소':progress.startsWith('장소')?'장소 검색 취소':'분석 취소'}}</button>
     </div>
     <ParcelReview v-if="pending" v-bind="pending" :box="box" :find="find" :sources="sources"
       @cancel="cancel()" @edit="cancel(true)" @done="finish"/>
@@ -287,6 +348,7 @@ async function execute(query:string,plan:Task,chosen?:Zone,checked=false){
     <section v-else-if="review" class="check" aria-label="공간분석 조건 확인">
       <strong tabindex="-1" ref="heading">{{review.plan.tool==='theme'?review.plan.label:review.choose?'어떤 거리를 볼까요?':names[review.plan.tool]}}</strong>
       <p>{{review.query}}</p>
+      <small v-if="proposal">기기 AI 제안 · 대상과 범위를 확인하세요.</small>
       <p v-if="review.plan.tool==='theme'">2D 지도에서 선택한 레이어만 변경합니다. 표시는 브이월드에서 현재 화면 범위로 조회합니다.</p>
       <p v-else-if="review.plan.tool==='area'">지도 결과의 모든 면 · 중첩은 각각 계산</p>
       <p v-else>{{review.plan.a||'지도 중심'}}<template v-if="review.plan.near"> · {{review.plan.near}}</template><template v-if="review.plan.b"> → {{review.plan.b}}</template><template v-if="review.plan.radius"> · 반경 {{distance(review.plan.radius)}}</template></p>

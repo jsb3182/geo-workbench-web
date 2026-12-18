@@ -12,6 +12,9 @@
 /guides/*
   Content-Security-Policy: script-src 'none'; frame-src 'none'; connect-src 'none'
 
+/chat-model/qwen3-ac2d9771/*
+  Cache-Control: public, max-age=31536000, immutable
+
 /vworld
   X-Robots-Tag: noindex
 
