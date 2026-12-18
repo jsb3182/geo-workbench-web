@@ -1,3 +1,7 @@
+import {createHash} from 'node:crypto'
+import {gzipSync} from 'node:zlib'
+import {readFile} from 'node:fs/promises'
+import readXlsxFile from 'read-excel-file/universal-single-thread'
 import {test,expect,type Page} from '@playwright/test'
 import {strFromU8,strToU8,unzipSync,zipSync} from 'fflate'
 import {setup} from './compareFixture'
@@ -7,7 +11,7 @@ import {readDistanceBook} from '../src/features/map/distanceReader'
 import {changeWorkbook} from '../src/features/map/changeWorkbook'
 import {readChangeBook} from '../src/features/map/changeReader'
 
-async function files(){
+async function files(include=true){
   const start={address:'가온역',road:'가온로 1',lon:127,lat:37}
   const distances=(meters:number[])=>meters.map((m,i)=>{
     const place={...start,address:['가람역','누리역','새봄역'][i],lon:127+0.01*(i+1),road:'가온로 '+(i+2)}
@@ -27,7 +31,9 @@ async function files(){
   }
   const omitted=zipSync(parts)
   expect((await readChangeBook(omitted)).issues).toEqual([])
-  return {previous,current,changes,omitted}
+  const mixed=changeWorkbook({...options,rows:distances([1450,3200,3200]),coordinates:include,filter:'증가',baseline:await readDistanceBook(previous)})
+  const first=include?previous:distanceWorkbook({...options,coordinates:false,rows:distances([1200,3000,3400])})
+  return {previous:first,current,changes,omitted,mixed}
 }
 
 async function screen(page:Page,chat=false){
@@ -116,4 +122,143 @@ test('각 파일의 확장자·크기·역할·수식을 확인하고 모바일�
   }
   expect([...queries,...leaks]).toEqual([])
   expect(roads()).toBe(0)
+})
+
+async function errors(page:Page,include=true){
+  const ui=await screen(page,true)
+  const {previous,current,changes,mixed}=await files(include)
+  await ui.open('이전 거리표',previous)
+  await ui.open('현재 거리표',current)
+  await ui.open('변화표',mixed)
+  await ui.run.click()
+  for(const kind of ['누락','대상 외','불일치'])await expect(ui.dialog).toContainText(kind+' 1곳')
+  const save=async()=>{
+    const [d]=await Promise.all([page.waitForEvent('download'),ui.button('오류 엑셀 저장').click()])
+    return readXlsxFile(await readFile(await d.path()))
+  }
+  const coords=ui.dialog.getByRole('checkbox',{name:'좌표 포함'})
+  const map=ui.dialog.getByRole('region',{name:'교차 검수 오류 지도'})
+  return {...ui,coords,map,save,changes}
+}
+
+test('오류 지도는 브이월드 없이 세 유형과 원본 위치를 연결하고 오류 엑셀은 선택한 좌표만 넣는다',async({page})=>{
+  const {dialog,map,button,coords,open,run,save,changes,queries,leaks,roads}=await errors(page)
+  const rows=dialog.locator('tbody tr')
+  await expect(map).toHaveCount(0)
+  await expect(coords).not.toBeChecked()
+  for(const [name,number,lon] of [['새봄역',4,'127.030000'],['누리역',3,'127.020000'],['가람역',2,'127.010000']] as const){
+    await button(number+'번 '+name+' 지도에서 찾기').click()
+    await expect(map).toBeVisible()
+    await expect(map).toContainText(lon)
+    await expect(map).toContainText('이전 거리표')
+    await expect(map.getByRole('button',{name:number+'번 오류 위치 '+name})).toHaveAttribute('aria-pressed','true')
+    await expect(rows.filter({hasText:name}).getByRole('button')).toHaveAttribute('aria-pressed','true')
+  }
+  await button('오류 전체 보기').click()
+  await expect(map.getByRole('button',{name:/번 오류 위치/})).toHaveCount(3)
+  await button('4번 오류 위치 새봄역').click()
+  await expect(map).toContainText('127.030000')
+  await button('오류 지도 확대').click()
+  await button('오류 지도 축소').click()
+  for(const width of [320,390,560,768,1440]){
+    await page.setViewportSize({width,height:width<561?668:800})
+    for(const area of [dialog,map,dialog.locator('.scroll-table'),dialog.locator('.error-tools')])
+      expect(await area.evaluate(el=>el.scrollWidth-el.clientWidth),'폭 '+width).toBeLessThan(2)
+  }
+  const [plain,summary]=await save()
+  expect(plain.sheet).toBe('교차 검수 오류')
+  expect(plain.data[0].join('')).not.toContain('경도')
+  expect(plain.data.slice(1).map(r=>r.slice(0,3))).toEqual([['누락',4,'새봄역'],['대상 외',3,'누리역'],['불일치',2,'가람역']])
+  expect(summary.data).toContainEqual(['좌표 저장','제외'])
+  await coords.check()
+  const [geo]=await save()
+  expect(geo.data[1].slice(-3)).toEqual(['이전 거리표',127.03,37])
+  expect(geo.data[2].slice(4,7)).toEqual([3,3,3])
+  await open('변화표',changes)
+  await expect(map).toHaveCount(0)
+  await run.click()
+  await expect(dialog).toContainText('교차 검수 통과')
+  await expect(button('오류 엑셀 저장')).toHaveCount(0)
+  await open('변화표', (await files()).omitted)
+  await run.click()
+  await expect(coords).not.toBeChecked()
+  expect(roads()).toBe(0)
+  expect([...queries,...leaks]).toEqual([])
+})
+
+test('좌표가 없는 오류는 위치를 추정하지 않고 목록과 엑셀에 남긴다',async({page})=>{
+  const {dialog,button,map,coords,save,roads}=await errors(page,false)
+  await expect(map).toHaveCount(0)
+  await expect(dialog.locator('tbody tr')).toHaveCount(3)
+  await expect(dialog.locator('tbody button')).toHaveCount(0)
+  await expect(dialog).toContainText('좌표 없음')
+  await expect(coords).toBeDisabled()
+  await expect(button('오류 지도')).toBeDisabled()
+  const [plain]=await save()
+  expect(plain.data).toHaveLength(4)
+  expect(plain.data[0]).not.toContain('경도')
+  expect(roads()).toBe(0)
+})
+
+test('주변 도로는 직접 선택할 때만 고정 주소로 불러오며 오류 위치 변경 시 이전 도로는 사라진다',async({page})=>{
+  let send:()=>void
+  const waiting=new Promise<void>(resolve=>{send=resolve})
+  const urls:string[]=[]
+  const graph=new Uint32Array([3,3,12702900,12703000,12703100,3700000,3700000,3700100,0,1,3,3,1,0,2,900,900,1200])
+  const data=gzipSync(Buffer.from(graph.buffer))
+  const sha256=createHash('sha256').update(data).digest('hex')
+  await page.route('**/roads/**',async route=>{
+    const url=new URL(route.request().url())
+    urls.push(url.pathname+url.search)
+    if(url.pathname==='/roads/index.json')return route.fulfill({json:{sha256,parts:1,size:data.length}})
+    await waiting
+    await route.fulfill({body:data})
+  })
+  const {button,map,dialog}=await errors(page)
+  await page.setViewportSize({width:320,height:668})
+  await button('4번 새봄역 지도에서 찾기').click()
+  await expect(button('주변 도로 보기')).toBeInViewport({ratio:.95})
+  expect(urls).toHaveLength(0)
+  await button('주변 도로 보기').click()
+  await expect.poll(()=>urls.length).toBe(2)
+  await button('오류 지도 확대').click()
+  await button('오류 지도 확대').focus()
+  const frame=await map.locator('.surface svg').getAttribute('viewBox')
+  send!()
+  await expect(map.locator('path.roads')).toHaveAttribute('d',/M/)
+  await expect(map.locator('.surface svg')).toHaveAttribute('viewBox',frame!)
+  await expect(button('오류 지도 확대')).toBeFocused()
+  await page.setViewportSize({width:1440,height:900})
+  await expect.poll(async()=>Math.abs((await dialog.locator('.scroll-table').boundingBox())!.y-(await map.boundingBox())!.y)).toBeLessThan(2)
+  expect(urls).toEqual(['/roads/index.json','/roads/0.bin?v='+sha256])
+  await button('3번 누리역 지도에서 찾기').click()
+  await expect(map.locator('path.roads')).toHaveCount(0)
+  await button('오류 지도 닫기').click()
+  await expect(map).toHaveCount(0)
+})
+
+test('도로망 연결이 끊겨도 오류 핀과 엑셀을 유지하고 위치 변경 뒤 늦게 온 응답을 버린다',async({page})=>{
+  let release:()=>void
+  const delayed=new Promise<void>(done=>{release=done})
+  let calls=0
+  await page.route('**/roads/**',async route=>{
+    if(++calls===2)await delayed
+    await route.abort()
+  })
+  const {button,map,save,open,changes}=await errors(page)
+  await button('4번 새봄역 지도에서 찾기').click()
+  await button('주변 도로 보기').click()
+  await expect(map).toContainText('좌표 지도에서 확인')
+  await expect(map).toContainText('127.030000')
+  const [sheet]=await save()
+  expect(sheet.data[1][0]).toBe('누락')
+  await button('주변 도로 보기').click()
+  await expect.poll(()=>calls).toBe(2)
+  await button('3번 누리역 지도에서 찾기').click()
+  release!()
+  await expect(map).toContainText('127.020000')
+  await expect(map).not.toContainText('도로망을 열지 못했습니다')
+  await expect(button('주변 도로 보기')).toBeEnabled()
+  await open('변화표',changes)
+  await expect(map).toHaveCount(0)
 })

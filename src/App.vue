@@ -615,7 +615,7 @@ onMounted(async()=>{
   </div>
   <div v-if="message||busy||warning||mapWarning" role="status" class="notice" :data-map-warning="!!mapWarning">{{busy?'처리 중…':message||warning||mapWarning}}<button v-if="!busy" @click="message='';warning='';mapWarning=''" aria-label="알림 닫기"><X/></button></div>
 </main>
-<DistanceReview v-if="reviewing" :token="key" :blocked="busy||!chat?.canCompare" @restore="openRestored" @close="reviewing=false"/>
+<DistanceReview v-if="reviewing" :roads="roads" :token="key" :blocked="busy||!chat?.canCompare" @restore="openRestored" @close="reviewing=false"/>
 <PlacePicker v-if="choice" :initial="choice.initial" :roads="roads" :token="key" :first="choice.first" :allow-trip="choice.allowTrip" :query="choice.query" :purpose="choice.purpose"
   @choose="choice.choose" @cancel="choice.cancel"/>
 <StatusBar :mouse="mouse" :zoom="zoom" :mode="mode" :osm="features.some(f=>f.properties?.osm)"/>
