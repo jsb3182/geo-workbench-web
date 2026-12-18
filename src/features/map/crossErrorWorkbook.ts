@@ -5,8 +5,9 @@ import {coordinateLabel} from './distanceWorkbook'
 type Row=CrossReport['rows'][number]
 const headings=['판정','지도 번호','목적지','주소','이전 거리표 행','현재 거리표 행','변화표 행','상세 원인','이전 도로 결과','현재 도로 결과','변화 유형','증감(m)']
 
-function location({point,pointSource}:Row){
-  if(!point)return ['','','']
+export function reportLocation(row?:Row){
+  if(!row?.point)return ['','','']
+  const {point,pointSource}=row
   const [lon,lat]=point
   if(!pointSource||!['이전 거리표','현재 거리표','변화표'].includes(pointSource)||
     !Number.isFinite(lon)||!Number.isFinite(lat)||lon<124||lon>132.5||lat<32||lat>40)
@@ -37,7 +38,7 @@ export function crossErrorWorkbook(report:CrossReport,coordinates=false):Uint8Ar
   const data=errors.map(r=>[
     r.status,r.number||'',r.name,r.address,r.previousLine??'',r.currentLine??'',
     r.lines.length===1?r.lines[0]:r.lines.join(', '),reason(r),r.before,r.after,r.kind,r.delta??'',
-    ...(coordinates?location(r):[])
+    ...(coordinates?reportLocation(r):[])
   ])
   return workbook([{
     title:'교차 검수 오류',widths,filter:true,rows:[header,...data]
