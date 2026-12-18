@@ -1,7 +1,26 @@
 <script setup lang="ts">
+import {computed,ref} from 'vue'
+import {Download} from 'lucide-vue-next'
+import {downloadFile} from '../snap/downloadFile'
+import {revisionWorkbook} from './revisionWorkbook'
+import type {CrossReport} from './distanceCross'
 import type {RevisionReport} from './distanceRevision'
 
-defineProps<{revision:RevisionReport,issues:number,unverified:boolean}>()
+const props=defineProps<{revision:RevisionReport,first:CrossReport,current:CrossReport,unverified:boolean}>()
+const issues=computed(()=>props.current.issues.length)
+const coordinates=ref(false),error=ref('')
+const hasPoints=computed(()=>{
+  const ids=new Set([...props.revision.rows.map(r=>r.number),...props.revision.moved])
+  return [props.first,props.current].some(book=>book.rows.some(r=>ids.has(r.number)&&r.point))
+})
+function save(){
+  error.value=''
+  const include=coordinates.value&&hasPoints.value
+  try{
+    const data=revisionWorkbook(props.first,props.current,include)
+    downloadFile(data,include?'수정-전후-비교-좌표포함.xlsx':'수정-전후-비교.xlsx')
+  }catch{error.value='비교 보고서를 저장하지 못했습니다. 두 파일의 검수 결과와 위치 정보를 확인하세요.'}
+}
 const states=['해소','남음','신규'] as const
 </script>
 
@@ -35,5 +54,11 @@ const states=['해소','남음','신규'] as const
     </ul>
   </details>
   <p v-else-if="issues" class="unknown">변화표 내부 오류 · 수정 전 0건 → 수정 후 {{issues}}건</p>
+  <div class="export">
+    <label><input type="checkbox" v-model="coordinates" :disabled="!hasPoints"/>보고서 좌표 포함</label>
+    <button type="button" @click="save"><Download aria-hidden="true"/>비교 보고서 엑셀 저장</button>
+  </div>
+  <p v-if="error" role="alert" class="unknown">{{error}}</p>
+  <p>네 시트에 전후 판정과 오류를 저장합니다. 좌표를 제외해도 장소명은 남습니다.</p>
 </template>
 <style scoped src="../../design/components/map/CrossRevision.css"></style>

@@ -135,8 +135,8 @@ watch(report,value=>{
       </label>
     </div>
     <template v-if="report">
-      <section v-if="review.revision" ref="comparison" tabindex="-1" aria-label="수정 전후 오류 비교">
-        <CrossRevision :revision="review.revision" :issues="report.issues.length" :unverified="unverified"/>
+      <section v-if="first&&review.revision" ref="comparison" tabindex="-1" aria-label="수정 전후 오류 비교">
+        <CrossRevision :revision="review.revision" :first="first" :current="report" :unverified="unverified"/>
       </section>
       <div ref="summary" tabindex="-1" class="cross-summary" :class="{invalid:!passed}" role="status">
         <b v-if="first">수정본</b>

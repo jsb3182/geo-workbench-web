@@ -136,7 +136,7 @@ async function errors(page:Page,include=true){
     const [d]=await Promise.all([page.waitForEvent('download'),ui.button('오류 엑셀 저장').click()])
     return readXlsxFile(await readFile(await d.path()))
   }
-  const coords=ui.dialog.getByRole('checkbox',{name:'좌표 포함'})
+  const coords=ui.dialog.getByRole('checkbox',{name:'좌표 포함',exact:true})
   const map=ui.dialog.getByRole('region',{name:'교차 검수 오류 지도'})
   return {...ui,coords,map,save,changes}
 }
@@ -384,4 +384,66 @@ test('수정한 변화표에만 좌표가 있으면 검증하지 못한 위치�
   const panel=dialog.getByRole('region',{name:'수정 전후 오류 비교'})
   await expect(panel).toContainText('두 거리표에 좌표가 없어')
   await expect(panel).toContainText('위치가 바뀐 장소 · 2번')
+})
+
+test('비교 보고서 엑셀은 수정본만의 오류 엑셀과 분리하고 전후 판정과 좌표 설정을 실제 파일로 확인한다',async({page})=>{
+  const {dialog,open,button,changes,coords,queries,leaks,roads}=await errors(page)
+  const {omitted,current}=await files()
+  const area=dialog.getByRole('region',{name:'수정 전후 오류 비교'})
+  const include=area.getByRole('checkbox',{name:'보고서 좌표 포함'})
+  const report=button('비교 보고서 엑셀 저장')
+  const save=async()=>{
+    const [d]=await Promise.all([page.waitForEvent('download'),report.click()])
+    return {name:d.suggestedFilename(),book:await readXlsxFile(await readFile(await d.path()))}
+  }
+  await expect(report).toHaveCount(0)
+  await open('수정한 변화표',omitted,'내부파일이름.xlsx')
+  await expect(report).toBeEnabled()
+  await expect(include).not.toBeChecked()
+  await coords.check()
+  const plain=await save()
+  expect(plain.name).toBe('수정-전후-비교.xlsx')
+  expect(plain.book.map(s=>s.sheet)).toEqual(['비교 요약','장소별 오류 변화','지도 번호 확인','변화표 내부 오류'])
+  const [summary,places]=plain.book
+  expect(summary.data).toEqual(expect.arrayContaining([['해소',2],['남음',1],['신규',0],['좌표 저장','제외']]))
+  expect(places.data[0]).toHaveLength(10)
+  expect(places.data.slice(1).map(r=>r.slice(0,3))).toEqual([['해소',2,'가람역'],['해소',3,'누리역'],['남음',4,'새봄역']])
+  expect(JSON.stringify(plain.book)).not.toMatch(/경도|위도|127\.03|내부파일이름/)
+  await coords.uncheck()
+  await include.check()
+  await expect(coords).not.toBeChecked()
+  const geo=await save()
+  expect(geo.name).toBe('수정-전후-비교-좌표포함.xlsx')
+  expect(geo.book[1].data[3].slice(-6)).toEqual(['이전 거리표',127.03,37,'이전 거리표',127.03,37])
+  for(const width of [320,390,560,768,1440]){
+    await page.setViewportSize({width,height:690})
+    expect(await area.evaluate(el=>el.scrollWidth-el.clientWidth),'폭 '+width).toBeLessThan(2)
+  }
+  await open('수정한 변화표',changes)
+  await expect(area).toContainText('해소 3곳')
+  await expect(include).not.toBeChecked()
+  await expect(button('오류 엑셀 저장')).toHaveCount(0)
+  const clean=await save()
+  expect(clean.book[0].data).toEqual(expect.arrayContaining([['수정 후 판정','교차 검수 통과'],['해소',3],['좌표 저장','제외']]))
+  await open('수정한 변화표',current)
+  await expect(dialog.getByRole('alert')).toBeVisible()
+  await expect(report).toHaveCount(0)
+  await open('수정한 변화표',omitted)
+  await expect(report).toBeEnabled()
+  await open('현재 거리표',current)
+  await expect(report).toHaveCount(0)
+  expect([...queries,...leaks]).toEqual([])
+  expect(roads()).toBe(0)
+})
+
+test('비교 보고서 엑셀은 오류 좌표가 없을 때에도 전후 판정과 장소를 저장한다',async({page})=>{
+  const {dialog,open,button}=await errors(page,false)
+  const {mixed}=await files(false)
+  await open('수정한 변화표',mixed)
+  await expect(dialog.getByRole('checkbox',{name:'보고서 좌표 포함'})).toBeDisabled()
+  const [d]=await Promise.all([page.waitForEvent('download'),button('비교 보고서 엑셀 저장').click()])
+  const [summary,places]=await readXlsxFile(await readFile(await d.path()))
+  expect(summary.data).toEqual(expect.arrayContaining([['해소',0],['남음',3],['신규',0]]))
+  expect(places.data).toHaveLength(4)
+  expect(places.data[0]).toHaveLength(10)
 })

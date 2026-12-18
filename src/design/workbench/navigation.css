@@ -6,12 +6,13 @@
 .places button:focus-visible{outline-offset:-3px}
 .places small{display:block;font-weight:400;font-size:var(--type-13);color:var(--secondary)}
 .help-button svg{color:var(--action)}
-#guides{position:fixed;inset:54px 16px auto auto;margin:0;width:min(292px,calc(100% - 32px));padding:var(--space-4);border:1px solid var(--edge);border-radius:6px;background:var(--paper);color:var(--ink)}
+#guides{position:fixed;max-height:calc(100dvh - 70px);overflow-y:auto;overscroll-behavior:contain;inset:54px 16px auto auto;margin:0;width:min(292px,calc(100% - 32px));padding:var(--space-4);border:1px solid var(--edge);border-radius:6px;background:var(--paper);color:var(--ink)}
 #guides:not(:popover-open){display:none}
 #guides:popover-open{display:grid;justify-content:stretch}
 #guides small{color:var(--secondary);font-size:var(--type-13);margin-bottom:var(--space-2)}
 #guides a{display:flex;align-items:center;justify-content:space-between;min-height:44px;padding:var(--space-2);text-decoration:none;border-top:1px solid var(--edge);font-weight:600}
-#guides a:hover{background:var(--selected)}
+#guides a:hover,#guides a:active{background:var(--selected)}
+#guides a:focus-visible{outline-offset:-3px}
 @media(max-width:380px){.brand{font-size:var(--type-16)}.brief{padding:var(--space-2);gap:var(--space-1)}.brief svg.lucide{display:none}.brand svg.lucide{width:22px}}
 
 .osm-credit{color:var(--paper);font-size:var(--type-12);white-space:nowrap}

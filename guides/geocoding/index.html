@@ -27,6 +27,8 @@
       <a href="../chat/">AI 챗봇</a>
       <a href="../creator/">제작자 소개</a>
       <a href="../about/">제작자와 출처</a>
+      <a href="../excel-geocoding/">엑셀 주소 변환</a>
+      <a href="../distance-review/">거리표 검수</a>
     </nav>
     <main id="content">
       <h1>주소 지오코딩과 지도에서 주소 찾기</h1>
@@ -53,6 +55,7 @@
       <p>거리 비교표의 열 제목으로 정렬한 뒤 <strong>엑셀 저장</strong>을 누르세요. 장소명과 주소는 기본으로 저장됩니다. 출발지와 목적지의 경도·위도는 <strong>좌표 포함</strong>을 선택할 때만 추가됩니다. <a href="../chat/#distance-excel">엑셀의 거리 단위와 미연결 사유 확인하기</a></p>
       <h2 id="distance-review">거리표 엑셀에서 빠지거나 겹친 곳을 찾으려면</h2>
       <p>단건 조회의 <strong>거리표 엑셀 검수</strong>에서 저장한 XLSX 파일(최대 1MB)을 선택하세요. 브라우저 안에서 누락·중복과 건수 차이를 검사합니다. 좌표를 포함해 저장한 파일이 검수를 통과하면 <strong>지도에서 보기</strong>로 출발지와 목적지를 확인할 수 있습니다. <a href="../chat/#distance-review">검수 항목과 지도 사용법</a></p>
+      <p>두 시점의 거리표가 있으면 <a href="../distance-review/">거리표 검수와 수정 전후 보고서 저장</a>에서 어느 장소가 빠졌는지 확인하세요.</p>
       <h2 id="distance-restore">엑셀의 관심 장소와 출발지를 다시 사용하려면</h2>
       <p>좌표 포함 거리표가 검수를 통과하면 <strong>관심 장소 복원</strong>으로 목록을 열 수 있습니다. <strong>재계산 비교</strong>를 눌러 저장한 도로 거리와 현재 계산값을 비교하세요. <a href="../chat/#distance-restore">기존 목록 교체와 거리 차이 확인하기</a></p>
       <h2>지도 위치에서 주소를 찾으려면</h2>
@@ -60,6 +63,7 @@
       <h2>예제 주소만 검색된다면</h2>
       <p>배경지도를 <strong>예제</strong>에서 <strong>기본</strong> 또는 <strong>하이브리드</strong>로 바꾸세요. 실제 검색어와 선택한 위치는 브이월드로 전송됩니다.</p>
       <h2 id="batch">엑셀·CSV 주소를 필지와 연결하기</h2>
+      <p>위도·경도만 필요하다면 <a href="../excel-geocoding/">엑셀 주소 변환 예시</a>에서 주소 열을 정리하고 결과 행을 확인하는 방법부터 살펴보세요.</p>
       <a class="open" href="../../#batch">파일 일괄 열기</a>
       <ol>
         <li>주소나 지번을 한 행에 한 건씩 넣습니다. 첫 행에는 서로 다른 열 이름을, 19자리 필지 고유번호(PNU)는 처음부터 텍스트로 넣으세요. 엑셀에서 이미 반올림한 번호는 원본 자료에서 다시 가져와야 합니다.</li>
