@@ -10,6 +10,7 @@ import SpatialChat from './features/chat/SpatialChat.vue'
 import RoadContext from './features/roads/RoadContext.vue'
 import RouteChat from './features/roads/RouteChat.vue'
 import MapView from './features/map/MapView.vue'
+import {layers} from './features/map/themes'
 import PlacePicker from './features/map/PlacePicker.vue'
 import type {DistanceReport} from './features/map/distanceReader'
 import {createRoadClient} from './features/roads/roadClient'
@@ -26,7 +27,7 @@ const three=ref(false)
 const StatsPanel=defineAsyncComponent(()=>import('./features/stats/StatsPanel.vue'))
 const statsMode=ref(false),statsStarted=ref(false),showResults=ref(true),picked=ref('')
 const bounds=ref<number[]>([]),overlays=shallowRef<Feature[]>([])
-const emptyRows:Feature[]=[]
+const emptyRows:Feature[]=[],emptyBounds:number[]=[]
 function showStats(id=''){
   if(id&&drawer.value)return
   picked.value=id
@@ -37,15 +38,18 @@ function showStats(id=''){
   picking.value=false
   three.value=false
 }
+function boundsChanged(box:number[],previous:number[]){
+  return box.some((v,i)=>Math.abs(v-(previous[i]??Infinity))>1e-9)
+}
 function receiveBounds(box:number[]){
-  if(box.some((v,i)=>Math.abs(v-(bounds.value[i]??Infinity))>1e-9))bounds.value=box
+  if(boundsChanged(box,bounds.value))bounds.value=box
 }
 const keyError=ref(''),mapWarning=ref('')
 let pendingMode=''
 const tools=['지오코딩','필지 검색','데이터 추출','스냅 검수']
 const icons=[MapPin,Scan,FileDown,Waypoints]
 const modes=['예제','기본','위성','하이브리드']
-const layers:Record<string,string>={LP_PA_CBND_BUBUN:'연속지적도',LT_C_UQ111:'도시지역',LT_C_UQ112:'관리지역',LT_C_UQ113:'농림지역',LT_C_UQ114:'자연환경보전지역',LT_C_UD801:'지구단위계획',LT_C_SPBD:'건물',LT_C_ADSIDO_INFO:'시도',LT_C_ADSIGG_INFO:'시군구',LT_C_ADEMD_INFO:'읍면동'}
+
 const view=ref<InstanceType<typeof MapView>>()
 const tab=ref(0),sub=ref('단건 조회'),mode=ref(shared?'하이브리드':'예제'),key=ref(shared),draft=ref(''),config=ref(false)
 const sidebar=ref(window.innerWidth>=720),drawer=ref(false),busy=ref(false),message=ref(''),warning=ref('')
@@ -286,7 +290,7 @@ async function locate(p?:XY,compare=false){
 async function clicked(p:XY){
   if(statsMode.value&&!drawer.value&&!picking.value){picked.value='';return}
   if(drawer.value&&(routeMode.value||analysisMode.value))return
-  if(tab.value===3&&!drawer.value&&!picking.value)return
+  if(tab.value!==0&&!drawer.value&&!picking.value)return
   location.value=p
   if(drawer.value||picking.value){picking.value=false;await briefing(p);return}
   if(mode.value==='예제'&&(offline||!key.value)){
@@ -363,7 +367,7 @@ async function dissolve(){
 }
 async function fetchLayer(){
   const started=revision,source=scope.value,name=layer.value,area=areaCode.value.trim()
-  layerResult.value=[];features.value=[]
+  layerResult.value=[];features.value=[];location.value=undefined
   if(source==='선택 필지'&&!parcels.value.length)throw Error('먼저 필지를 선택하세요.')
   if(source==='읍면동'&&!/^\d{8}(?:\d{2})?$/.test(area))throw Error('읍면동 코드 8자리 또는 법정동 코드 10자리를 입력하세요.')
   const box=view.value!.bbox()
@@ -383,7 +387,17 @@ async function fetchLayer(){
     result=await dataLookup(key.value,name,{geomFilter})
   }else result=await api('/layer',{layer:name,...(source==='지도 영역'?{bbox:box}:source==='읍면동'?{district:area}:{geometry})})
   if(started!==revision)return
-  layerResult.value=result;show(result)
+  const moved=boundsChanged(view.value!.bbox(),box)
+  if(source==='지도 영역'&&moved){
+    message.value='조회 중 지도 범위가 변경되었습니다. 현재 화면에서 다시 조회하세요.'
+    return
+  }
+  if(!result.length){
+    message.value=layers[name]+' 조회 결과가 없습니다. 해당 지역에 자료가 없을 수 있습니다. 범위를 좁히거나 다른 지역을 선택하세요.'
+    return
+  }
+  layerResult.value=result
+  show(result,source!=='지도 영역'&&!moved)
   if(offline&&result.length===1000)message.value='최대 1,000건을 표시합니다. 더 작은 영역을 선택해 주세요.'
 }
 async function download(){
@@ -461,7 +475,7 @@ onMounted(async()=>{
   @settings="config?closeKey():config=true" @panel="panel"/>
 <main aria-label="공간정보 작업실" :aria-busy="busy" :class="{expanded:sidebar,statistics:statsMode}">
   <section v-show="sidebar" class="side">
-    <StatsPanel v-if="statsStarted" v-show="statsMode" :box="bounds" :rows="features" :three="three"
+    <StatsPanel v-if="statsStarted" v-show="statsMode" :box="statsMode?bounds:emptyBounds" :rows="features" :three="three"
       :token="real?key:''" :picked="picked" @close="statsMode=false" @hide="sidebar=false" @flat="three=false"
       @wider="view?.wider()" @fit="rows=>view?.fit(rows,16)" @draw="rows=>overlays=rows"
       @results="visible=>showResults=visible" @clear="picked=''"/>
@@ -528,7 +542,8 @@ onMounted(async()=>{
       </template>
       <template v-if="tab===2">
         <h1>브이월드 데이터 추출</h1>
-        <label>레이어<select v-model="layer"><option v-for="(n,k) in layers" :value="k">{{n}}</option></select></label>
+        <p v-if="real&&!three" class="hint">지도를 움직이며 경계를 보려면 지도에서 지적도·주제도를 켜세요.</p>
+        <label>레이어<select aria-label="레이어" v-model="layer"><option v-for="(n,k) in layers" :value="k">{{n}}</option></select></label>
         <label>범위<select v-model="scope"><option>지도 영역</option><option>읍면동</option><option>선택 필지</option></select></label>
         <label v-if="scope==='읍면동'">읍면동 코드<input v-model="areaCode" inputmode="numeric"></label>
         <button class="primary" @click="run(fetchLayer)">레이어 조회</button>
@@ -545,7 +560,7 @@ onMounted(async()=>{
     <div v-show="!statsMode" class="connection"><Layers3/>{{offline&&mode!=='예제'?'브이월드 · '+(three?'3D':'2D'):status}}<span>{{tab===3&&!three&&snapPanel?.display.length?snapPanel.display.reduce((n,s)=>n+(s.shown&&s.transparency<100?s.rows.length:0),0):features.length}}개 객체</span></div>
   </section>
   <article>
-    <MapView ref="view" @pick-face="id=>snapPanel?.pickFace(id)" :features="showResults||three?features:emptyRows" :sheets="tab===3&&!three&&!statsMode?snapPanel?.display:undefined" :statistics="overlays" @extent="receiveBounds" @identify="showStats" :mode="mode" :three="three" @flat="three=false" :token="key" :location="location" @click="p=>run(()=>clicked(p))" @status="updateStatus" @error="s=>mapWarning=s"/>
+    <MapView ref="view" @pick-face="id=>snapPanel?.pickFace(id)" :features="!statsMode||showResults||three?features:emptyRows" :sheets="tab===3&&!three&&!statsMode?snapPanel?.display:undefined" :statistics="statsMode?overlays:emptyRows" @extent="receiveBounds" @identify="id=>statsMode&&showStats(id)" :mode="mode" :three="three" @flat="three=false" :token="key" :location="location" @click="p=>run(()=>clicked(p))" @status="updateStatus" @error="s=>mapWarning=s"/>
     <button class="toggle" aria-label="작업 패널 열기 또는 닫기" @click="sidebar=!sidebar"><PanelLeft/></button>
     <button class="stats-toggle" :aria-pressed="statsMode&&sidebar" aria-label="통계지도" title="통계지도와 레이어" @click="statsMode&&sidebar?statsMode=false:showStats()"><Layers3/><span>통계지도</span></button>
     <div class="map-toolbar">

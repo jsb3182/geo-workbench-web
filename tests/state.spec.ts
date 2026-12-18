@@ -2,11 +2,11 @@ import {test,expect,type Page} from '@playwright/test'
 import {readFile} from 'node:fs/promises'
 
 const click=(page:Page,name:string)=>page.getByRole('button',{name,exact:true}).first().click()
-const reply=async(page:Page)=>{
+const reply=async(page:Page,status='OK')=>{
   const frame=page.locator('iframe[sandbox]')
   await expect(frame).toHaveCount(1)
   await frame.contentFrame().locator('body').waitFor({state:'attached'})
-  await frame.evaluate(el=>(el as HTMLIFrameElement).contentWindow?.postMessage('응답','*'))
+  await frame.evaluate((el,status)=>(el as HTMLIFrameElement).contentWindow?.postMessage(status,'*'),status)
 }
 const data=(s:string)=>({name:'입력.csv',mimeType:'text/csv',buffer:Buffer.from(s)})
 test('도구 전환 후에도 일괄 결과만 내보내고 새 입력은 이전 결과를 제거한다',async({page})=>{
@@ -110,8 +110,9 @@ async function realMapFixture(page:Page,delay=false,releaseTiles?:Promise<void>)
       const r=html.includes('/req/search')?{result:{items}}:html.includes('/req/data')?
         {record:{total:1},result:{featureCollection:{features:[feature]}}}:
         {refined:{text:'합성동 4-1',structure:{level4LC:pnu}},result:{point}}
-      const wait=delay&&html.includes('/req/data')?'window.onmessage=()=>':''
-      descriptor.set!.call(this,'<script>'+wait+'parent.postMessage('+JSON.stringify({response:{status:'OK',...r}})+',"*")<\/script>')
+      const wait=delay&&html.includes('/req/data')
+      const post='parent.postMessage({response:{...'+JSON.stringify(r)+',status:'+(wait?'event.data':'"OK"')+'}},"*")'
+      descriptor.set!.call(this,'<script>'+(wait?'window.onmessage=event=>':'')+post+'<\/script>')
     }})
   },delay)
   await page.goto('./')
@@ -119,6 +120,66 @@ async function realMapFixture(page:Page,delay=false,releaseTiles?:Promise<void>)
   await page.getByLabel('인증키',{exact:true}).fill(crypto.randomUUID())
   await click(page,'적용')
 }
+
+test('필지에서 지도를 클릭해도 결과가 유지되고 통계 종료 후 격자만 사라진다',async({page})=>{
+  await page.route('**/map-config',route=>route.fulfill({json:{key:''}}))
+  await page.goto('./')
+  await click(page,'필지 추출 예제')
+  const canvas=page.locator('.maplibregl-canvas')
+  await canvas.click({position:{x:160,y:200}})
+  await expect(page.getByText('3개 필지 선택')).toBeVisible()
+  await click(page,'통계지도')
+  await page.getByLabel('분석 범위').selectOption('intersect')
+  const counts=page.locator('.grid-count')
+  await expect(counts.first()).toBeVisible()
+  await click(page,'지도만 보기')
+  await expect(counts.first()).toBeVisible()
+  await click(page,'통계지도')
+  await click(page,'작업 도구로 돌아가기')
+  await expect(counts).toHaveCount(0)
+  await expect(page.locator('.connection')).toContainText('3개 객체')
+  await expect(page.locator('.export')).toBeVisible()
+  await click(page,'위치 브리핑 예제')
+  await click(page,'위치 선택')
+  await canvas.click({position:{x:160,y:200}})
+  await expect(page.locator('aside')).toContainText('위치 요약')
+  await page.locator('aside').getByRole('button',{name:'닫기',exact:true}).click()
+  await click(page,'지오코딩')
+  await canvas.click({position:{x:160,y:200}})
+  await expect(page.locator('.result')).toContainText('예제 지도 선택 지점')
+})
+
+test('지도 영역 조회는 현재 배율을 보존하고 빈 응답과 오류에서 지난 결과를 제거한다',async({page})=>{
+  test.skip(process.env.TEST_DEMO!=='1','공개판 지도 영역 검사')
+  await realMapFixture(page,true)
+  await click(page,'데이터 추출')
+  const zoom=page.locator('footer').getByText(/^줌 /)
+  await expect(zoom).toHaveText('줌 16.0')
+  await click(page,'레이어 조회')
+  await reply(page)
+  await expect(page.getByText('조회 결과 1건')).toBeVisible()
+  await expect(zoom).toHaveText('줌 16.0')
+  await page.locator('.maplibregl-canvas').click({position:{x:160,y:200}})
+  await expect(page.locator('.export')).toBeVisible()
+  await click(page,'레이어 조회')
+  await expect(page.locator('.export')).toHaveCount(0)
+  await click(page,'확대')
+  await expect(zoom).toHaveText('줌 17.0')
+  await reply(page)
+  await expect(page.locator('.notice')).toContainText('지도 범위가 변경')
+  await expect(zoom).toHaveText('줌 17.0')
+  await expect(page.locator('.export')).toHaveCount(0)
+  for(const [status,notice] of [['NOT_FOUND','해당 지역'],['ERROR','거절']] as const){
+    await click(page,'레이어 조회')
+    await reply(page)
+    await expect(page.locator('.export')).toBeVisible()
+    await click(page,'레이어 조회')
+    await reply(page,status)
+    await expect(page.locator('.notice')).toContainText(notice)
+    await expect(page.locator('.connection')).toContainText('0개 객체')
+    await expect(page.locator('.export')).toHaveCount(0)
+  }
+})
 
 test('장소는 정확한 이름을 우선하며 법정동 코드와 필지 번호를 구분한다',async({page})=>{
   test.skip(process.env.TEST_DEMO!=='1','공개판 검색 검사')
