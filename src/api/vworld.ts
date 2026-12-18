@@ -97,6 +97,10 @@ export async function addressLookup(key:string,type:string,input:string,position
 }
 
 const pageSize=10
+const nearbyLimit=1000
+export const nearbyTerms=['카페','편의점','약국','병원','주차장','공원','도서관','학교','지하철역','버스정류장',
+  '주유소','은행','화장실','음식점','호텔','경찰서','소방서','대피소','마트','어린이집'] as const
+const allowedNearby=new Set<string>(nearbyTerms)
 const noPlace='장소를 찾지 못했습니다. 지역명과 장소명을 함께 입력하세요.'
 const invalidPlace='장소 검색 응답을 확인할 수 없습니다.'
 const record=(value:unknown):value is Record<string,unknown>=>!!value&&typeof value==='object'&&!Array.isArray(value)
@@ -108,11 +112,14 @@ function placeText(value:unknown){
 export function placeResults(response:unknown,input:string){
   const rows=response===null?[]:record(response)&&record(response.result)?response.result.items:undefined
   if(!Array.isArray(rows))throw Error(invalidPlace)
+  return validatedPlaces(rows.slice(0,pageSize),input)
+}
+function validatedPlaces(rows:unknown[],input:string){
   if(!rows.length)throw Error(noPlace)
   const normalize=(s:string)=>s.replace(/\s+/g,'').toLowerCase()
   const wanted=normalize(input),seen=new Set<string>()
   // 손상된 항목을 걸러 나머지 한 곳을 유일한 후보로 오인하지 않도록 목록 전체를 검증한다.
-  const results=Array.from(rows.slice(0,pageSize),row=>{
+  const results=Array.from(rows,row=>{
     if(!record(row))throw Error(invalidPlace)
     const title=placeText(row.title),address=row.address
     if(!title||address!=null&&!record(address))throw Error(invalidPlace)
@@ -135,20 +142,28 @@ function count(value:unknown){
   return value
 }
 export function readPlacePage(response:unknown,input:string,page:number):PlacePage{
-  if(response===null&&page===1)throw Error(noPlace)
+  return parsePlacePage(response,input,page,pageSize)
+}
+function parsePlacePage(response:unknown,input:string,page:number,limit:typeof pageSize|typeof nearbyLimit):PlacePage{
+  function empty():PlacePage{
+    if(limit===pageSize)throw Error(noPlace)
+    return {rows:[],page,pages:0,total:0}
+  }
+  if(response===null&&page===1)return empty()
   if(!record(response)||!record(response.result)||!Array.isArray(response.result.items))throw Error(invalidPlace)
   const size=response.result.items.length
-  if(size>pageSize)throw Error(invalidPlace)
-  if(page===1&&!Object.hasOwn(response,'page')&&!Object.hasOwn(response,'record'))
+  if(size>limit)throw Error(invalidPlace)
+  // 페이지 정보 없는 단건 응답은 일반 장소 검색에서만 허용한다.
+  if(limit===pageSize&&page===1&&!Object.hasOwn(response,'page')&&!Object.hasOwn(response,'record'))
     return {rows:placeResults(response,input),page,pages:1}
   if(!record(response.page)||!record(response.record))throw Error(invalidPlace)
   const pages=count(response.page.total),total=count(response.record.total)
-  if(count(response.page.current)!==page||count(response.page.size)!==pageSize||pages!==Math.ceil(total/pageSize))
+  if(count(response.page.current)!==page||count(response.page.size)!==limit||pages!==Math.ceil(total/limit))
     throw Error(invalidPlace)
-  if(!total&&!size&&page===1)throw Error(noPlace)
+  if(!total&&!size&&page===1)return empty()
   // 제공 기관의 페이지 건수는 같은 지점을 합치기 전의 원본 행 수로 대조한다.
-  if(page<1||page>pages||size!==Math.min(pageSize,total-(page-1)*pageSize))throw Error(invalidPlace)
-  return {rows:placeResults(response,input),page,pages,total}
+  if(page<1||page>pages||size!==Math.min(limit,total-(page-1)*limit))throw Error(invalidPlace)
+  return {rows:validatedPlaces(response.result.items,input),page,pages,total}
 }
 export async function placePage(key:string,input:string,page:number,signal?:AbortSignal):Promise<PlacePage>{
   if(!Number.isSafeInteger(page)||page<1||page>Math.ceil(Number.MAX_SAFE_INTEGER/pageSize))
@@ -158,6 +173,21 @@ export async function placePage(key:string,input:string,page:number,signal?:Abor
     throw Error('장소명만 입력하세요. 좌표·연락처·인증키는 제외하세요.')
   const response=await query('search',key,{request:'search',type:'place',query:input,size:String(pageSize),page:String(page)},signal)
   return readPlacePage(response,input,page)
+}
+export async function nearbyPlaces(key:string,term:string,bounds:[number,number,number,number],signal?:AbortSignal):Promise<{rows:PlaceResult[],total:number}>{
+  if(!allowedNearby.has(term))throw Error('주변에서 조회할 시설 종류를 확인하세요.')
+  const invalidBounds='주변 시설 조회 범위를 확인하세요.'
+  if(!Array.isArray(bounds)||bounds.length!==4)throw Error(invalidBounds)
+  const [west,south,east,north]=bounds
+  const box=[west,south,east,north]
+  // 국내 최대 반경 5km를 감싸는 검색 상자만 허용한다. 실제 원 안의 판정은 거리 계산 후 처리한다.
+  if(!box.every(Number.isFinite)||west<124||east>132.5||south<32||north>40||
+    west>=east||south>=north||east-west>0.13||north-south>0.1)throw Error(invalidBounds)
+  const response=await query('search',key,{request:'search',type:'place',query:term,bbox:box.join(','),
+    size:String(nearbyLimit),page:'1'},signal)
+  const {rows,total}=parsePlacePage(response,term,1,nearbyLimit)
+  if(total===undefined)throw Error(invalidPlace)
+  return {rows,total}
 }
 export async function placeLookup(key:string,input:string,signal?:AbortSignal){
   return (await placePage(key,input,1,signal)).rows
