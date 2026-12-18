@@ -8,7 +8,7 @@ export const roadMeters=(n:number)=>format.format(n)+' m'
 export const changeFilters=['전체','증가','감소','동일','연결 → 미연결','미연결 → 연결','미연결 유지','미비교'] as const
 export type ChangeFilter=typeof changeFilters[number]
 type Change={kind:Exclude<ChangeFilter,'전체'>,delta?:number}
-const unavailable=(status:string)=>status==='중단'||status==='계산 불가'
+export const unavailable=(status:string)=>status==='중단'||status==='계산 불가'
 
 // 계산 실패와 실제 미연결은 다르다. 양쪽 모두 도로로 연결된 경우에만 증감값을 만든다.
 export function compareRoad(saved:Omit<SavedRoad,'number'>,current:number|undefined,failed:boolean):Change{
