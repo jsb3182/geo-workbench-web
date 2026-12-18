@@ -9,7 +9,7 @@ export function deviceLocation(input:string):boolean{
   const text=input.replace(/\s/g,'')
   // ‘거제 위치’, ‘논현 위치’처럼 지명의 끝 글자를 떼어 내지 않는다.
   const short=/(?:^|[^가-힣]|지금|현재|혹시|에서|부터|하고|랑|와|과|지도에)(?:[제현]위치|제좌표|제위경도|제경위도)/
-  const personal=/(?:내|나의|저의|현재|지금|기기|휴대폰|스마트폰)위치|(?:내|나의|저의)(?:좌표|위경도|경위도)|(?:내가|제가|나는|저는|^나|지금나)(?:지금|현재)?(?:어디|있는곳|있는위치)/
+  const personal=/(?:(?<!별)내|나의|저의|현재|지금|기기|휴대폰|스마트폰)위치|(?:(?<!별)내|나의|저의)(?:좌표|위경도|경위도)|(?:내가|제가|나는|저는|^나|지금나)(?:지금|현재)?(?:어디|있는곳|있는위치)/
   if(!personal.test(text)&&!short.test(text)&&!short.test(input))return false
   if(input.length>160||/[\x00-\x1f]/.test(input))throw Error(deviceHint)
   const q=text.replace(/[?？!.]+$/,'').replace(/^혹시/,'').replace(/^(?:지금|현재)(?=내|나|저|제|현)/,'')
