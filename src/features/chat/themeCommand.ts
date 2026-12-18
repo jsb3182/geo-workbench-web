@@ -1,0 +1,33 @@
+import {themes,type Theme} from '../map/themes'
+
+export type ThemeCommand={tool:'theme',label:string,action:'on'|'off'|'clear'|'open',theme?:Theme}
+
+const help='지적도·주제도는 한 번에 한 항목씩 “지적도 켜줘” 또는 “건물 꺼줘”처럼 요청하세요. “주제도 목록 열어줘”로 항목을 확인할 수 있습니다.'
+const aliases=new Map([['지적도','연속지적도'],['지구단위계획구역','지구단위계획'],['그린벨트','개발제한구역']])
+
+// 장소명이나 필지 조건과 섞어 실행하지 않는다. 시도·건물은 ‘서울시 도봉구청’, ‘건물관리센터’ 같은 장소명도 고려한다.
+function mentionsLayer(q:string){
+  return /주제도|지적도|레이어|용도지역|행정경계|그린벨트/.test(q)||
+    themes.some(t=>t.name!=='시도'&&t.name!=='건물'&&q.includes(t.name))||
+    /(?:시도|건물)(?:[을를은는]?(?:경계|지도에|표시|켜|꺼|끄|보여|보이|띄워|숨|감춰|만|말고|제외|안|좀)|$)/.test(q)
+}
+
+export function themeCommand(input:string):ThemeCommand|undefined{
+  const q=input.replace(/\s/g,'').replace(/[!?.？]+$/,'').replace(/·/g,'')
+  const request=input.length<=160&&!/[\x00-\x1f]/.test(input)&&
+    q.match(/^(?:지도(?:에서|에))?(.+?)(?:레이어)?(?:을|를|은|는)?(?:지도에)?(?:좀)?(켜기|보기|끄기|숨기기|열기|표시|(?:켜|꺼|보여|띄워|표시해|숨겨|감춰|열어)(?:줘요?|줄래요?|주세요|주시겠어요)?)$/)
+  if(request){
+    const [,target,verb]=request
+    const off=/^(?:끄|꺼|숨|감춰)/.test(verb)
+    if(off&&/^(?:(?:지적도)?주제도(?:를)?(?:모두|전부|다)|모든주제도)$/.test(target))
+      return {tool:'theme',action:'clear',label:'지적도·주제도 모두 끄기'}
+    if(/^(?:지적도)?주제도(?:목록|설정|메뉴)?$/.test(target)&&
+       (verb.startsWith('열')||target.endsWith('목록')&&verb.startsWith('보')))
+      return {tool:'theme',action:'open',label:'지적도·주제도 목록 열기'}
+    const name=target.replace(/경계$/,'')
+    const theme=themes.find(t=>t.name===(aliases.get(name)??name))
+    if(theme&&!verb.startsWith('열'))
+      return {tool:'theme',theme,action:off?'off':'on',label:theme.name+(off?' 끄기':' 켜기')}
+  }
+  if(mentionsLayer(q))throw Error(help)
+}

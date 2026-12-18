@@ -3,6 +3,7 @@ import {defineAsyncComponent,onMounted,onBeforeUnmount,ref,watch,computed,shallo
 import maplibre from 'maplibre-gl'
 import DeviceLocation from './DeviceLocation.vue'
 import ThemeLayers from './ThemeLayers.vue'
+import type {ThemeCommand} from '../chat/themeCommand'
 import {House,Plus,Minus,Compass,RotateCcw,RotateCw,Building2} from 'lucide-vue-next'
 import type {Feature,Geometry} from 'geojson'
 import {layerPainter,type Sheet} from '../snap/snapLayers'
@@ -137,6 +138,11 @@ watch(buildings,on=>{globe?.building(on);sync()})
 watch(tilt,v=>{globe?.tilt(v);sync()})
 let map:maplibre.Map
 const themeMap=shallowRef<maplibre.Map>()
+const themeLayers=ref<InstanceType<typeof ThemeLayers>>()
+function applyTheme(cmd:ThemeCommand):string{
+  if(!themeLayers.value||!real()||props.three)throw Error('실제 2D 지도를 연 뒤 지적도·주제도를 요청하세요.')
+  return themeLayers.value.applyTheme(cmd)
+}
 let pin:maplibre.Marker|undefined
 const deviceControl=ref<InstanceType<typeof DeviceLocation>>()
 let deviceMarker:maplibre.Marker|undefined
@@ -250,7 +256,7 @@ function home(){
 }
 function focus(){return globe?.view().center??camera().center}
 function wider(){map.easeTo({zoom:Math.max(6,Math.min(12,map.getZoom()-1)),duration:260})}
-defineExpose({fit,bbox,home,focus,wider,requestPosition})
+defineExpose({fit,bbox,home,focus,wider,requestPosition,applyTheme})
 onMounted(()=>{
   map=new maplibre.Map({container:root.value!,style:style(props.mode,props.token),attributionControl:false,center:real()?seoul:center,zoom:real()?16:16.65,maxPitch:70,maxZoom:22})
   if(real()&&window.location.hash==='#3d'){
@@ -323,7 +329,7 @@ onBeforeUnmount(()=>{animate=undefined;tagVisibility.disconnect();observer.disco
 </script>
 <template>
   <div class="map" ref="root" :data-ready="ready&&!loading" :data-selection="sheets?.find(s=>s.rows.length&&s.shown&&s.transparency<100&&s.selected)?.selected?.length||0" :data-view="label" aria-label="공간정보 지도" :aria-hidden="active" :inert="active"></div>
-  <ThemeLayers v-if="themeMap&&real()" :view="themeMap" :token="token" :active="!three"/>
+  <ThemeLayers ref="themeLayers" v-if="themeMap&&real()" :view="themeMap" :token="token" :active="!three"/>
   <div ref="host" v-show="active" class="globe-host"></div>
   <div v-if="loading" class="map-loading" role="status">브이월드 3D 지형 로딩 중…</div>
   <div class="controls" :class="{turn:three}">
