@@ -1,3 +1,4 @@
+import type {Nearby,Facility} from './nearby'
 import type {Feature} from 'geojson'
 import type {XY} from '../../core/geo'
 import {zones,type Zone} from '../../api/trafficZones'
@@ -9,22 +10,23 @@ import {themeCommand,type ThemeCommand} from './themeCommand'
 export type Place={point:XY,title:string}
 export type Pair=[Place,Place]
 export type Layer=WeakRef<Feature[]>|'sample'
-export type Action=Plan&{pair?:Pair,comparison?:boolean,zone?:Zone}
+export type Action=Plan&{near?:Facility,selected?:Place,pair?:Pair,comparison?:boolean,zone?:Zone}
 export type Task=Action|ThemeCommand
 export type Context={
-  pair?:Pair,method?:'line'|'route',previous?:XY,
+  nearby?:Nearby,pair?:Pair,method?:'line'|'route',previous?:XY,
   aggregate?:{plan:Intent,layer:Layer,anchor?:Place}
 }
 type Method='직선거리'|'도로 최단거리'|''
-export type Draft={kind:'path',start?:string,end?:string,method:Method}|{kind:'radius',center:string}
-export type Answer={query:string,plan:Task|Intent,continued?:boolean,assembled?:boolean}|{draft:Draft}|{help:true}|{locate:true}
+export type Draft={kind:'lookup',tool:'position'|'place'|'traffic'}|{kind:'path',start?:string,end?:string,method:Method}|{kind:'radius',center:string}
+export type Answer={reply:{text:string,suggestions?:string[]}}|{query:string,plan:Task|Intent,continued?:boolean,assembled?:boolean,choose?:boolean}|{draft:Draft}|{help:true}|{locate:true}
 
 export function sensitive(text:string){
   const value=text.normalize('NFKC').replace(/[\s\u200b-\u200f\ufeff]/g,'')
-  return /인증키|인증번호|비밀번호|비번|접근키|비밀키|토큰|api[-_]?key|password|bearer|privatekey|sk-[a-z0-9_-]{16,}|[a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}|01[016789][-.\s]?\d{3,4}[-.\s]?\d{4}|\d{6}-[1-4]\d{6}|\S+@\S+\.\S+/i.test(value)
+  return /인증키|인증번호|비밀번호|비번|접근키|비밀키|토큰|api[-_]?(?:key|키)|password|bearer|privatekey|sk-[a-z0-9_-]{16,}|[a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}|(?:01|\+?82[-.(]?0?1)[016789][-.)\s]?\d{3,4}[-.\s]?\d{4}|\d{6}-?[1-8]\d{6}|주민등록번호|주민번호|\S+@\S+\.\S+/i.test(value)
 }
 
 export function direction(draft:Draft){
+  if(draft.kind==='lookup')return (draft.tool==='traffic'?'교통을 조회할':draft.tool==='position'?'좌표를 확인할':'찾고 싶은')+' 장소를 알려 주세요.'
   if(draft.kind==='radius')return draft.center+' 기준으로 반경을 얼마나 그릴까요?'
   if(!draft.start)return (draft.end?draft.end+'까지 이동합니다. ':'')+'출발지를 알려 주세요.'
   return draft.start+'에서 출발합니다. 도착지를 알려 주세요.'
@@ -62,6 +64,11 @@ function incomplete(input:string,context:Context):Draft|undefined{
 // 조각을 합친 질문도 일반 질문과 같은 해석기를 통과해야 한다. 확인 전에는 장소를 조회하지 않는다.
 function complete(input:string,draft:Draft):Answer{
   const q=clean(input)
+  if(draft.kind==='lookup'){
+    const a=endpointName(q)
+    const query=a+({position:' 좌표',place:' 찾아줘',traffic:' 교통 상황'}[draft.tool])
+    return {query,plan:trafficZone(query)??understand(query),assembled:true}
+  }
   if(draft.kind==='radius'){
     const query=draft.center+' 반경 '+q.replace(/^반경\s*/,'')
     const plan=understand(query)
@@ -101,7 +108,11 @@ export function interpret(query:string,context:Context,draft?:Draft):Answer{
   const {pair,aggregate,previous,method}=context
   const reverse=/^(?:그럼)?(?:반대로|거꾸로|방향바꾸기|방향바꿔줘)$/.test(q)
   const follow=reverse?{pair:method||'route',reverse:true} as const:followUp(query)
-  if(!follow)return {query,plan:parseParcelsQuestion(query)??understand(query)}
+  if(!follow){
+    const plan=parseParcelsQuestion(query)
+    if(plan?.scope==='previous'&&/^도착지/.test(query))return {query,plan:{...plan,scope:'place',place:'도착지'}}
+    return {query,plan:plan??understand(query)}
+  }
   if('pair' in follow){
     if(!pair)throw Error('거리 비교를 시작하려면 두 장소를 입력하세요. 예를 들어 “서울역에서 용산역까지 직선거리”라고 물어보세요.')
     const [a,b]=follow.reverse?[pair[1],pair[0]]:pair

@@ -5,6 +5,7 @@ import type {PlaceChoice,PlaceTrip} from '../map/placeChoice'
 import {addressLookup,placePage,type PlaceResult} from '../../api/vworld'
 import {nearestZone,traffic,zones,type Zone,type Speeds} from '../../api/traffic'
 import {circle,straight,surface} from './spatial'
+import {findNearby} from './nearby'
 import {sensitive,type Action,type Context,type Place,type Pair} from './chatPlan'
 
 const landmarks:Record<string,XY>={'서울역':[126.9707,37.5547],'용산역':[126.9648,37.5298],'서울시청':[126.9784,37.5664],'강남역':[127.0276,37.4981],'부산역':[129.0414,35.115]}
@@ -108,9 +109,16 @@ export async function analyze(env:Environment,plan:Action,signal:AbortSignal,che
     const text='지도 결과의 면 '+fmt(count)+'개 합계는 약 '+fmt(total)+' m² ('+fmt(total/10000)+' ha, 약 '+fmt(total*0.3025)+'평)입니다. 겹친 부분은 각각 계산했습니다.'
     return {text,context:{previous:env.context.previous}}
   }
+  if(plan.near&&plan.radius){
+    if(!env.token)throw Error('주변 장소를 찾으려면 브이월드 지도를 연결해 주세요.')
+    const center=await findPlace(env,plan.a,signal,'주변 검색 기준점')
+    signal.throwIfAborted()
+    env.progress('주변 장소를 거리순으로 정리하고 있습니다.')
+    return findNearby(env.token,plan.near,center,plan.radius,signal)
+  }
   const two=plan.tool==='route'||plan.tool==='line'
   const allowTrip=!checked&&(two||plan.tool==='place'||plan.tool==='position')
-  const a=plan.pair?.[0]??await lookup(env,plan.a,signal,two?'출발지':names[plan.tool],env.focus,allowTrip)
+  const a=plan.selected??plan.pair?.[0]??await lookup(env,plan.a,signal,two?'출발지':names[plan.tool],env.focus,allowTrip)
   signal.throwIfAborted()
   if('points' in a)return a
   if(two){

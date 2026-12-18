@@ -1,0 +1,90 @@
+import {nearbyPlaces,nearbyTerms} from '../../api/vworld'
+import {feature} from '../../core/geo'
+import {circle,endpointName,straight,understand} from './spatial'
+import type {Answer,Place} from './chatPlan'
+
+export type Facility=typeof nearbyTerms[number]
+type Candidate=Place&{meters:number,detail?:string}
+export type Nearby={center:Place,items:Candidate[]}
+const aliases:Record<string,Facility>={까페:'카페',커피숍:'카페',커피집:'카페',커피전문점:'카페',식당:'음식점',공중화장실:'화장실',정류장:'버스정류장'}
+const categories=new Map<string,Facility>([...nearbyTerms.map(t=>[t,t] as const),...Object.entries(aliases)])
+const names=[...categories.keys()].sort((a,b)=>b.length-a.length).join('|')
+const near=new RegExp('('+names+')(?:들)?(?:의)?(?:위치|어딘지)?(?:이|가|는|을|를|도)?(?:좀)?(?:어디(?:에)?(?:있(?:어|나|나요|니)|야)?|있(?:어|나요|니)|찾아|알려|찾아봐|보여|검색|표시|찍어|추천)?(?:해)?(?:줘|주세요|줄래|줄수있어|줄수있나요)?요?$')
+const marker=/근처|주변|인근|가까운|반경|이내|\d(?:km|미터|키로|킬로|m)$/i
+const missing='기준점과 종류 한 가지를 알려 주세요. 예를 들어 “서울역 주변 약국” 또는 “여기 반경 1km 카페”입니다.'
+
+// 두루뭉술한 질문에도 기준점을 그대로 살려 다음에 고를 수 있는 요청을 만든다.
+function nearbyHelp(input:string):Answer|undefined{
+  const q=input.replace(/\s/g,'')
+  if(/영업중|영업시간|문열었|문연곳|지금열린|24시간/.test(q))
+    return {reply:{text:'영업 여부와 영업시간은 제공되지 않습니다. 업소에 직접 확인하세요. 위치는 “근처 약국”처럼 검색할 수 있어요.'}}
+  const m=input.match(/^(.*?)(?:근처|주변|인근)\s*에?\s*(뭐|무엇|어떤\s*곳|맛집)(?:가|이|을)?\s*(?:있어|있나요|있지|추천해\s*줘|알려줘)?요?$/)
+  if(!m)return
+  const a=m[1].trim()?endpointName(m[1]):'여기'
+  const food=m[2]==='맛집'
+  const options=food?['음식점']:['카페','약국','편의점','주차장']
+  return {reply:{text:food?'별점이나 후기는 제공하지 않습니다. 가까운 음식점을 거리순으로 찾아볼까요?':
+    '어떤 장소가 궁금하세요? 종류를 고르면 기준점과 반경을 확인할 수 있어요.',suggestions:options.map(term=>a+' 주변 '+term)}}
+}
+
+// 범위를 먼저 확인한다. 시설 유형은 정해진 검색어 한 개만 사용한다.
+export function nearbyRequest(input:string):Answer|undefined{
+  const help=nearbyHelp(input)
+  if(help)return help
+  const q=input.replace(/\s/g,'')
+    .replace(/커피(?:를)?마실(?:곳|데)(?:가)?(?:있어|있나|있나요|찾아줘)?요?$/,'카페')
+    .replace(/(?:어디에?)?주차(?:를)?할(?:수있어|수있나|수있나요|곳|데)요?$/,'주차장')
+  const match=q.match(near)
+  if(!match)return
+  const prefix=q.slice(0,match.index)
+  if(prefix&&!marker.test(prefix)&&!/^(?:여기|거기|그곳|이곳|지도중심)$/.test(prefix))return
+  if(/\d\s+\d|[-+]\s*\d+\s*(?:m|km|미터|키로|킬로)/i.test(input))throw Error(missing)
+  const term=categories.get(match[1])!
+  const parts=prefix.match(/^(.*?)(?:(?:에서|의|기준으로|기준))?(?:주변|근처|인근)?(?:에|의)?(?:반경)?(?:([\d,.]+|[일이삼사오육칠팔구십백천만반]+)(km|m|미터|킬로미터|키로|킬로))?(?:(?:이내|안|내)(?:에)?(?:있는)?)?(?:제일|가장)?(?:가까운)?$/i)
+  if(!parts)throw Error(missing)
+  const [,raw,amount,unit]=parts
+  if((!amount&&/반경|이내/.test(prefix))||marker.test(raw)||/에서|까지|부터|도보|영업|문연|열린|추천|24시|검색|찾아|근방|(?:\d|[백천])(?:m|km|미터|키로)/i.test(raw))throw Error(missing)
+  // 지명의 공백은 유지하고 검색 요청·거리 표현은 떼어 낸다.
+  const center=input.match(/^(.*?)(?=\s*(?:기준으로|기준|에서|근처|주변|인근|반경|가까운))/)?.[1]?.trim()
+  const name=center?.replace(/\s/g,'')===raw?center:raw
+  const a=name&&!/^(?:이|지금|현재|이곳|이쪽|여기서?|지도중심)$/.test(name)?endpointName(name):''
+  if(amount&&!/^((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|[일이삼사오육칠팔구십백천만반]{1,9})$/.test(amount))throw Error(missing)
+  const radius=amount?understand('여기 반경 '+amount+unit).radius!:500
+  if(radius<50||radius>5000)throw Error('주변 장소는 반경 50m부터 5km까지 찾을 수 있습니다.')
+  return {query:input,plan:{tool:'place',a,radius,near:term},assembled:true}
+}
+
+export function chooseNearby(input:string,last?:Nearby):Answer|undefined{
+  const m=input.replace(/\s/g,'').match(/^(?:그럼|그중)?(?:(\d{1,2})번|(?:제일|가장)가까운(?:곳|데))(?:으로|로|까지|까지의)?(직선거리|직선|도로최단거리|도로거리|최단거리|길찾기|가는길|차로|거리|좌표|위치)?(?:알려줘|보여줘)?$/)
+  if(!m)return
+  const item=last?.items[Number(m[1]??1)-1]
+  if(!last||!item)throw Error('방금 찾은 주변 장소 목록에서 번호를 골라 주세요.')
+  const {center}=last
+  if(m[2]==='좌표'||m[2]==='위치')return {query:input,plan:{tool:'position',a:item.title,selected:item}}
+  const choose=!m[2]||m[2]==='거리'
+  return {query:input,choose,plan:{tool:m[2]?.startsWith('직선')?'line':'route',a:center.title,b:item.title,pair:[center,item]}}
+}
+
+export async function findNearby(token:string,term:Facility,center:Place,radius:number,signal:AbortSignal){
+  // 원의 동서남북 꼭짓점을 조금 넓혀 조회하고 실제 구면거리로 최종 판정한다.
+  const edge=circle(center.point,radius+1)
+  const bounds:[number,number,number,number]=[edge[90][0],edge[60][1],edge[30][0],edge[0][1]]
+  const page=await nearbyPlaces(token,term,bounds,signal)
+  signal.throwIfAborted()
+  const found:Candidate[]=[]
+  for(const row of page.rows){
+    const place:Place={point:[row.lon,row.lat],title:row.address}
+    const meters=straight(center.point,place.point)
+    if(meters<=radius)found.push({...place,meters,detail:row.road||row.parcel})
+  }
+  found.sort((a,b)=>a.meters-b.meters||a.title.localeCompare(b.title,'ko'))
+  const items=found.slice(0,5)
+  const rows=[feature({type:'Polygon',coordinates:[circle(center.point,radius)]}),
+    feature({type:'Point',coordinates:center.point},{terminal:'start'}),
+    ...items.map(p=>feature({type:'Point',coordinates:p.point},{terminal:'end'}))]
+  const count=found.length
+  const text=center.title+' 반경 '+radius.toLocaleString('ko-KR')+' m · '+term+' 검색 결과 '+count+'곳\n'+
+    (count?'가까운 순서로 '+items.length+'곳을 표시했습니다. 번호를 누르면 기준점에서 직선 또는 도로 거리를 확인할 수 있습니다.':'반경을 넓히거나 다른 종류로 찾아보세요.')+
+    '\n브이월드 명칭 검색 · 직선거리 기준'+(page.total>1000?' · 처음 1,000건만 비교':'')
+  return {text,rows,context:{previous:center.point,nearby:{items,center}}}
+}
