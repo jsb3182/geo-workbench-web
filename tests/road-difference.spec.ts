@@ -38,6 +38,9 @@ test('재계산 중과 중단·실패를 구별하고 저장 당시 미계산도
 
 test('화면과 변화표는 같은 분류를 쓰고 음의 영이나 계산 불가를 거리로 다루지 않는다',()=>{
   expect(compareRoad(rows[1],3199.96,false)).toEqual({kind:'동일',delta:0})
+  const rounded=[{number:1,status:'연결',road:100.05}]
+  expect(roadDifference(rounded,1,path(100))).toEqual({saved:'저장 100.1 m',change:'−0.1 m',kind:'감소',delta:-0.1})
+  expect(roadDifference(rounded,1,path(100.14))?.kind).toBe('동일')
   expect(compareRoad(rows[1],3200.1,false)).toEqual({kind:'증가',delta:.1})
   expect(compareRoad(rows[1],3100,false)).toEqual({kind:'감소',delta:-100})
   expect(compareRoad(rows[1],undefined,true)).toEqual({kind:'미비교'})

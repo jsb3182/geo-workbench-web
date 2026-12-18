@@ -15,7 +15,8 @@ export function compareRoad(saved:Omit<SavedRoad,'number'>,current:number|undefi
   if(failed||unavailable(saved.status))return {kind:'미비교'}
   if(current===undefined)return {kind:saved.road===undefined?'미연결 유지':'연결 → 미연결'}
   if(saved.road===undefined)return {kind:'미연결 → 연결'}
-  const delta=Number((current-saved.road).toFixed(1))||0
+  // 두 거리의 표시값을 0.1m 단위 정수로 맞춘 후 뺀다.
+  const delta=(Math.round(current*10)-Math.round(saved.road*10))/10
   return {kind:delta===0?'동일':delta>0?'증가':'감소',delta}
 }
 
