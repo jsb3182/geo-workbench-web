@@ -1,3 +1,4 @@
+/* Hallmark · theme: KRDS · scope: map · idea: 관심 장소 거리 변화 비교 · posture: restrained · surface: absolute */
 .distances{display:flex;flex-direction:column;min-height:0;min-width:0}
 .distance-scroll{min-height:0;overflow:auto;overscroll-behavior:contain;scroll-padding-block-start:50px}
 table{width:100%;table-layout:fixed;border-collapse:separate;border-spacing:0;font-size:var(--type-14);line-height:1.45;font-variant-numeric:tabular-nums}
@@ -14,7 +15,7 @@ tbody tr:hover,tbody tr.chosen{background:var(--selected)}
 .chosen th{box-shadow:inset 3px 0 var(--action)}
 tbody button{display:block;min-height:28px;overflow-wrap:anywhere}
 b{display:inline-block;min-width:22px;margin-right:var(--space-1);line-height:22px;text-align:center;background:var(--ink);color:var(--paper);border-radius:var(--control-radius)}
-.chosen b{background:#006b57}
+.chosen b{background:var(--route-destination)}
 small,.missing,p,.feedback{font-size:var(--type-13);font-weight:400;color:var(--secondary)}
 small{display:block;margin-top:var(--space-1)}
 td:not(.missing){font-weight:600}
@@ -33,4 +34,16 @@ thead small,.road-change{margin:0;font-size:var(--type-12)}
   th:last-child{width:33%}
   small,.missing,p,.feedback{font-size:var(--type-12)}
   .feedback,p{padding:var(--space-1) var(--space-2)}
+}
+.change-controls{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);padding:var(--space-2) var(--space-3);border-bottom:1px solid var(--edge);font-size:var(--type-14)}
+.change-controls label{display:flex;align-items:center;min-width:0;white-space:nowrap;gap:var(--space-2);font-weight:600}
+.change-controls select{min-width:0;width:auto;height:38px;margin:0;font:inherit;line-height:1.4;background-color:var(--paper)}
+.change-controls select:focus-visible{outline:3px solid var(--action);outline-offset:2px}
+.change-controls span{white-space:nowrap;color:var(--secondary);font-variant-numeric:tabular-nums}
+.no-match{margin:0;border:0;text-align:center;padding:var(--space-4)}
+th button:enabled:active{background:var(--selected)}
+@media(max-width:780px){
+  .change-controls{font-size:var(--type-13);padding:var(--space-1) var(--space-2)}
+  .change-controls label{gap:var(--space-1)}
+  .change-controls select{height:40px;padding-inline:var(--space-1)}
 }
