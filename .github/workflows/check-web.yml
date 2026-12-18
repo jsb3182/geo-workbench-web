@@ -10,7 +10,8 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # 전체 브라우저 시험이 끝나기 전에 미리보기 서버가 종료되지 않도록 배포 검증과 같은 시간을 확보한다.
+    timeout-minutes: 32
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
