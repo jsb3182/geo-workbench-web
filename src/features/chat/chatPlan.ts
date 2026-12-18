@@ -1,5 +1,6 @@
 import type {Feature} from 'geojson'
 import type {XY} from '../../core/geo'
+import {zones,type Zone} from '../../api/trafficZones'
 import {deviceLocation,followUp} from './dialogue'
 import {parseParcelsQuestion,type Intent} from './parcelAnalysis'
 import {understand,endpointName,type Plan} from './spatial'
@@ -8,7 +9,7 @@ import {themeCommand,type ThemeCommand} from './themeCommand'
 export type Place={point:XY,title:string}
 export type Pair=[Place,Place]
 export type Layer=WeakRef<Feature[]>|'sample'
-export type Action=Plan&{pair?:Pair,comparison?:boolean}
+export type Action=Plan&{pair?:Pair,comparison?:boolean,zone?:Zone}
 export type Task=Action|ThemeCommand
 export type Context={
   pair?:Pair,method?:'line'|'route',previous?:XY,
@@ -32,6 +33,15 @@ export function direction(draft:Draft){
 const method=(v:string):Method=>!v?'':v.includes('직선')?'직선거리':'도로 최단거리'
 const clean=(s:string)=>s.trim().replace(/[?!？.]+$/,'').replace(/\s+/g,' ')
   .replace(/\s*(?:좀\s*)?(?:알려|봐|계산해|구해|그려|해)\s*(?:줘요?|주세요|줄래요?)$/,'').trim()
+// 도심 이름이 명확하면 장소 검색이나 좌표 전달 없이 기존 고정 권역을 사용한다.
+function trafficZone(input:string):Action|undefined{
+  const q=clean(input).replaceAll(' ','')
+  const match=q.match(/^([가-힣]+?)(?:도심)?(?:교통(?:상황|정보|소통)?|차막혀)(?:은|는|이|가)?(?:어때요?|조회|보여줘|확인해줘)?$/)
+  if(!match)return
+  const zone=(Object.keys(zones) as Zone[]).find(k=>zones[k][0].replace(/ 도심$/,'').replaceAll(' ','')===match[1])
+  if(zone)return {tool:'traffic',a:zones[zone][0],zone}
+}
+
 function incomplete(input:string,context:Context):Draft|undefined{
   const q=clean(input)
   const bare=/^(길찾기|길 찾기|직선\s*거리|도로\s*(?:최단\s*)?거리|최단\s*(?:거리|경로)|거리)$/.exec(q)
@@ -42,6 +52,9 @@ function incomplete(input:string,context:Context):Draft|undefined{
     const place=endpointName(part[1])
     return {kind:'path',...(part[2]==='까지'?{end:place}:{start:place}),method:method(part[3]==='거리'?'':part[3])}
   }
+  const way=q.match(/^(.+?)(?:으로|로) 가는 길$/)
+  if(way&&!/에서|부터|까지/.test(way[1]))return {kind:'path',end:endpointName(way[1]),method:'도로 최단거리'}
+  if(/(?:\d|반|[십백천만])\s*(?:km|m|미터|킬로|키로)/i.test(q))return
   const radius=q.match(/^(.+?)\s*(?:반경|버퍼|반지름)$/)
   if(radius)return {kind:'radius',center:endpointName(radius[1])}
 }
@@ -52,7 +65,7 @@ function complete(input:string,draft:Draft):Answer{
   if(draft.kind==='radius'){
     const query=draft.center+' 반경 '+q.replace(/^반경\s*/,'')
     const plan=understand(query)
-    if(plan.tool!=='buffer'||plan.a!==understand(draft.center+' 반경 100m').a)throw Error('거리 한 개만 적어 주세요. 예를 들어 500m 또는 1km입니다.')
+    if(plan.tool!=='buffer'||plan.a!==(draft.center==='여기'?'':draft.center))throw Error('거리 한 개만 적어 주세요. 예를 들어 500m 또는 1km입니다.')
     return {query,plan,assembled:true}
   }
   const m=draft.start?q.match(/^(.+?)(?:까지)?\s*(직선\s*거리|도로\s*(?:최단\s*)?거리|최단\s*(?:거리|경로))?$/):q.match(/^(.+?)(?:에서|부터)?$/)
@@ -81,6 +94,8 @@ export function interpret(query:string,context:Context,draft?:Draft):Answer{
   if(draft)return complete(query,draft)
   const q=clean(query).replaceAll(' ','')
   if(/^(안녕(?:하세요)?|도움말|사용법|기능안내|뭐(?:가|를)?할수있(?:어|나요)|뭘할수있(?:어|나요)|어떻게써요?|무엇을할수있나요)$/.test(q))return {help:true}
+  const zone=trafficZone(query)
+  if(zone)return {query,plan:zone}
   const missing=incomplete(query,context)
   if(missing)return {draft:missing}
   const {pair,aggregate,previous,method}=context

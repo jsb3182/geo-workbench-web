@@ -45,8 +45,8 @@ function location(raw:string,endpoint=false){
     .replace(/(?:에서|부터)$/,'').trim()
   // 조사와 같은 글자로 끝나는 지명(보은·구의·북촌한옥마을)은 원래 이름을 보존한다.
   const name=landmark.test(noun)?noun:noun.replace(/[을를의에은는]$/,'').trim()
-  if(name==='출발지')return name
-  if(/^(?:거기서?|그곳|그 지점|방금 위치|도착지)$/.test(name))return '거기'
+  if(name==='출발지'||name==='도착지')return name
+  if(/^(?:거기서?|그곳|그 지점|방금 위치)$/.test(name))return '거기'
   if(/^(?:여기서?|이곳|이|현재|지금|오늘|지도|현재 위치|현 위치|중심|(?:현재 )?지도 (?:중심|한가운데|가운데))$/.test(name))
     return endpoint?'여기':''
   if(!name&&!endpoint)return ''

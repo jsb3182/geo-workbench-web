@@ -27,12 +27,12 @@ export function namedPlace(row:PlaceResult,detailNeeded=true):Place{
 
 async function lookup(env:Environment,name:string|undefined,signal:AbortSignal,purpose:string,focus:XY|undefined,allowTrip:boolean):Promise<Place|PlaceTrip>{
   signal.throwIfAborted()
-  if(name==='출발지'){
+  if(name==='출발지'||name==='도착지'){
     if(!env.context.pair)throw Error('먼저 출발지와 도착지를 정해 거리를 분석하세요.')
-    return env.context.pair[0]
+    return env.context.pair[name==='출발지'?0:1]
   }
   const previous=env.context.previous
-  if(/^(거기|그곳|그 지점|방금 위치|도착지)$/.test(name||'')){
+  if(/^(거기|그곳|그 지점|방금 위치)$/.test(name||'')){
     if(!previous)throw Error('먼저 장소를 찾거나 경로를 분석하세요.')
     return {point:previous,title:'직전 위치'}
   }
@@ -102,10 +102,10 @@ async function speedsAt(env:Environment,plan:Action,signal:AbortSignal,chosen?:Z
 // 결과를 돌려줄 때까지 지도나 대화 기록을 직접 수정하지 않는다.
 export async function analyze(env:Environment,plan:Action,signal:AbortSignal,checked:boolean,chosen?:Zone):Promise<Result|PlaceTrip>{
   signal.throwIfAborted()
-  if(plan.tool==='traffic')return speedsAt(env,plan,signal,chosen)
+  if(plan.tool==='traffic')return speedsAt(env,plan,signal,chosen??plan.zone)
   if(plan.tool==='area'){
     const {count,total}=surface(env.features)
-    const text='지도 결과의 면 '+fmt(count)+'개 합계는 약 '+fmt(total)+' m² ('+fmt(total/10000)+' ha)입니다. 겹친 부분은 각각 계산했습니다.'
+    const text='지도 결과의 면 '+fmt(count)+'개 합계는 약 '+fmt(total)+' m² ('+fmt(total/10000)+' ha, 약 '+fmt(total*0.3025)+'평)입니다. 겹친 부분은 각각 계산했습니다.'
     return {text,context:{previous:env.context.previous}}
   }
   const two=plan.tool==='route'||plan.tool==='line'
@@ -129,5 +129,6 @@ export async function analyze(env:Environment,plan:Action,signal:AbortSignal,che
     const [x,y]=xy(a.point,4326,5186)
     text=a.title+'\n경도 '+a.point[0].toFixed(6)+' / 위도 '+a.point[1].toFixed(6)+'\n중부원점 EPSG:5186\nX '+fmt(x)+' m / Y '+fmt(y)+' m'
   }
-  return {text,rows,context:{previous:a.point}}
+  const endpoint=plan.a==='출발지'||plan.a==='도착지'
+  return {text,rows,context:{...(endpoint?env.context:{}),previous:a.point}}
 }

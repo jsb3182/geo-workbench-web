@@ -261,7 +261,7 @@ async function execute(query:string,plan:Task,chosen?:Zone,checked=false){
       <p v-else>{{review.plan.a||'지도 중심'}}<template v-if="review.plan.b"> → {{review.plan.b}}</template><template v-if="review.plan.radius"> · 반경 {{distance(review.plan.radius)}}</template></p>
       <small v-if="review.checked">OpenMausBot 조건 일치 · 원래 두 장소와 방향을 확인하세요.</small>
       <small v-if="review.plan.tool==='traffic'">가까운 도심의 저장 자료 · 지역 코드로 조회</small>
-      <small v-if="review.plan.tool!=='theme'&&!review.plan.pair&&review.plan.a">내장 지점 외의 장소명은 실행 시 브이월드에서 조회합니다.</small>
+      <small v-if="review.plan.tool!=='theme'&&!review.plan.pair&&!review.plan.zone&&review.plan.a">내장 지점 외의 장소명은 실행 시 브이월드에서 조회합니다.</small>
       <div class="examples">
         <template v-if="review.choose">
           <button class="primary" @click="approve('route')">도로 최단거리</button>
