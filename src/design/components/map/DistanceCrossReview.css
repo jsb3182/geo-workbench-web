@@ -5,6 +5,13 @@ p,small{margin:0;font-size:var(--type-13);color:var(--secondary)}
 .slot{display:grid;grid-template-columns:6rem minmax(0,1fr) auto;align-items:center;gap:var(--space-3);border-bottom:1px solid var(--edge);padding-block:var(--space-1)}
 .slot span{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
 .slot label{position:relative;display:grid;place-items:center;min-height:36px;width:76px;border:1px solid var(--action);color:var(--action);border-radius:var(--control-radius);font-weight:600}
+.revise{grid-template-columns:minmax(0,1fr) auto;border-top:1px solid var(--edge);padding-block:var(--space-3)}
+.revise label{width:auto;padding-inline:var(--space-3)}
+.revise span{display:block}
+.revise label:has(:disabled){color:var(--secondary);background:var(--surface);border-color:var(--edge);cursor:not-allowed}
+.revise input:disabled,.revise input:disabled::file-selector-button{cursor:not-allowed}
+section{scroll-margin-block-start:var(--space-3)}
+section:focus-visible{outline:2px solid var(--action);outline-offset:3px}
 .slot input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;margin:0;padding:0}
 .slot input::file-selector-button{cursor:pointer}
 .slot label:hover,.slot label:active{background:var(--selected)}
@@ -33,7 +40,9 @@ small{display:block;font-weight:400}
   .cross{font-size:var(--type-13)}
   .slot{grid-template-columns:5rem minmax(0,1fr) auto;gap:var(--space-1)}
   .slot label{width:64px}
-  .cross-summary{display:grid;grid-template-columns:1fr 1fr;gap:var(--space-1)}
+  .revise{grid-template-columns:minmax(0,1fr);gap:var(--space-2)}
+  .revise label{width:auto;min-height:40px}
+  .cross-summary{scroll-margin-block-start:9rem;display:grid;grid-template-columns:1fr 1fr;gap:var(--space-1)}
   .cross-summary strong,.cross-summary p{grid-column:1/-1}
   .run{display:grid;grid-template-columns:minmax(0,1fr)}
   .run button{width:100%;font-size:var(--type-13);padding-inline:var(--space-2)}

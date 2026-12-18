@@ -1,24 +1,35 @@
 <script setup lang="ts">
-import {computed,nextTick,ref,watch} from 'vue'
+import {computed,nextTick,ref,shallowRef,watch} from 'vue'
 import {CircleCheck,Download,MapPin,TriangleAlert} from 'lucide-vue-next'
 import {downloadFile} from '../snap/downloadFile'
 import type {createRoadClient} from '../roads/roadClient'
 import CrossErrorMap from './CrossErrorMap.vue'
 import {crossErrorWorkbook} from './crossErrorWorkbook'
 import type {CrossReport} from './distanceCross'
+import {compareRevisions} from './distanceRevision'
+import CrossRevision from './CrossRevision.vue'
 
-const props=defineProps<{roads:ReturnType<typeof createRoadClient>,report?:CrossReport,busy:boolean,error:string}>()
+const props=defineProps<{roads:ReturnType<typeof createRoadClient>,result?:CrossReport,busy:boolean,error:string}>()
 const emit=defineEmits<{check:[files:File[]],reset:[],mapped:[value:boolean]}>()
 const roles=['이전 거리표','현재 거리표','변화표']
 const files=ref<(File|undefined)[]>(roles.map(()=>undefined))
 const ready=computed(()=>files.value.every(Boolean))
-const summary=ref<HTMLElement>()
+const summary=ref<HTMLElement>(),comparison=ref<HTMLElement>()
+const first=shallowRef<CrossReport>()
+const revisedName=ref('')
+const review=computed(()=>{
+  const report=props.result
+  if(!first.value||!report)return {report}
+  try{return {report,revision:compareRevisions(first.value,report)}}
+  catch(error){return {error:error instanceof Error?error.message:'수정본을 비교하지 못했습니다.'}}
+})
+const report=computed(()=>review.value.report)
 const statuses=['누락','대상 외','불일치','일치'] as const
-const counts=computed(()=>statuses.map(status=>({status,count:props.report?.rows.filter(r=>r.status===status).length||0})))
-const passed=computed(()=>props.report&&!props.report.issues.length&&props.report.rows.every(r=>r.status==='일치'))
+const counts=computed(()=>statuses.map(status=>({status,count:report.value?.rows.filter(r=>r.status===status).length||0})))
+const passed=computed(()=>report.value&&!report.value.issues.length&&report.value.rows.every(r=>r.status==='일치'))
 const preview=ref<InstanceType<typeof CrossErrorMap>>()
 const mapped=ref(false),selected=ref(0),coordinates=ref(false),saveError=ref('')
-const points=computed(()=>props.report?.rows.filter(r=>r.status!=='일치'&&r.point).length||0)
+const points=computed(()=>report.value?.rows.filter(r=>r.status!=='일치'&&r.point).length||0)
 const mapButton=ref<HTMLButtonElement>()
 const scroller=ref<HTMLElement>()
 watch(mapped,value=>emit('mapped',value))
@@ -45,33 +56,49 @@ function closeMap(){
   mapButton.value?.focus()
 }
 function save(){
-  if(!props.report||passed.value)return
+  if(!report.value||passed.value)return
   saveError.value=''
   try{
-    const data=crossErrorWorkbook(props.report,coordinates.value)
+    const data=crossErrorWorkbook(report.value,coordinates.value)
     downloadFile(data,coordinates.value?'교차-검수-오류-좌표포함.xlsx':'교차-검수-오류.xlsx')
   }catch{saveError.value='오류 엑셀을 저장하지 못했습니다. 파일과 위치 정보를 다시 확인하세요.'}
 }
-function choose(event:Event,index:number){
+function clearRevision(){
+  first.value=undefined
+  revisedName.value=''
+}
+function choose(event:Event,index?:number){
   const input=event.target as HTMLInputElement
   const file=input.files?.[0]
   if(!file)return
   input.value=''
+  if(index===undefined){
+    if(props.busy)return
+    // 같은 이름으로 여러 번 저장해도 처음 성공한 교차 검수를 기준으로 유지한다.
+    first.value??=props.result
+    if(!first.value)return
+    revisedName.value=file.name
+    inspect(file)
+    return
+  }
+  clearRevision()
   emit('reset')
   files.value[index]=file
 }
-function inspect(){
+function inspect(revised?:File){
   const [previous,current,changes]=files.value
-  if(previous&&current&&changes&&!props.busy)emit('check',[previous,current,changes])
+  if(!previous||!current||!changes||props.busy)return
+  if(!revised)clearRevision()
+  emit('check',[previous,current,revised??changes])
 }
-watch(()=>props.report,value=>{
+watch(report,value=>{
   mapped.value=coordinates.value=false
   selected.value=0
   saveError.value=''
-  if(!value||!summary.value)return
-  summary.value.focus({preventScroll:true})
-  if(window.matchMedia('(max-width:560px)').matches)summary.value.scrollIntoView({block:'start'})
-  else summary.value.scrollIntoView({block:'nearest'})
+  const target=comparison.value??summary.value
+  if(!value||!target)return
+  target.focus({preventScroll:true})
+  target.scrollIntoView({block:comparison.value||window.matchMedia('(max-width:560px)').matches?'start':'nearest'})
 },{flush:'post'})
 </script>
 
@@ -89,13 +116,29 @@ watch(()=>props.report,value=>{
       </div>
     </div>
     <div class="run">
-      <p v-if="busy" role="status">세 파일을 대조하고 있습니다.</p>
-      <p v-else-if="error" role="alert">{{error}}</p>
+      <p v-if="busy" role="status">{{first?'수정한 변화표를 비교하고 있습니다.':'세 파일을 대조하고 있습니다.'}}</p>
+      <p v-else-if="error||review.error" role="alert">{{error||review.error}}</p>
+      <p v-else-if="first">교차 검수를 다시 실행하면 첫 변화표의 결과로 돌아갑니다.</p>
       <p v-else>좌표가 있는 파일끼리는 위치도 대조합니다.</p>
-      <button type="button" class="primary" :disabled="!ready||busy" @click="inspect">교차 검수 실행</button>
+      <button type="button" class="primary" :disabled="!ready||busy" @click="inspect()">교차 검수 실행</button>
+    </div>
+    <div v-if="report||first" class="slot revise">
+      <div>
+        <strong>{{first?'수정본':'수정 전후 비교'}}</strong>
+        <span v-if="revisedName" :title="revisedName">{{revisedName}}</span>
+        <p id="revision-help">첫 변화표와 필터·좌표 설정이 같은 파일을 선택하면 자동으로 비교합니다.</p>
+      </div>
+      <label>
+        수정한 변화표 불러오기
+        <input type="file" accept=".xlsx" aria-label="수정한 변화표" aria-describedby="revision-help" :disabled="busy" @change="choose($event)"/>
+      </label>
     </div>
     <template v-if="report">
+      <section v-if="review.revision" ref="comparison" tabindex="-1" aria-label="수정 전후 오류 비교">
+        <CrossRevision :revision="review.revision" :issues="report.issues.length"/>
+      </section>
       <div ref="summary" tabindex="-1" class="cross-summary" :class="{invalid:!passed}" role="status">
+        <b v-if="first">수정본</b>
         <strong v-if="passed"><CircleCheck aria-hidden="true"/>교차 검수 통과</strong>
         <strong v-else><TriangleAlert aria-hidden="true"/>확인 필요</strong>
         <span v-for="item in counts" :key="item.status">{{item.status}} {{item.count}}곳</span>

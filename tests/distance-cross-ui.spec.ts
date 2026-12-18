@@ -262,3 +262,110 @@ test('도로망 연결이 끊겨도 오류 핀과 엑셀을 유지하고 위치 
   await open('변화표',changes)
   await expect(map).toHaveCount(0)
 })
+
+test('수정한 변화표를 여러 번 골라도 첫 판정을 기준으로 자동 비교하고 지도와 엑셀은 수정본만 쓴다',async({page})=>{
+  const {dialog,open,map,coords,button,save,changes,roads,leaks,queries}=await errors(page)
+  const {omitted,current,mixed}=await files()
+  const comparison=dialog.getByRole('region',{name:'수정 전후 오류 비교'})
+  const revise='수정한 변화표'
+  await coords.check()
+  await button('2번 가람역 지도에서 찾기').click()
+  await expect(map).toBeVisible()
+  await open(revise,omitted)
+  await expect(comparison).toContainText('해소 2곳')
+  await expect(comparison).toContainText('남음 1곳')
+  await expect(comparison).toContainText('신규 0곳')
+  await expect(comparison.getByRole('listitem').filter({hasText:'새봄역'})).toContainText(/남음.*누락.*누락/)
+  await expect(comparison.getByRole('listitem').filter({hasText:'가람역'})).toContainText(/해소.*불일치.*일치/)
+  await expect(map).toHaveCount(0)
+  await expect(coords).not.toBeChecked()
+  await expect(button('2번 가람역 지도에서 찾기')).toHaveCount(0)
+  await button('오류 지도').click()
+  await expect(map.getByRole('button',{name:/번 오류 위치/})).toHaveCount(1)
+  const [sheet]=await save()
+  expect(sheet.data.slice(1).map(r=>r.slice(0,3))).toEqual([['누락',4,'새봄역']])
+  expect(sheet.data[0]).not.toContain('경도')
+  await open(revise,changes)
+  await expect(comparison).toContainText('해소 3곳')
+  await expect(dialog).toContainText('교차 검수 통과')
+  await expect(button('오류 엑셀 저장')).toHaveCount(0)
+  await open('변화표',changes)
+  await expect(comparison).toHaveCount(0)
+  await dialog.getByRole('button',{name:'교차 검수 실행'}).click()
+  await expect(dialog).toContainText('교차 검수 통과')
+  await open(revise,mixed)
+  await expect(comparison).toContainText('신규 3곳')
+  await open('현재 거리표',current)
+  await expect(comparison).toHaveCount(0)
+  await expect(dialog.locator('input[aria-label="수정한 변화표"]')).toHaveCount(0)
+  expect(roads()).toBe(0)
+  expect([...queries,...leaks]).toEqual([])
+})
+
+test('수정한 변화표의 다른 필터·수식·형식 오류를 막고 같은 이름의 파일로 재시도한다',async({page})=>{
+  await page.setViewportSize({width:320,height:668})
+  const {dialog,open,button,changes,leaks,queries,roads}=await errors(page)
+  const revise='수정한 변화표'
+  const edit=(sheet:number,from:string,to:string)=>{
+    const parts=unzipSync(changes),path='xl/worksheets/sheet'+sheet+'.xml'
+    const xml=strFromU8(parts[path])
+    expect(xml).toContain(from)
+    parts[path]=strToU8(xml.replace(from,to))
+    return zipSync(parts)
+  }
+  const comparison=dialog.getByRole('region',{name:'수정 전후 오류 비교'})
+  await open(revise,changes)
+  await expect(comparison).toContainText('해소 3곳')
+  for(const [bytes,name,message] of [
+    [changes,'변화표.xlsm','XLSX'],[new Uint8Array(1024*1024+1),'변화표.xlsx','1MB'],
+    [edit(2,'증가','전체'),'변화표.xlsx','같은 필터'],
+    [edit(1,'<v>1400</v>','<f>1400</f><v>1400</v>'),'변화표.xlsx','변화표']
+  ] as const){
+    await open(revise,bytes,name)
+    await expect(dialog.getByRole('alert')).toContainText(message)
+    await expect(comparison).toHaveCount(0)
+    await expect(dialog.getByRole('table')).toHaveCount(0)
+  }
+  await open(revise,changes,'수정본'.repeat(40)+'.xlsx')
+  await expect(comparison).toContainText('해소 3곳')
+  await expect(comparison.getByText('해소 3곳')).toBeInViewport()
+  for(const width of [320,390,560,768,1440]){
+    await page.setViewportSize({width,height:680})
+    for(const area of [dialog,comparison,dialog.locator('.cross')])
+      expect(await area.evaluate(el=>el.scrollWidth-el.clientWidth),'폭 '+width).toBeLessThan(2)
+  }
+  await button('파일 1개 검수').click()
+  await expect(comparison).toHaveCount(0)
+  await button('3개 파일 교차 검수').click()
+  await expect(button('교차 검수 실행')).toBeDisabled()
+  expect([...queries,...leaks]).toEqual([])
+  expect(roads()).toBe(0)
+})
+
+test('수정한 변화표에 원본 밖 번호와 기준 건수 오류가 있으면 지도 번호의 해소와 분리한다',async({page})=>{
+  const {dialog,open,changes}=await errors(page)
+  const path='xl/worksheets/sheet1.xml',parts=unzipSync(changes)
+  parts[path]=strToU8(strFromU8(parts[path]).replace('r="B2" s="0"><v>2','r="B2" s="0"><v>1'))
+  const broken=zipSync(parts)
+  const panel=dialog.getByRole('region',{name:'수정 전후 오류 비교'})
+  await open('수정한 변화표',broken)
+  await expect(panel).toContainText('수정 후 2행')
+  await expect(panel).toContainText('남음 1곳')
+  await expect(dialog).not.toContainText('교차 검수 통과')
+  await open('변화표',broken)
+  await dialog.getByRole('button',{name:'교차 검수 실행'}).click()
+  await expect(dialog.getByLabel('변화표 내부 오류',{exact:true})).toBeVisible()
+  const counts=unzipSync(changes),info='xl/worksheets/sheet2.xml'
+  // 전체 건수만 틀리게 한다. 저장 개수를 줄이면 순서 범위까지 잘못되므로 행 자체도 오류가 된다.
+  counts[info]=strToU8(strFromU8(counts[info]).replace('r="B6" s="0"><v>3','r="B6" s="0"><v>4'))
+  await open('수정한 변화표',zipSync(counts))
+  await expect(panel).toContainText('수정 전 2행')
+  await expect(panel).toContainText('해소 1곳')
+  await panel.locator('summary').click()
+  await expect(panel.getByLabel('수정 전 변화표 내부 오류')).toContainText('출발지 번호')
+  await expect(dialog.getByLabel('변화표 내부 오류',{exact:true})).toContainText('전체 목적지 수 불일치')
+  await expect(panel).toContainText('남음 0곳')
+  await expect(panel).toContainText('신규 0곳')
+  await expect(dialog.getByLabel('변화표 내부 오류',{exact:true})).toBeVisible()
+  await expect(dialog).not.toContainText('교차 검수 통과')
+})

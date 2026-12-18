@@ -100,7 +100,7 @@ onBeforeUnmount(()=>{
         <button type="button" :aria-pressed="!cross" @click="switchMode(false)">파일 1개 검수</button>
         <button type="button" :aria-pressed="cross" @click="switchMode(true)">3개 파일 교차 검수</button>
       </div>
-      <DistanceCrossReview v-if="cross" :roads="roads" class="body" :report="crossReport" :busy="busy" :error="error" @check="inspect" @reset="reset" @mapped="mapped=$event"/>
+      <DistanceCrossReview v-if="cross" :roads="roads" class="body" :result="crossReport" :busy="busy" :error="error" @check="inspect" @reset="reset" @mapped="mapped=$event"/>
       <div v-else class="body">
         <div class="file">
           <div>

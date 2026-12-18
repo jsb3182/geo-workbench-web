@@ -1,0 +1,19 @@
+/* Hallmark · theme: KRDS · scope: map · idea: 장소별 수정 결과 · posture: restrained · surface: absolute */
+header{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-1) var(--space-4);border-bottom:2px solid var(--ink);padding-bottom:var(--space-2);font-weight:700}
+h3{font-size:var(--type-16);margin:0 auto 0 0;text-wrap:balance}
+p,ul,details{font-size:var(--type-13);margin:var(--space-2) 0 0}
+p{color:var(--secondary)}
+ul{list-style:none;padding:0;max-height:min(36dvh,248px);overflow:auto;border-block:1px solid var(--edge)}
+li{padding:var(--space-2) var(--space-1);display:grid;grid-template-columns:3em minmax(0,1fr) minmax(0,2fr);gap:0 var(--space-1)}
+li+li{border-top:1px solid var(--edge)}
+strong,.unknown{color:var(--issue-new)}
+.fixed,summary{color:var(--action)}
+summary{cursor:pointer;min-height:32px;line-height:2}
+details li{display:block}
+summary:active{background:var(--selected)}
+summary:focus-visible,ul:focus-visible{outline:3px solid var(--action);outline-offset:2px}
+@media(max-width:560px){
+  h3{width:100%}
+  li{grid-template-columns:3em minmax(0,1fr)}
+  li span{grid-column:2}
+}
