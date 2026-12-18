@@ -17,7 +17,16 @@ textarea{padding:var(--space-3) 52px var(--space-3) var(--space-3);margin:0;font
 .picker select{margin:0}
 .speed{padding:var(--space-2) 0;flex-wrap:wrap;justify-content:space-between;border-top:1px solid var(--edge)}
 .speed small{width:100%}
-.reveal{margin-top:var(--space-3)}
+.chat-tools,.follow{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);flex-wrap:wrap}
+.chat-tools{min-height:38px;margin-bottom:var(--space-2);font-size:var(--type-13)}
+.chat-tools button,.follow button{padding:var(--space-1) var(--space-2);font-size:var(--type-13)}
+.next-actions{margin-top:var(--space-3)}
+.next-actions .reveal{background:var(--selected);color:var(--action);border-color:var(--action)}
+.follow{background:var(--selected);border-left:3px solid var(--action);margin-bottom:var(--space-3);padding:var(--space-3);overflow-wrap:anywhere}
+.follow p{color:var(--error);font-weight:400;margin:0}
+@media(max-width:719px){
+  .examples button,.chat-tools button,.follow button{min-height:42px}
+}
 .options,.options label{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2)}
 .options{margin-top:var(--space-3);column-gap:var(--space-4)}
 .options label{font-size:var(--type-13);font-weight:500;cursor:pointer}
