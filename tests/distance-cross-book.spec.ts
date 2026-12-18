@@ -2,7 +2,11 @@ import {expect,test} from '@playwright/test'
 import {strFromU8,unzipSync} from 'fflate'
 import readXlsxFile from 'read-excel-file/universal-single-thread'
 import {crossErrorWorkbook} from '../src/features/map/crossErrorWorkbook'
-import type {CrossReport} from '../src/features/map/distanceCross'
+import {crossCheckDistances,type CrossReport} from '../src/features/map/distanceCross'
+import {straight} from '../src/features/chat/spatial'
+import {changeWorkbook} from '../src/features/map/changeWorkbook'
+import {readDistanceBook} from '../src/features/map/distanceReader'
+import {distanceWorkbook} from '../src/features/map/distanceWorkbook'
 
 const place='=HYPERLINK("예제","공원")'
 const address='가람로 & </t><f>1+1</f>'
@@ -13,7 +17,7 @@ const matched:CrossReport['rows'][number]={
 }
 function example():CrossReport{
   return {
-    start:'@가람역',filter:'증가',total:4,expected:3,actual:4,coordinateFiles:1,
+    start:'@가람역',filter:'증가',total:4,expected:3,actual:4,coordinateFiles:3,
     issues:['지도 번호 1번 중복 · 3, 4행','=오류 원문'],
     rows:[
       {...matched,number:5,name:place,address,status:'누락',previousLine:5,currentLine:2,lines:[],
@@ -84,4 +88,23 @@ test('좌표 동의는 참·거짓만 받고 범위를 벗어나거나 출처가
     Object.assign(report.rows[0],change)
     expect(()=>crossErrorWorkbook(report,true)).toThrow()
   }
+})
+
+test('서로 다르게 정렬한 세 파일을 대조해도 원래 행 번호와 증감 0을 보존한다',async()=>{
+  const start={address:'출발역',road:'가람로 1',parcel:'',lon:127,lat:36}
+  const settings={start,startIndex:1,sort:'direct',ascending:true,coordinates:true} as const
+  const rows=(first:number)=>[0,2].map(index=>{
+    const place={...start,lon:index?127.002:127.001,address:'공원 '+(index+1)}
+    const direct=straight([start.lon,start.lat],[place.lon,place.lat])
+    return {index,place,direct,path:{meters:index?300:first,startGap:1,endGap:2}}
+  })
+  const previous=distanceWorkbook({...settings,rows:rows(150)})
+  const current=distanceWorkbook({...settings,rows:rows(150).reverse(),ascending:false,coordinates:false})
+  const baseline=await readDistanceBook(previous)
+  const changes=changeWorkbook({...settings,baseline,rows:rows(160),filter:'전체',coordinates:false})
+  const report=await crossCheckDistances(previous,current,changes)
+  const [sheet]=await readXlsxFile(crossErrorWorkbook(report,true))
+  expect(sheet.data).toHaveLength(2)
+  expect(sheet.data[1].slice(4,7)).toEqual([2,3,2])
+  expect(sheet.data[1].slice(10)).toEqual(['동일',0,'이전 거리표',127.001,36])
 })
