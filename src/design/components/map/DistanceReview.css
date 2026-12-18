@@ -1,3 +1,4 @@
+/* Hallmark · theme: KRDS · scope: map · idea: 거리표와 변화표의 검수 결과 · posture: restrained · surface: absolute */
 dialog{padding:0;border:1px solid var(--edge);border-radius:6px;width:min(540px,calc(100vw - 24px));max-width:none;max-height:calc(100dvh - 24px);background:var(--paper);color:var(--ink)}
 dialog.loaded{width:min(710px,calc(100vw - 24px))}
 dialog.mapped{width:min(1080px,calc(100vw - 24px))}
@@ -11,10 +12,10 @@ dialog::backdrop{background:var(--scrim)}
 .heading,.privacy{padding:var(--space-3) var(--space-5);flex:none}
 .heading{border-bottom:1px solid var(--edge)}
 .heading button{padding:var(--space-2);border:0}
-h2{font-size:18px;margin:0}
+h2{text-wrap:balance;font-size:18px;margin:0}
 h2 svg,.summary strong{color:var(--action)}
 .body{display:grid;grid-auto-rows:max-content;gap:var(--space-4);grid-template-columns:minmax(0,1fr);padding:var(--space-5);overflow:auto}
-.file div,.origin div{min-width:0}
+.file div,.origin div{min-width:0;overflow-wrap:anywhere}
 .file b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .file strong{font-size:var(--type-16)}
 .file button,.buttons button{width:auto;flex:none}
@@ -40,6 +41,9 @@ tbody tr+tr>*{border-top:1px solid var(--edge)}
 small{font-weight:400;display:block}
 tbody button{padding:0;white-space:normal;border:0;background:transparent;text-align:left;color:var(--action);min-height:30px}
 .selected{background:var(--selected)}
+.scroll-table:focus-visible,ul:focus-visible,button:focus-visible{outline:3px solid var(--action);outline-offset:2px}
+tbody button:focus-visible{outline-offset:-2px}
+button:enabled:active{background:var(--selected);color:var(--ink)}
 @media(max-width:860px){
   .mapped .results{grid-template-columns:minmax(0,1fr)}
 }
@@ -56,10 +60,25 @@ tbody button{padding:0;white-space:normal;border:0;background:transparent;text-a
   .file p{max-width:none}
   .summary{font-size:var(--type-13);gap:var(--space-1) var(--space-3)}
   .summary strong{width:100%}
-  td,th{padding:var(--space-2) 3px}
+  td,th{padding:var(--space-2) var(--space-1)}
   table,small{font-size:var(--type-12)}
   thead th{white-space:normal}
   thead th:first-child{white-space:nowrap}
   th:nth-child(2){width:auto}
   td:nth-last-child(-n+2){white-space:normal;overflow-wrap:anywhere;min-width:52px}
+}
+.changes{table-layout:fixed;font-variant-numeric:tabular-nums}
+.changes th,.changes td{overflow-wrap:anywhere;white-space:normal;min-width:0}
+.changes th:first-child{width:12%;white-space:nowrap}
+.changes th:nth-child(2){width:37%}
+.changes th:nth-child(3){width:31%}
+.changes td div:first-child{color:var(--secondary)}
+.changes td b{color:var(--action)}
+.changes [aria-invalid=true] td:first-child{box-shadow:inset 3px 0 var(--issue-new)}
+.changes [aria-invalid=true] td:first-child small{font-weight:600;color:var(--issue-new)}
+@media(max-width:560px){
+  .changes th:first-child{width:16%;white-space:normal}
+  .changes th:nth-child(2){width:27%}
+  .changes th:nth-child(3){width:34%}
+  .changes td div+div{margin-top:var(--space-1)}
 }
