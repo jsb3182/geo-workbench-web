@@ -52,6 +52,10 @@ function query(path:'address'|'search'|'data'|'wfs',key:string,args:Record<strin
       if(r.status!=='OK'){
         const raw=r.error?.code
         const code=typeof raw==='string'||typeof raw==='number'?String(raw).replace(/[^a-z0-9_]/gi,'').slice(0,32):''
+        if(path==='data'&&code==='INVALID_RANGE'){
+          finish('조회 범위가 너무 넓습니다. 지도를 더 확대하거나 지적도·주제도에서 경계를 확인하세요.')
+          return
+        }
         finish('브이월드 요청이 거절되었습니다. 인증 범위와 검색 조건을 확인하세요.'+(code?' ('+code+')':''))
         return
       }

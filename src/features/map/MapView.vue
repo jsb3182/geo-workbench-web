@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import {defineAsyncComponent,onMounted,onBeforeUnmount,ref,watch,computed} from 'vue'
+import {defineAsyncComponent,onMounted,onBeforeUnmount,ref,watch,computed,shallowRef} from 'vue'
 import maplibre from 'maplibre-gl'
 import DeviceLocation from './DeviceLocation.vue'
+import ThemeLayers from './ThemeLayers.vue'
 import {House,Plus,Minus,Compass,RotateCcw,RotateCw,Building2} from 'lucide-vue-next'
 import type {Feature,Geometry} from 'geojson'
 import {layerPainter,type Sheet} from '../snap/snapLayers'
@@ -94,7 +95,8 @@ function applyCamera(c:Camera){
 function sync(){
   const v=props.three&&!real()
   if(map.getLayer('buildings'))map.setLayoutProperty('buildings','visibility',v&&buildings.value?'visible':'none')
-  if(!active.value)map.jumpTo({pitch:v?tilt.value:0})
+  const pitch=v?tilt.value:0
+  if(!active.value&&map.getPitch()!==pitch)map.jumpTo({pitch})
 }
 function stopGlobe(){
   loading.value=false
@@ -134,6 +136,7 @@ function navigate(delta:number,rotation?:number){
 watch(buildings,on=>{globe?.building(on);sync()})
 watch(tilt,v=>{globe?.tilt(v);sync()})
 let map:maplibre.Map
+const themeMap=shallowRef<maplibre.Map>()
 let pin:maplibre.Marker|undefined
 const deviceControl=ref<InstanceType<typeof DeviceLocation>>()
 let deviceMarker:maplibre.Marker|undefined
@@ -199,7 +202,7 @@ function draw(){
   const data=collection(props.features)
   if(map.getSource('result'))(map.getSource('result') as maplibre.GeoJSONSource).setData(data)
   else{
-    map.addSource('result',{type:'geojson',data})
+    map.addSource('result',{type:'geojson',data,maxzoom:21,tolerance:0})
     const color:any=['match',['get','status'],'before','#d63d4a','after','#008a1e','reference','#6b7b90','#135ad7']
     map.addLayer({id:'fill',type:'fill',source:'result',filter:['==','$type','Polygon'],paint:{'fill-color':color,'fill-opacity':0.26}})
     map.addLayer({id:'route-border',type:'line',source:'result',filter:['==','analysisLine',true],paint:{'line-color':'#fff','line-width':7}})
@@ -255,6 +258,7 @@ onMounted(()=>{
     const {clientWidth:w,clientHeight:h}=root.value!
     map.jumpTo(regionView('전국',w,h))
   }
+  themeMap.value=map
   animate=demoScene(map)
   paint=layerPainter(map)
   map.addControl(new maplibre.ScaleControl({unit:'metric'}),'bottom-left')
@@ -319,6 +323,7 @@ onBeforeUnmount(()=>{animate=undefined;tagVisibility.disconnect();observer.disco
 </script>
 <template>
   <div class="map" ref="root" :data-ready="ready&&!loading" :data-selection="sheets?.find(s=>s.rows.length&&s.shown&&s.transparency<100&&s.selected)?.selected?.length||0" :data-view="label" aria-label="공간정보 지도" :aria-hidden="active" :inert="active"></div>
+  <ThemeLayers v-if="themeMap&&real()" :view="themeMap" :token="token" :active="!three"/>
   <div ref="host" v-show="active" class="globe-host"></div>
   <div v-if="loading" class="map-loading" role="status">브이월드 3D 지형 로딩 중…</div>
   <div class="controls" :class="{turn:three}">
