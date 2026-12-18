@@ -1,0 +1,43 @@
+/* Hallmark · theme: KRDS · scope: map · idea: 원본 두 시점과 변화표 교차 검수 · posture: restrained · surface: absolute */
+.cross{font-size:var(--type-14);line-height:1.5;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+p,small{margin:0;font-size:var(--type-13);color:var(--secondary)}
+.sources p{margin-bottom:var(--space-2)}
+.slot{display:grid;grid-template-columns:6rem minmax(0,1fr) auto;align-items:center;gap:var(--space-3);border-bottom:1px solid var(--edge);padding-block:var(--space-1)}
+.slot span{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.slot label{position:relative;display:grid;place-items:center;min-height:36px;width:76px;border:1px solid var(--action);color:var(--action);border-radius:var(--control-radius);font-weight:600}
+.slot input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;margin:0;padding:0}
+.slot input::file-selector-button{cursor:pointer}
+.slot label:hover,.slot label:active{background:var(--selected)}
+.slot label:focus-within,button:focus-visible,ul:focus-visible,.scroll-table:focus-visible{outline:3px solid var(--action);outline-offset:2px}
+.run,.cross-summary,.cross-summary strong{display:flex;align-items:center;gap:var(--space-2)}
+.run{justify-content:space-between}
+.run button{flex:none;width:auto}
+.run button:enabled:active{background:var(--hover)}
+.cross-summary{scroll-margin-block-start:var(--space-2);flex-wrap:wrap;background:var(--selected);gap:var(--space-2) var(--space-4);padding:var(--space-3)}
+.cross-summary:focus{outline-offset:2px}
+.cross-summary strong{color:var(--action);text-wrap:balance}
+.cross-summary svg{width:18px;height:18px}
+.cross-summary p{width:100%}
+.cross-summary.invalid{background:var(--surface)}
+.invalid strong,[role=alert],.problem td strong{color:var(--issue-new)}
+ul{max-height:116px;overflow:auto;margin:0;padding-left:var(--space-5)}
+.scroll-table{border-block:1px solid var(--edge);overflow:auto;max-height:min(42dvh,380px)}
+table{table-layout:fixed;width:100%;border-spacing:0;text-align:left}
+td,th{vertical-align:top;padding:var(--space-2) var(--space-3)}
+thead th{position:sticky;top:0;background:var(--surface);border-bottom:1px solid var(--edge)}
+thead th:last-child{width:29%}
+tbody tr+tr>*{border-top:1px solid var(--edge)}
+.problem th{box-shadow:inset 3px 0 var(--issue-new)}
+small{display:block;font-weight:400}
+@media(max-width:560px){
+  .cross{font-size:var(--type-13)}
+  .slot{grid-template-columns:5rem minmax(0,1fr) auto;gap:var(--space-1)}
+  .slot label{width:64px}
+  .cross-summary{display:grid;grid-template-columns:1fr 1fr;gap:var(--space-1)}
+  .cross-summary strong,.cross-summary p{grid-column:1/-1}
+  .run{display:grid;grid-template-columns:minmax(0,1fr)}
+  .run button{width:100%;font-size:var(--type-13);padding-inline:var(--space-2)}
+  th,td{padding:var(--space-2) var(--space-1)}
+  .problem th{padding-left:var(--space-2)}
+  table,small{font-size:var(--type-12)}
+}

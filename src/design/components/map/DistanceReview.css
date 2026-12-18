@@ -82,3 +82,11 @@ button:enabled:active{background:var(--selected);color:var(--ink)}
   .changes th:nth-child(3){width:34%}
   .changes td div+div{margin-top:var(--space-1)}
 }
+.review-mode{display:grid;grid-template-columns:1fr 1fr;gap:var(--space-1);padding:0 var(--space-5);border-bottom:1px solid var(--edge)}
+.review-mode button{border:0;border-radius:0;border-bottom:3px solid transparent;color:var(--secondary);min-height:44px}
+.review-mode button[aria-pressed=true]{border-color:var(--action);color:var(--action);font-weight:700}
+.review-mode button:focus-visible{outline-offset:-3px}
+@media(max-width:560px){
+  .review-mode{padding:0 var(--space-2);gap:0}
+  .review-mode button{font-size:var(--type-13);padding-inline:var(--space-1)}
+}

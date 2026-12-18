@@ -3,11 +3,14 @@ import {onBeforeUnmount,onMounted,ref,shallowRef} from 'vue'
 import {CircleCheck,FileSpreadsheet,FolderOpen,MapPin,TriangleAlert,X} from 'lucide-vue-next'
 import type {ChangeReport} from './changeReader'
 import type {DistanceReport} from './distanceReader'
+import type {CrossReport} from './distanceCross'
+import DistanceCrossReview from './DistanceCrossReview.vue'
 import DistancePreview from './DistancePreview.vue'
 
 const props=defineProps<{token:string,existing?:number,blocked?:boolean}>()
 const emit=defineEmits<{close:[],restore:[report:DistanceReport]}>()
-const confirming=ref(false)
+const confirming=ref(false),cross=ref(false)
+const crossReport=shallowRef<CrossReport>()
 function restore(){
   const value=report.value
   if(!value?.coordinates||'filter' in value||value.issues.length||props.blocked)return
@@ -35,17 +38,30 @@ function stop(){
   window.clearTimeout(timer)
   busy.value=false
 }
+function reset(){
+  stop()
+  confirming.value=false
+  report.value=undefined
+  crossReport.value=undefined
+  mapped.value=false
+  selected.value=0
+  name.value=''
+  error.value=''
+}
+function switchMode(next:boolean){
+  if(cross.value===next)return
+  reset()
+  cross.value=next
+}
 function check(){
   const file=input.value?.files?.[0]
   if(!file)return
   input.value!.value=''
-  stop()
-  confirming.value=false
-  report.value=undefined
-  mapped.value=false
-  selected.value=0
-  name.value=file.name
-  error.value=''
+  inspect(file)
+}
+function inspect(file:File|File[]){
+  reset()
+  if(!Array.isArray(file))name.value=file.name
   busy.value=true
   const fail=()=>{
     stop()
@@ -57,6 +73,7 @@ function check(){
       if(worker!==current)return
       stop()
       if(data.error)error.value=data.error
+      else if(cross.value)crossReport.value=data.report
       else report.value=data.report
     }
     current.onerror=()=>{if(worker===current)fail()}
@@ -73,12 +90,17 @@ onBeforeUnmount(()=>{
 
 <template>
   <Teleport to="body">
-    <dialog ref="dialog" aria-labelledby="distance-review-title" :class="{mapped,loaded:report}" @cancel.prevent="emit('close')">
+    <dialog ref="dialog" aria-labelledby="distance-review-title" :class="{mapped,loaded:report||cross}" @cancel.prevent="emit('close')">
       <div class="heading">
         <h2 id="distance-review-title" tabindex="-1" autofocus><FileSpreadsheet aria-hidden="true"/>거리표 엑셀 검수</h2>
         <button type="button" aria-label="검수 닫기" @click="emit('close')"><X aria-hidden="true"/></button>
       </div>
-      <div class="body">
+      <div class="review-mode" role="group" aria-label="검수 방식">
+        <button type="button" :aria-pressed="!cross" @click="switchMode(false)">파일 1개 검수</button>
+        <button type="button" :aria-pressed="cross" @click="switchMode(true)">3개 파일 교차 검수</button>
+      </div>
+      <DistanceCrossReview v-if="cross" class="body" :report="crossReport" :busy="busy" :error="error" @check="inspect" @reset="reset"/>
+      <div v-else class="body">
         <div class="file">
           <div>
             <b v-if="name" :title="name">{{name}}</b>
@@ -184,7 +206,7 @@ onBeforeUnmount(()=>{
           </template>
         </template>
       </div>
-      <div class="privacy">XLSX · 최대 1MB <span>파일은 이 브라우저에서만 검사합니다.</span></div>
+      <div class="privacy">XLSX · {{cross?'파일당 ':''}}최대 1MB <span>파일은 이 브라우저에서만 검사합니다.</span></div>
     </dialog>
   </Teleport>
 </template>

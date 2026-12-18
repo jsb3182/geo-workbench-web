@@ -43,7 +43,9 @@ export async function distanceSheet(bytes:Uint8Array,allowChanges=false){
     (sort!=='직선거리'&&sort!=='도로 최단거리')||(direction!=='오름차순'&&direction!=='내림차순'))invalid()
   const columns=changes?changeColumns(coordinates):distanceColumns(coordinates)
   if(data[0].length!==columns.length||columns.some((c,i)=>c!==data[0][i]))invalid()
-  const start:SavedPlace={number,name,address:label(info.get('출발지 주소'))}
+  const address=info.get('출발지 주소')
+  if(!blank(address)&&!label(address))invalid()
+  const start:SavedPlace={number,name,address:label(address)}
   return {changes,data,info,start,sort,direction,coordinates}
 }
 export type DistanceSheet=Awaited<ReturnType<typeof distanceSheet>>
@@ -76,6 +78,7 @@ export function checkRows<T extends {road?:number}>(
     if(!row.number)issue('지도 번호 누락 또는 범위 오류')
     if(row.number===start.number)issue('출발지 번호가 목적지에 있습니다.')
     if(!row.name)issue('목적지 이름 확인')
+    if(!blank(address)&&!row.address)issue('목적지 주소 형식 확인')
     if(row.direct===undefined)issue('직선거리 확인')
     rows.push(Object.assign(row,details(cells,issue)))
     if(!coordinates)return
