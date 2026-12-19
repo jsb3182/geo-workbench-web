@@ -3,8 +3,9 @@ import {streetBox,type Building} from '../street/streetData'
 
 export const side=80,spacing=4,half=side*spacing/2
 export type Basin={size:number,ground:Float64Array,blocked:Uint8Array}
-export type Conditions={rain:number,duration:number,loss:number}
-export type DepthFrame={depth:Float32Array,max:number,area:number}
+// 투수 면적을 지정하면 loss는 배수만 뜻한다. 미지정 시 기존 배수·침투 합산 방식을 쓴다.
+export type Conditions={rain:number,duration:number,loss:number,pervious?:number}
+export type DepthFrame={depth:Float32Array,max:number,area:number,infiltrated?:number}
 export type Terrain={heights:Float64Array,level:number}
 export type District=Terrain&{buildings:Building[],field:Basin,source:'practice'|'vworld'}
 export type Experiment={a:Conditions,b?:Conditions}
@@ -75,12 +76,24 @@ export function basin(heights:Float64Array,buildings:Building[]):Basin{
   return {size:side,ground,blocked}
 }
 
+// EPA SWMM 5.2의 호튼 침투식을 단일 강우 실험으로 단순화했다. 경과 시간 기준이며 건조 시 회복은 생략한다.
+// https://github.com/USEPA/Stormwater-Management-Model/blob/07c371f8a0d477da1d9d4e7c0d75719664f62fec/src/solver/infil.c#L384-L449
+const initial=40,minimum=5,decay=3
+export const infiltrationModel=`호튼 가정 · 초기 ${initial} → 최저 ${minimum} mm/h · 감쇠 ${decay}/h · 건물 밖 면적 기준`
+function capacity(sec:number,dt:number,pervious:number){
+  // 한 구간의 침투능을 적분한 뒤 투수 비율을 반영하여 격자 전체의 등가 수심(m)으로 바꾼다.
+  const hours=dt/3600
+  const mm=minimum*hours+(initial-minimum)*Math.exp(-decay*sec/3600)*(-Math.expm1(-decay*hours))/decay
+  return mm*pervious/100/1000
+}
+
 // 단순 강우·지표 유출 실험. 수면 차로 한 번에 네 방향으로 분배하며 외부 유입은 두지 않는다.
-export function simulate({size:n,ground,blocked}:Basin,{rain,duration,loss}:Conditions,until=duration+60){
+export function simulate({size:n,ground,blocked}:Basin,{rain,duration,loss,pervious}:Conditions,until=duration+60){
   if(![90,120,180].includes(until)||until<duration+60||![30,60,120].includes(duration)||!Number.isFinite(rain)||rain<0||rain>200||
+    (pervious!==undefined&&(!Number.isFinite(pervious)||pervious<0||pervious>100))||
     !Number.isFinite(loss)||loss<0||loss>100||!Number.isInteger(n)||n<2||n>side||
     ground.length!==n*n||blocked.length!==n*n||ground.some(v=>!Number.isFinite(v)))
-    throw Error('강우와 배수 조건 또는 지형 범위를 확인하세요.')
+    throw Error('강우·배수·투수 조건 또는 지형 범위를 확인하세요.')
   const cells=n*n,dt=5,area=spacing**2
   const supply=new Float64Array(cells)
   const owner=new Int32Array(cells).fill(-1),open:number[]=[]
@@ -108,17 +121,22 @@ export function simulate({size:n,ground,blocked}:Basin,{rain,duration,loss}:Cond
   const h=new Float64Array(cells),change=new Float64Array(cells)
   const frames:DepthFrame[]=[]
   const drain=loss*dt/3600000
-  let removed=0,outflow=0
+  let removed=0,outflow=0,infiltrated=0
   for(let sec=0;sec<=until*60;sec+=dt){
     if(sec%120===0){
       let max=0,wet=0
       const depth=Float32Array.from(h)
       for(const i of open){max=Math.max(max,depth[i]);if(depth[i]>=wetDepth)wet++}
-      frames.push({depth,area:wet*area,max})
+      frames.push({depth,area:wet*area,max,infiltrated:pervious===undefined?undefined:infiltrated*area})
     }
     if(sec===until*60)break
+    const potential=pervious?capacity(sec,dt,pervious):0
     for(const i of open){
       if(sec<duration*60)h[i]+=supply[i]
+      if(potential){
+        const actual=Math.min(potential,h[i])
+        h[i]-=actual;infiltrated+=actual
+      }
       const d=Math.min(drain,h[i])
       h[i]-=d;removed+=d
       change[i]=0
@@ -141,6 +159,7 @@ export function simulate({size:n,ground,blocked}:Basin,{rain,duration,loss}:Cond
 
 // 비가 먼저 그친 조건도 같은 시각까지 유출과 배수를 계속 계산한다.
 export function calculate(field:Basin,a:Conditions,b?:Conditions):Result{
+  if(b&&(a.pervious===undefined)!==(b.pervious===undefined))throw Error('두 조건의 침투 계산 방식을 맞춰 주세요.')
   const until=Math.max(a.duration,b?.duration??0)+60
   return {a,b,frames:simulate(field,a,until).frames,comparison:b?simulate(field,b,until).frames:undefined}
 }

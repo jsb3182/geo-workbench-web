@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {computed,nextTick,onBeforeUnmount,onMounted,ref,shallowRef,watch,watchEffect} from 'vue'
 import {ArrowLeft,Building2,ChevronDown,ChevronUp,ChartLine,Clock3,CloudRain,MapPinned,Pause,Play,RotateCcw} from 'lucide-vue-next'
-import {changeLabels,wetChange,type Conditions,type District,type Result,type FloodLayer} from './floodModel'
+import {infiltrationModel,changeLabels,wetChange,type Conditions,type District,type Result,type FloodLayer} from './floodModel'
 import {depthLabel,floodTiming,timingBands,type TimingMode} from './floodTiming'
 import FloodTiming from './FloodTiming.vue'
 import FloodChart from './FloodChart.vue'
@@ -43,11 +43,13 @@ function toggleTime(){
   onlyEnd.value=false
   timeMode.value='first'
 }
-const measures=[
+const horton=computed(()=>a.value.pervious!==undefined)
+const measures=computed(()=>[
   {key:'rain',label:'강우 강도',values:[0,20,40,60,80,100,150,200],unit:' mm/h'},
   {key:'duration',label:'지속 시간',values:[30,60,120],unit:'분'},
-  {key:'loss',label:'배수·침투',values:[0,10,20,30,50,80],unit:' mm/h'}
-] as const
+  {key:'loss',label:horton.value?'배수':'배수·침투',values:[0,10,20,30,50,80],unit:' mm/h'},
+  ...(horton.value?[{key:'pervious',label:'투수 면적',values:[0,20,40,60,80,100],unit:'%'}] as const:[])
+] as const)
 const playing=ref(false),busy=ref(false),index=ref(0),speed=ref(1)
 const warning=ref(''),visible=ref(true),cell=ref(-1)
 const points=shallowRef<Point[]>([]),labels=shallowRef<Label[]>([])
@@ -116,11 +118,17 @@ function reset(){
   scene?.show()
 }
 watch([a,b,compared],reset,{deep:true,flush:'sync'})
-function compare(){
-  if(!compared.value){
-    b.value={...a.value,loss:a.value.loss===30?10:30}
+function compare(soil=false){
+  if(compared.value){
+    delete a.value.pervious
+    compared.value=false
+    return
   }
-  compared.value=!compared.value
+  if(soil){
+    a.value.pervious=20
+    b.value={...a.value,pervious:80}
+  }else b.value={...a.value,loss:a.value.loss===30?10:30}
+  compared.value=true
 }
 function run(){
   if(!scene||busy.value)return
@@ -209,7 +217,11 @@ onBeforeUnmount(()=>{
               </select>
             </template>
           </div>
-          <button class="compare-toggle" @click="compare">{{compared?'비교 조건 삭제':'비교 조건 추가'}}</button>
+          <p v-if="horton">{{infiltrationModel}}<br>투수 면적을 늘리면 빗물이 얼마나 더 스며드는지 비교해 보세요. 배수는 별도로 계산합니다.</p>
+          <div class="compare-toggle">
+            <button @click="compare()">{{compared?'비교 조건 삭제':'비교 조건 추가'}}</button>
+            <button v-if="!compared" @click="compare(true)">토양 침투 비교</button>
+          </div>
           <button class="primary" @click="run" :disabled="busy">{{busy?'계산 중…':compared?'두 조건 계산':'다시 계산'}}</button>
           <p>{{district.source==='practice'?'수림동 합성 지형':'브이월드 지형 L'+district.level}}<br>표고차 {{range}} m / 4 m 계산 격자<br>건물 외곽 {{district.buildings.length.toLocaleString('ko-KR')}}개</p>
           <p v-if="district.buildings.length">층당 3.2m로 높이를 추정합니다. 화면에서 건물을 숨겨도 빗물은 외곽을 따라 흐릅니다.</p>
@@ -264,6 +276,7 @@ onBeforeUnmount(()=>{
       </template>
       <div class="notice-row">
         <span v-if="!timeMode&&layer==='change'">B − A · 공통 침수 구역은 수심 차이 1cm 기준입니다.</span>
+        <span v-else-if="horton">강우 {{selected.rain}} mm/h ({{selected.duration}}분), 배수 {{selected.loss}} mm/h · 투수 {{selected.pervious}}%<template v-if="!timeMode&&current?.infiltrated!==undefined"> · 누적 침투 {{current.infiltrated.toFixed(1)}} m³</template></span>
         <span v-else>강우 {{selected.rain}} mm/h ({{selected.duration}}분), 배수·침투 {{selected.loss}} mm/h{{compared||timeMode?'':', 이후 60분 관찰'}}</span>
         <strong>가상 실험입니다. 재난 예보나 대피 판단에 쓰지 마세요.</strong>
       </div>
