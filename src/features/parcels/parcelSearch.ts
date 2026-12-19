@@ -10,7 +10,8 @@ export function lotLabel(id:string){
 export function createSearch(ids:string[],rows:Feature[]=[]){
   const results=shallowReactive(new Map<string,Feature|null>())
   for(const row of rows)results.set(row.properties!.pnu,row)
-  return shallowReactive({ids,results,missing:0,reason:'',current:'',started:rows.length>0,
+  const drafts=shallowReactive(new Map<string,string>())
+  return shallowReactive({ids,results,drafts,corrected:new Set<string>(),missing:0,reason:'',current:'',started:rows.length>0,
     controller:undefined as AbortController|undefined})
 }
 export type ParcelSearch=ReturnType<typeof createSearch>
@@ -71,8 +72,15 @@ export function stopSearch(job?:ParcelSearch){
   job.current=''
 }
 
-export async function collectParcels(job:ParcelSearch,reader:Reader,throttle=false){
-  if(job.controller)return
+// 수정분 조회는 이번에 바꾼 지번 중 응답을 확인하지 못한 번호만 보낸다.
+export function requestIds(job:ParcelSearch,correctionsOnly=false){
+  if(correctionsOnly)return [...job.corrected].filter(id=>!job.results.has(id))
+  if(job.results.size===job.ids.length)return job.ids.filter(id=>job.results.get(id)===null)
+  return job.ids.filter(id=>!job.results.has(id))
+}
+
+export async function collectParcels(job:ParcelSearch,reader:Reader,throttle=false,ids=requestIds(job)){
+  if(job.controller||!ids.length)return
   const controller=new AbortController()
   const {signal}=controller
   job.controller=controller
@@ -80,12 +88,14 @@ export async function collectParcels(job:ParcelSearch,reader:Reader,throttle=fal
   job.reason=''
   // 미완료가 없을 때만 사용자가 요청한 '경계 없음' 재확인을 시작한다.
   if(job.results.size===job.ids.length){
-    for(const [id,row] of job.results)if(!row)job.results.delete(id)
-    job.missing=0
+    for(const id of ids)if(job.results.get(id)===null){
+      job.results.delete(id)
+      job.missing--
+    }
   }
   try{
     let sent=false
-    for(const id of job.ids){
+    for(const id of ids){
       if(job.results.has(id))continue
       if(sent&&throttle)await new Promise(resolve=>setTimeout(resolve,200))
       if(signal.aborted)return
