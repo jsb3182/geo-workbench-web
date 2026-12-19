@@ -1,9 +1,9 @@
 export const url=import.meta.env.VITE_API_URL||'/api'
-export async function request(path:string,data?:unknown,key=''){
+export async function request(path:string,data?:unknown,key='',signal?:AbortSignal){
   if(import.meta.env.VITE_DEMO==='true')return (await import('./demo')).demoApi(path,data)
   if(url!=='/api' && import.meta.env.VITE_API_COUNTRY!=='KR') throw Error('국내 API 서버 설정을 확인하세요.')
   const file=data instanceof FormData
-  const res=await fetch(url+path,{method:data===undefined?'GET':'POST',headers:{
+  const res=await fetch(url+path,{signal,method:data===undefined?'GET':'POST',headers:{
     ...(!file&&data!==undefined?{'Content-Type':'application/json'}:{}),...(key?{'X-VWorld-Key':key}:{})
   },body:file?data:JSON.stringify(data)})
   if(!res.ok){

@@ -1,0 +1,17 @@
+/* Hallmark · theme: KRDS · scope: app · idea: 지번 조회 상태와 경계 확인 · posture: restrained · surface: absolute */
+.parcel-progress{font-size:var(--type-13)}
+.summary{border-top:1px solid var(--edge);padding-block:var(--space-3);display:grid;grid-template-columns:1fr auto;align-items:center}
+.summary strong{font-size:var(--type-16)}
+.summary progress,.summary div{grid-column:1/-1}
+.summary progress{accent-color:var(--action);height:var(--space-2)}
+.counts{display:flex;flex-wrap:wrap;justify-content:space-between;gap:var(--space-1)}
+.stop{width:100%}
+.row{margin-top:var(--space-2)}
+p{margin:0 0 var(--space-2)}
+.row+p{margin-top:var(--space-3)}
+.list{max-height:245px}
+.list button{font:inherit;padding:var(--space-2) var(--space-1);margin:0;text-align:left}
+.list b{display:block;font-size:var(--type-14)}
+.list small{font:var(--type-12) var(--number);color:var(--secondary)}
+.found{display:flex;align-items:center;color:var(--action)}
+.page{text-align:center}

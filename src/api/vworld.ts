@@ -227,6 +227,22 @@ export async function buildingWfs(key:string,box:string){
   return {features,limited}
 }
 
+// 지번 하나에 해당하는 경계가 유일한지 확인한다. 불완전한 응답은 '경계 없음'과 구분한다.
+export async function lookupParcel(key:string,id:string,signal:AbortSignal):Promise<import('geojson').Feature|null>{
+  if(!/^\d{10}[12]\d{8}$/.test(id))throw Error('19자리 필지 번호를 확인하세요.')
+  const response=await query('data',key,{request:'GetFeature',data:'LP_PA_CBND_BUBUN',
+    attrFilter:'pnu:=:'+id,size:'2',page:'1',geometry:'true',attribute:'true'},signal)
+  if(response===null)return null
+  const rows=response.result?.featureCollection?.features
+  const total=response.record?.total
+  if(!Array.isArray(rows)||total!==undefined&&!/^\d+$/.test(String(total)))
+    throw Error('필지 응답을 확인할 수 없습니다.')
+  if(rows.length>1||Number(total)>1)throw Error('한 지번에 여러 경계가 있습니다. 지번을 확인하세요.')
+  if(total!==undefined&&Number(total)!==rows.length||!rows.length&&total===undefined||rows.length&&!rows[0])
+    throw Error('필지 경계 응답이 완전하지 않습니다.')
+  return rows.length?rows[0]:null
+}
+
 export async function dataLookup(key:string,layer:string,filter:Record<string,string>,limit=1000,beforePage?:()=>void){
   const features:import('geojson').Feature[]=[]
   for(let page=1;features.length<limit;page++){

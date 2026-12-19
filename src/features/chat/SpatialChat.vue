@@ -19,7 +19,7 @@ import ParcelReview from './ParcelReview.vue'
 
 const props=defineProps<{
   roads:ReturnType<typeof createRoadClient>,pickPlace:PlaceChoice,token:string,focus:()=>XY|undefined,
-  features:Feature[],box:number[],active:boolean,sources:{name:string,features:Feature[]}[],
+  features:Feature[],parcelIncomplete?:boolean,box:number[],active:boolean,sources:{name:string,features:Feature[]}[],
   applyTheme:(cmd:ThemeCommand)=>string
 }>()
 const emit=defineEmits<{draw:[data:Feature[]],reveal:[],locate:[]}>()
@@ -238,6 +238,10 @@ async function approve(tool?:'line'|'route'){
   editor.value?.focus()
 }
 async function execute(query:string,plan:Task,chosen?:Zone,checked=false){
+  if(plan.tool==='area'&&props.parcelIncomplete){
+    append({query,text:'일부 경계만 확인했습니다. 필지 검색에서 모든 지번의 경계를 확인한 뒤 면적 합계를 요청하세요.'})
+    return
+  }
   if(plan.tool==='theme'){
     try{append({query,text:props.applyTheme(plan),map:true})}
     catch(e){append({query,text:reportError(e),retry:true})}

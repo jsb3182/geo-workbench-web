@@ -19,7 +19,9 @@ import {usePlaceChoice} from './features/map/placeChoice'
 import {xy,sample,center,feature,type XY} from './core/geo'
 import {request} from './api/client'
 import {parseParcels} from './features/parcels/parcels'
-import {publicMapKey,publicHost,publicUsage,publicQueries,publicBatchLimit,publicRemaining,validKey,addressLookup,placePage,type PlaceResult,dataLookup,polygonFilter} from './api/vworld'
+import ParcelProgress from './features/parcels/ParcelProgress.vue'
+import {createSearch,lotLabel,orderedRows,stopSearch,collectParcels,batchReader,type ParcelSearch} from './features/parcels/parcelSearch'
+import {publicMapKey,publicHost,publicUsage,publicQueries,publicBatchLimit,publicRemaining,validKey,addressLookup,placePage,type PlaceResult,dataLookup,lookupParcel,polygonFilter} from './api/vworld'
 const DistanceReview=defineAsyncComponent(()=>import('./features/map/DistanceReview.vue'))
 const reviewing=ref(false)
 const props=defineProps<{sharedKey?:string}>()
@@ -70,7 +72,8 @@ const addressKind=computed({
   get:()=>inBatch.value?batchKind.value:type.value,
   set:value=>{if(inBatch.value)batchKind.value=value;else type.value=value}
 })
-const district=ref(shared.value?'':'9900010100'),lots=ref(shared.value?'':'4-1~3'),pnu=ref<string[]>([])
+const district=ref(shared.value?'':'9900010100'),lots=ref(shared.value?'':'4-1~3')
+const parcelJob=shallowRef<ParcelSearch>()
 const areaCode=ref('')
 const fmt=ref('gpkg'),epsg=ref(5186),layer=ref('LP_PA_CBND_BUBUN'),scope=ref('지도 영역'),files=ref<string[]>([]),localFile=ref('')
 const snapPanel=ref<InstanceType<typeof SnapPanel>>()
@@ -104,7 +107,14 @@ const places=ref<PlaceResult[]>([])
 const picking=ref(false),parcels=ref<Feature[]>(shared.value?[]:sample),batchResult=shallowRef<Feature[]>([]),layerResult=ref<Feature[]>([])
 const exportSet=computed(()=>tab.value===1?parcels.value:tab.value===2?layerResult.value:
   tab.value===0&&sub.value==='파일 일괄'?batchResult.value:[])
-const parcelRows=(id:string)=>parcels.value.filter(f=>f.properties?.pnu===id)
+// 중간 결과는 지도 미리보기에만 쓴다. 분석·통계·엑셀·추출에는 완전한 선택만 넘긴다.
+const incomplete=computed(()=>{
+  const job=parcelJob.value
+  return !!job?.started&&(!!job.controller||job.results.size<job.ids.length||job.missing>0)
+})
+const previewing=computed(()=>tab.value===1&&incomplete.value&&!features.value.length)
+const previewRows=shallowRef<Feature[]>([])
+const mapRows=computed(()=>previewing.value&&!statsMode.value?previewRows.value:features.value)
 const selected=computed(()=>tab.value===1?parcels.value[0]?.properties?.pnu:undefined)
 const real=computed(()=>mode.value!=='예제')
 watch(publicQueries,n=>{
@@ -138,10 +148,10 @@ function focusBatch(f:Feature){
   view.value?.fit([f],20)
   if(innerWidth<720)sidebar.value=false
 }
-watch([district,lots],()=>{
-  parcels.value=[];pnu.value=[]
-  if(tab.value===1)features.value=[]
-},{flush:'sync'})
+watch([district,lots],clearSearch,{flush:'sync'})
+const pauseSearch=()=>stopSearch(parcelJob.value)
+watch([tab,key,mode,statsMode,three,config,drawer],pauseSearch,{flush:'sync'})
+onBeforeUnmount(pauseSearch)
 watch([layer,scope,areaCode,()=>scope.value==='선택 필지'?parcels.value:undefined],()=>{
   layerResult.value=[]
   if(tab.value===2)features.value=[]
@@ -204,7 +214,7 @@ function changeMode(m:string){
     if(offline){
       district.value=m==='예제'?'9900010100':'';lots.value=m==='예제'?'4-1~3':''
       areaCode.value='';parcels.value=m==='예제'?sample:[]
-      pnu.value=[];layerResult.value=[];features.value=parcels.value
+      parcelJob.value=undefined;previewRows.value=[];layerResult.value=[];features.value=parcels.value
       input.value=m==='예제'?'수림동 4-1':''
       if(tab.value===3)nextTick(()=>snapPanel.value?.restore())
       else if(tab.value===0&&sub.value==='파일 일괄')restoreRows()
@@ -254,7 +264,9 @@ function show(rows:Feature[],fit=true){
 }
 function preset(){
   startExample();tool(1);lots.value='4-1~3';district.value='9900010100'
-  parcels.value=sample;pnu.value=sample.map(f=>String(f.properties.pnu));fmt.value='gpkg';show(sample)
+  clearSearch()
+  parcels.value=sample;parcelJob.value=createSearch(sample.map(f=>f.properties.pnu),sample)
+  fmt.value='gpkg';show(sample)
   if(innerWidth<720)sidebar.value=true
 }
 function selectLocation(item:any,fit=true){
@@ -357,45 +369,66 @@ function openParcel(){
   if(!/^\d{10}[12]\d{8}$/.test(id))return
   tool(1)
   district.value=id.slice(0,10)
-  const suffix=Number(id.slice(15))
-  lots.value=(id[10]==='2'?'산':'')+Number(id.slice(11,15))+(suffix?'-'+suffix:'')
+  lots.value=lotLabel(id)
   run(()=>search(true))
 }
+function clearSearch(){
+  stopSearch(parcelJob.value)
+  parcelJob.value=undefined
+  previewRows.value=[]
+  parcels.value=[]
+  if(tab.value===1){features.value=[];location.value=undefined}
+}
 async function search(fetch:boolean){
-  const started=revision
-  pnu.value=[];parcels.value=[];features.value=[]
+  clearSearch()
   const ids=parseParcels(district.value.trim(),lots.value)
-  pnu.value=ids
+  parcelJob.value=createSearch(ids)
   if(!fetch){message.value='지번을 정규화했습니다. 필지 검색으로 경계를 조회하세요.';return}
-  let result:Feature[]=[]
-  if(offline&&real.value){
-    for(const [i,id] of ids.entries()){
-      if(started!==revision)return
-      if(i&&key.value===shared.value){
-        await new Promise(resolve=>setTimeout(resolve,200))
-        if(started!==revision)return
-      }
-      const rows=await dataLookup(key.value,'LP_PA_CBND_BUBUN',{attrFilter:'pnu:=:'+id},1)
-      for(const row of rows){
-        if(String(row.properties?.pnu??row.properties?.PNU)!==id)throw Error('지번과 조회된 경계가 일치하지 않습니다.')
-        result.push({...row,properties:{...row.properties,pnu:id}})
-      }
-    }
-  }else if(offline)result=sample.filter(f=>ids.includes(f.properties.pnu))
-  else result=(await api('/parcels',{district:district.value.trim(),lots:lots.value,search:true})).features
-  if(started!==revision)return
-  parcels.value=result;show(result)
-  if(ids.length>result.length)message.value=ids.length+'건 중 '+result.length+'건의 필지 경계를 찾았습니다.'
+  await continueSearch()
+}
+async function continueSearch(){
+  const job=parcelJob.value
+  if(!job||job.controller)return
+  const token=key.value
+  const byPnu=(ids:string[],signal:AbortSignal)=>request('/parcels',
+    {district:district.value.trim(),lots:ids.map(lotLabel).join(','),search:true},
+    token===shared.value?'':token,signal).then(result=>result.features)
+  const remaining=job.ids.filter(id=>job.results.size===job.ids.length?!job.results.get(id):!job.results.has(id))
+  const reader=offline&&real.value?(id:string,signal:AbortSignal)=>lookupParcel(token,id,signal):
+    offline?async(id:string)=>sample.find(f=>f.properties.pnu===id)??null:
+    status.value==='로컬'?(id:string,signal:AbortSignal)=>batchReader(byPnu,[id])(id,signal):batchReader(byPnu,remaining)
+  features.value=[];location.value=undefined
+  await collectParcels(job,reader,offline&&real.value&&token===shared.value)
+  if(job!==parcelJob.value)return
+  const rows=orderedRows(job)
+  if(!incomplete.value){
+    previewRows.value=[]
+    parcels.value=rows
+    show(rows)
+    return
+  }
+  previewRows.value=rows
+  if(tab.value===1&&!statsMode.value&&!drawer.value&&!three.value&&!config.value&&rows.length)
+    nextTick(()=>view.value?.fit(rows,17.9))
+}
+function focusParcel(f:Feature){
+  features.value=parcels.value
+  location.value=undefined
+  three.value=false
+  view.value?.fit([f])
+  if(innerWidth<720)sidebar.value=false
 }
 async function dissolve(){
+  if(incomplete.value||parcels.value.length<2)return
   const started=revision
   const geometry=await api('/dissolve',{features:parcels.value})
   if(started!==revision)return
-  pnu.value=[];parcels.value=[feature(geometry,{name:'통합 필지'})];show(parcels.value)
+  parcelJob.value=undefined;parcels.value=[feature(geometry,{name:'통합 필지'})];show(parcels.value)
 }
 async function fetchLayer(){
   const started=revision,source=scope.value,name=layer.value,area=areaCode.value.trim()
   layerResult.value=[];features.value=[];location.value=undefined
+  if(source==='선택 필지'&&incomplete.value)throw Error('필지 검색에서 모든 지번의 경계를 먼저 확인하세요.')
   if(source==='선택 필지'&&!parcels.value.length)throw Error('먼저 필지를 선택하세요.')
   if(source==='읍면동'&&!/^\d{8}(?:\d{2})?$/.test(area))throw Error('읍면동 코드 8자리 또는 법정동 코드 10자리를 입력하세요.')
   const box=view.value!.bbox()
@@ -563,9 +596,13 @@ onMounted(async()=>{
         <p v-if="real" class="hint">서울시청 예시로 법정동 코드 1114010300, 지번 31을 입력하세요.</p>
         <label>법정동 코드<input v-model="district" inputmode="numeric" placeholder="예) 1114010300" maxlength="10"></label>
         <label>지번 목록<textarea v-model="lots" placeholder="4-1~30, -35~76, 산1-6"/></label>
-        <div class="row"><button @click="run(()=>search(false))">PNU 변환</button><button class="primary" @click="run(()=>search(true))"><Search/>필지 검색</button></div>
-        <h2>{{parcels.length}}개 필지 선택</h2>
-        <div class="list"><button v-for="id in pnu" :disabled="!parcelRows(id).length" @click="view?.fit(parcelRows(id))">{{id}}<ChevronRight/></button></div>
+        <div v-if="!incomplete" class="row">
+          <button :disabled="busy" @click="run(()=>search(false))">PNU 변환</button>
+          <button class="primary" :disabled="busy" @click="run(()=>search(true))"><Search/>필지 검색</button>
+        </div>
+        <h2 v-if="!incomplete">{{parcels.length}}개 필지 선택</h2>
+        <ParcelProgress v-if="parcelJob" :job="parcelJob" :busy="busy" :incomplete="incomplete"
+          @stop="pauseSearch" @resume="run(continueSearch)" @reset="clearSearch" @focus="focusParcel" @settings="config=true"/>
         <button v-if="parcels[1]" @click="run(dissolve)"><Combine/>경계 합치기</button>
       </template>
       <template v-if="tab===2">
@@ -585,10 +622,11 @@ onMounted(async()=>{
         <button class="primary" @click="run(download)"><Download/>다운로드</button>
       </div>
     </div>
-    <div v-show="!statsMode" class="connection"><Layers3/>{{offline&&mode!=='예제'?'브이월드 · '+(three?'3D':'2D'):status}}<span>{{tab===3&&!three&&snapPanel?.display.length?snapPanel.display.reduce((n,s)=>n+(s.shown&&s.transparency<100?s.rows.length:0),0):features.length}}개 객체</span></div>
+    <div id="parcel-notices"></div>
+    <div v-show="!statsMode" class="connection"><Layers3/>{{offline&&mode!=='예제'?'브이월드 · '+(three?'3D':'2D'):status}}<span>{{tab===3&&!three&&snapPanel?.display.length?snapPanel.display.reduce((n,s)=>n+(s.shown&&s.transparency<100?s.rows.length:0),0):mapRows.length}}개 객체</span></div>
   </section>
   <article>
-    <MapView ref="view" @pick-face="id=>snapPanel?.pickFace(id)" :features="!statsMode||showResults||three?features:emptyRows" :sheets="tab===3&&!three&&!statsMode?snapPanel?.display:undefined" :statistics="statsMode?overlays:emptyRows" @extent="receiveBounds" @identify="id=>statsMode&&showStats(id)" :mode="mode" :three="three" @flat="three=false" :token="key" :location="location" @click="p=>run(()=>clicked(p))" @status="updateStatus" @error="s=>mapWarning=s"/>
+    <MapView ref="view" @pick-face="id=>snapPanel?.pickFace(id)" :features="!statsMode||showResults||three?mapRows:emptyRows" :sheets="tab===3&&!three&&!statsMode?snapPanel?.display:undefined" :statistics="statsMode?overlays:emptyRows" @extent="receiveBounds" @identify="id=>statsMode&&showStats(id)" :mode="mode" :three="three" @flat="three=false" :token="key" :location="location" @click="p=>run(()=>clicked(p))" @status="updateStatus" @error="s=>mapWarning=s"/>
     <button class="toggle" aria-label="작업 패널 열기 또는 닫기" @click="sidebar=!sidebar"><PanelLeft/></button>
     <button class="stats-toggle" :aria-pressed="statsMode&&sidebar" aria-label="통계지도" title="통계지도와 레이어" @click="statsMode&&sidebar?statsMode=false:showStats()"><Layers3/><span>통계지도</span></button>
     <div class="map-toolbar">
@@ -608,7 +646,7 @@ onMounted(async()=>{
       <button :class="{active:!analysisMode&&!routeMode}" :aria-pressed="!analysisMode&&!routeMode" @click="analysisMode=false;routeMode=false">위치 브리핑</button>
       <button :class="{active:routeMode}" :aria-pressed="routeMode" @click="analysisMode=false;routeMode=true;routeOpened=true;picking=false">최단거리 챗봇</button>
     </div>
-    <SpatialChat ref="chat" :roads="roads" :pick-place="pickPlace" v-show="analysisMode" :active="drawer&&analysisMode" :box="three?[]:bounds" :sources="analysisSources" :focus="()=>view?.focus()" :features="features" :token="key" @draw="drawAnalysis" :apply-theme="applyTheme" @reveal="revealAnalysis" @locate="requestPosition"/>
+    <SpatialChat ref="chat" :roads="roads" :pick-place="pickPlace" v-show="analysisMode" :active="drawer&&analysisMode" :box="three?[]:bounds" :sources="analysisSources" :focus="()=>view?.focus()" :features="features" :parcel-incomplete="previewing" :token="key" @draw="drawAnalysis" :apply-theme="applyTheme" @reveal="revealAnalysis" @locate="requestPosition"/>
     <button v-if="analysisMode" type="button" @click="reviewing=true"><FileSpreadsheet aria-hidden="true"/>거리표 엑셀 검수</button>
     <p v-if="routeMode" class="hint">파일과 로컬 모델용입니다. 설치 없이 장소로 경로를 찾으려면 <button @click="analysisMode=true;routeMode=false">공간분석 열기</button></p>
     <RoadContext v-if="routeOpened" v-show="routeMode" :focus="()=>view?.focus()" @locate="locateRoad"/>
@@ -639,7 +677,12 @@ onMounted(async()=>{
     <p>{{shared?'비워 두고 적용하면 등록된 공용 키를 사용합니다.':''}} 개인 키는 탭을 새로고침하면 지워집니다.</p>
     <button class="primary" @click="applyKey">적용</button>
   </div>
-  <div v-if="message||busy||warning||mapWarning" role="status" class="notice" :data-map-warning="!!mapWarning">{{busy?'처리 중…':message||warning||mapWarning}}<button v-if="!busy" @click="message='';warning='';mapWarning=''" aria-label="알림 닫기"><X/></button></div>
+  <Teleport defer to="#parcel-notices" :disabled="tab!==1||!sidebar||statsMode">
+    <div v-if="!parcelJob?.controller&&(message||busy||warning||mapWarning)" role="status" class="notice" :data-map-warning="!!mapWarning">
+      {{busy?'처리 중…':message||warning||mapWarning}}
+      <button v-if="!busy" @click="message='';warning='';mapWarning=''" aria-label="알림 닫기"><X/></button>
+    </div>
+  </Teleport>
 </main>
 <DistanceReview v-if="reviewing" :roads="roads" :token="key" :blocked="busy||!chat?.canCompare" @restore="openRestored" @close="reviewing=false"/>
 <PlacePicker v-if="choice" :initial="choice.initial" :roads="roads" :token="key" :first="choice.first" :allow-trip="choice.allowTrip" :query="choice.query" :purpose="choice.purpose"

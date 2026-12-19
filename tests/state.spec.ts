@@ -264,7 +264,7 @@ test('지번을 수정한 뒤에는 늦게 도착한 필지 경계가 지도와 
     await page.locator('.row').getByRole('button',{name:'필지 검색'}).click()
     await expect(page.locator('iframe[sandbox]')).toHaveCount(1)
     await field.fill(value)
-    await reply(page)
+    await expect(page.locator('iframe[sandbox]')).toHaveCount(0)
     await expect(page.locator('main')).toHaveAttribute('aria-busy','false')
     await expect(page.getByText('0개 필지 선택')).toBeVisible()
     await expect(page.locator('.list button')).toHaveCount(0)
