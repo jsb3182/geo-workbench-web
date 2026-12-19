@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {computed,nextTick,onBeforeUnmount,onMounted,ref,shallowRef,watch,watchEffect} from 'vue'
 import {ArrowLeft,Building2,ChevronDown,ChevronUp,ChartLine,Clock3,CloudRain,MapPinned,Pause,Play,RotateCcw} from 'lucide-vue-next'
-import {infiltrationModel,changeLabels,wetChange,type Conditions,type District,type Result,type FloodLayer} from './floodModel'
+import {buildingStatus,excludedLabel,offshore,infiltrationModel,changeLabels,wetChange,type Conditions,type District,type Result,type FloodLayer} from './floodModel'
 import {depthLabel,floodTiming,timingBands,type TimingMode} from './floodTiming'
 import FloodTiming from './FloodTiming.vue'
 import FloodChart from './FloodChart.vue'
@@ -13,6 +13,11 @@ import {floodScene,hues} from './floodScene'
 const props=defineProps<{district:District,label:string}>()
 const emit=defineEmits<{close:[],choose:[]}>()
 const host=ref<HTMLElement>()
+const national=props.district.source==='national'
+const missing=national&&!props.district.buildings.length
+const buildings=buildingStatus(props.district.buildings.length,props.district.buildError)
+const coast=national&&props.district.field.blocked.includes(offshore)
+const noLand=national&&!props.district.field.blocked.includes(0)
 const a=ref<Conditions>({rain:80,duration:60,loss:10}),b=ref<Conditions>({rain:80,duration:60,loss:30})
 const compared=ref(false),layer=ref<FloodLayer>('a')
 const plans=computed(()=>compared.value?[a.value,b.value]:[a.value])
@@ -56,6 +61,7 @@ const points=shallowRef<Point[]>([]),labels=shallowRef<Label[]>([])
 const hint=ref('')
 function pick(i:number){
   if(points.value.length){
+    if(props.district.field.blocked[i]===offshore){hint.value=excludedLabel;return}
     const next=addPoint(points.value,i,props.district.field.blocked)
     if(typeof next==='string'){hint.value=next;return}
     stop()
@@ -94,6 +100,7 @@ const range=(Math.max(...props.district.heights)-Math.min(...props.district.heig
 const openCell=computed(()=>cell.value>=0&&!props.district.field.blocked[cell.value])
 const picked=computed(()=>{
   if(cell.value<0)return ''
+  if(props.district.field.blocked[cell.value]===offshore)return excludedLabel
   if(props.district.field.blocked[cell.value])return '건물 영역'
   if(!result.value)return ''
   if(timing.value){
@@ -131,7 +138,7 @@ function compare(soil=false){
   compared.value=true
 }
 function run(){
-  if(!scene||busy.value)return
+  if(!scene||busy.value||noLand)return
   reset()
   const conditions={a:{...a.value},b:compared.value?{...b.value}:undefined}
   busy.value=true
@@ -187,9 +194,9 @@ onBeforeUnmount(()=>{
 </script>
 <template>
   <section class="basin" aria-label="지형 침수 시뮬레이션">
-    <div class="top">
+    <div class="top" :class="{missing}">
       <button @click="emit('close')"><ArrowLeft/>지도 복귀</button>
-      <strong :title="label">{{label}} 침수 실험<template v-if="district.source==='national'&&!district.buildings.length"> · {{district.buildError?'건물 자료 확인 실패':'등록 건물 없음'}} · 지형만 반영</template></strong>
+      <strong :title="label"><template v-if="missing">{{buildings}} · 지형만 반영 · </template>{{label}} 침수 실험</strong>
       <FloodSave :district="district" :result="result" :index="index" @stop="stop"/>
       <button @click="emit('choose')"><MapPinned/>다른 지역</button>
     </div>
@@ -222,9 +229,12 @@ onBeforeUnmount(()=>{
             <button @click="compare()">{{compared?'비교 조건 삭제':'비교 조건 추가'}}</button>
             <button v-if="!compared" @click="compare(true)">토양 침투 비교</button>
           </div>
-          <button class="primary" @click="run" :disabled="busy">{{busy?'계산 중…':compared?'두 조건 계산':'다시 계산'}}</button>
-          <p>{{district.source==='practice'?'수림동 합성 지형':district.source==='national'?'Mapzen 지형 · '+district.built+' 변환':'브이월드 지형 L'+district.level}}<br>표고차 {{range}} m / 4 m 계산 격자<br>건물 외곽 {{district.buildings.length.toLocaleString('ko-KR')}}개</p>
-          <p v-if="district.source==='national'">지형은 약 30m 간격에서 보간하고, 해수면 아래는 0m로 처리합니다. © OpenStreetMap contributors · 건물이 누락될 수 있습니다. 높이는 등록값, 층당 3.2m, 미상 6m 순으로 표시합니다.</p>
+          <button class="primary" @click="run" :disabled="busy||noLand">{{busy?'계산 중…':compared?'두 조건 계산':'다시 계산'}}</button>
+          <p>{{district.source==='practice'?'수림동 합성 지형':national?'Mapzen · Copernicus 지형 · '+district.built+' 변환':'브이월드 지형 L'+district.level}}<br>표고차 {{range}} m / 4 m 계산 격자<br>{{national?buildings:'건물 외곽 '+district.buildings.length.toLocaleString('ko-KR')+'개'}}</p>
+          <template v-if="national">
+            <p>약 30m 간격의 지형을 보간합니다. 표고 0m 이하 칸은 저지대도 계산에서 제외하고 물이 빠져나가는 경계로 봅니다. 조석·해일은 반영하지 않습니다.</p>
+            <p>© OpenStreetMap contributors · 건물이 누락될 수 있습니다. 높이는 등록값, 층당 3.2m, 미상 6m 순으로 표시합니다.</p>
+          </template>
           <p v-else-if="district.buildings.length">층당 3.2m로 높이를 추정합니다. 화면에서 건물을 숨겨도 빗물은 외곽을 따라 흐릅니다.</p>
           <p v-else>조회된 건물이 없어 지형만으로 계산했습니다.</p>
           <a :href="chart?'./guides/spatial-analysis/#rain-depth':timeMode?'./guides/spatial-analysis/#rain-time':'./guides/spatial-analysis/#rainfall'" target="_blank" rel="noopener">계산 방법과 한계</a>
@@ -246,7 +256,7 @@ onBeforeUnmount(()=>{
       <div v-if="!compared&&!timeMode&&!openCell" class="north"><span>320 m × 320 m</span></div>
     </div>
     <div class="deck">
-      <div v-if="warning" role="alert">{{warning}}</div>
+      <div v-if="warning||noLand" role="alert">{{warning||'표고 0m를 넘는 건물 밖 지면이 없습니다. 다른 지역을 선택하세요.'}}</div>
       <div v-else-if="!current" role="status">{{busy?'빗물의 흐름을 계산하고 있습니다.':compared?'같은 지형에서 비교하려면 두 조건 계산을 누르세요.':'조건이 바뀌었습니다. 다시 계산을 누르세요.'}}</div>
       <FloodTiming v-else-if="timeMode&&timing&&bands" :timing="timing" :bands="bands" :paired="compared"
         v-model:mode="timeMode" v-model:plan-b="timeB" v-model:only-end="onlyEnd" @close="toggleTime"/>
@@ -279,7 +289,7 @@ onBeforeUnmount(()=>{
         <span v-if="!timeMode&&layer==='change'">B − A · 공통 침수 구역은 수심 차이 1cm 기준입니다.</span>
         <span v-else-if="horton">강우 {{selected.rain}} mm/h ({{selected.duration}}분), 배수 {{selected.loss}} mm/h · 투수 {{selected.pervious}}%<template v-if="!timeMode&&current?.infiltrated!==undefined"> · 누적 침투 {{current.infiltrated.toFixed(1)}} m³</template></span>
         <span v-else>강우 {{selected.rain}} mm/h ({{selected.duration}}분), 배수·침투 {{selected.loss}} mm/h{{compared||timeMode?'':', 이후 60분 관찰'}}</span>
-        <strong>가상 실험입니다. 재난 예보나 대피 판단에 쓰지 마세요.</strong>
+        <strong><template v-if="coast">표고 0m 이하 제외 · 조석·해일 미반영. </template>가상 실험입니다. 재난 예보나 대피 판단에 쓰지 마세요.</strong>
       </div>
     </div>
   </section>

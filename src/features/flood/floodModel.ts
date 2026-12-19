@@ -2,6 +2,12 @@ import {xy,type XY} from '../../core/geo'
 import {streetBox,type Building} from '../street/streetData'
 
 export const side=80,spacing=4,half=side*spacing/2
+// blocked는 일반 지면 0, 지붕 1, 전국 지형의 표고 0m 이하 2로 구분한다.
+export const offshore=2
+export const excludedLabel='표고 0m 이하 · 계산 제외'
+export function buildingStatus(count:number,buildError=false){
+  return buildError?'건물 자료 확인 실패':count?'건물 외곽 '+count.toLocaleString('ko-KR')+'개':'등록 건물 없음'
+}
 export type Basin={size:number,ground:Float64Array,blocked:Uint8Array}
 // 투수 면적을 지정하면 loss는 배수만 뜻한다. 미지정 시 기존 배수·침투 합산 방식을 쓴다.
 export type Conditions={rain:number,duration:number,loss:number,pervious?:number}
@@ -46,7 +52,7 @@ export function terrainPoints(center:XY){
 }
 
 // 건물과 같은 미터 좌표계에서 격자 중심을 검사한다. 안뜰은 짝수·홀수 규칙으로 제외한다.
-export function basin(heights:Float64Array,buildings:Building[]):Basin{
+export function basin(heights:Float64Array,buildings:Building[],excludeSea=false):Basin{
   if(heights.length!==(side+1)**2||heights.some(v=>!Number.isFinite(v)||v< -500||v>4000))
     throw Error('지형 높이가 비어 있거나 범위를 벗어났습니다. 위치를 옮겨 다시 시도하세요.')
   const ground=new Float64Array(side*side),blocked=new Uint8Array(ground.length)
@@ -73,6 +79,8 @@ export function basin(heights:Float64Array,buildings:Building[]):Basin{
       }
     }
   }
+  // 해수면으로 잘린 표고는 지붕과 겹쳐도 강우나 지표 저류의 대상이 아니다.
+  if(excludeSea)for(let i=0;i<ground.length;i++)if(ground[i]<=0)blocked[i]=offshore
   return {size:side,ground,blocked}
 }
 
@@ -92,7 +100,7 @@ export function simulate({size:n,ground,blocked}:Basin,{rain,duration,loss,pervi
   if(![90,120,180].includes(until)||until<duration+60||![30,60,120].includes(duration)||!Number.isFinite(rain)||rain<0||rain>200||
     (pervious!==undefined&&(!Number.isFinite(pervious)||pervious<0||pervious>100))||
     !Number.isFinite(loss)||loss<0||loss>100||!Number.isInteger(n)||n<2||n>side||
-    ground.length!==n*n||blocked.length!==n*n||ground.some(v=>!Number.isFinite(v)))
+    ground.length!==n*n||blocked.length!==n*n||blocked.some(v=>v>offshore)||ground.some(v=>!Number.isFinite(v)))
     throw Error('강우·배수·투수 조건 또는 지형 범위를 확인하세요.')
   const cells=n*n,dt=5,area=spacing**2
   const supply=new Float64Array(cells)
@@ -104,15 +112,26 @@ export function simulate({size:n,ground,blocked}:Basin,{rain,duration,loss,pervi
   for(let k=0;k<queue.length;k++){
     const i=queue[k]
     for(const j of [i%n?i-1:-1,(i+1)%n?i+1:-1,i-n,i+n]){
-      if(j>=0&&j<cells&&owner[j]<0){owner[j]=owner[i];queue.push(j)}
+      if(j>=0&&j<cells&&blocked[j]!==offshore&&owner[j]<0){owner[j]=owner[i];queue.push(j)}
     }
   }
-  for(const i of owner)supply[i]+=rain*dt/3600000
+  // 사방이 바다로 막혀 육지로 빠져나갈 수 없는 지붕의 강우는 곧바로 외부 유출로 집계한다.
+  const drop=rain*dt/3600000
+  let direct=0
+  for(let i=0;i<cells;i++){
+    if(owner[i]>=0)supply[owner[i]]+=drop
+    else if(blocked[i]===1)direct+=drop
+  }
   const edges:number[]=[],exits:number[]=[]
   for(const i of open){
     if((i+1)%n&&!blocked[i+1])edges.push(i,i+1)
     if(i+n<cells&&!blocked[i+n])edges.push(i,i+n)
-    // 경계 쪽으로 지형이 내려가는 경우에만 열린 출구를 둔다.
+    // 바다에 닿는 각 변을 열린 경계로 센다. 바다에서 육지 방향으로 물이 들어오지는 않는다.
+    if(i%n&&blocked[i-1]===offshore)exits.push(i)
+    if((i+1)%n&&blocked[i+1]===offshore)exits.push(i)
+    if(i>=n&&blocked[i-n]===offshore)exits.push(i)
+    if(i+n<cells&&blocked[i+n]===offshore)exits.push(i)
+    // 영역 외곽은 경계 쪽으로 지형이 내려가는 경우에만 출구를 둔다.
     if(!(i%n)&&ground[i]<ground[i+1])exits.push(i)
     if(!((i+1)%n)&&ground[i]<ground[i-1])exits.push(i)
     if(i<n&&ground[i]<ground[i+n])exits.push(i)
@@ -130,6 +149,7 @@ export function simulate({size:n,ground,blocked}:Basin,{rain,duration,loss,pervi
       frames.push({depth,area:wet*area,max,infiltrated:pervious===undefined?undefined:infiltrated*area})
     }
     if(sec===until*60)break
+    if(sec<duration*60)outflow+=direct
     const potential=pervious?capacity(sec,dt,pervious):0
     for(const i of open){
       if(sec<duration*60)h[i]+=supply[i]

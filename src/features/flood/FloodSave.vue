@@ -29,7 +29,11 @@ async function save(kind:'grid'|'timeline'|'timing'){
       if(!box.value||props.result!==result)return
       const bytes=floodPackage(sql,district,result,index,time)
       file=new Blob([new Uint8Array(bytes)],{type:'application/geopackage+sqlite3'})
-    }else file=new Blob(['\uFEFF',(kind==='timing'?timingCSV:floodCSV)(result,district.source,time)],{type:'text/csv;charset=utf-8'})
+    }else{
+      const info={built:district.built,count:district.buildings.length,buildError:district.buildError}
+      const csv=(kind==='timing'?timingCSV:floodCSV)(result,district.source,time,info)
+      file=new Blob(['\uFEFF',csv],{type:'text/csv;charset=utf-8'})
+    }
     if(!box.value||props.result!==result)return
     const link=document.createElement('a')
     link.download=grid?'flood-practice-'+index*2+'min.gpkg':'flood-'+district.source+'-'+kind+'.csv'

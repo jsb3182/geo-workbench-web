@@ -2,15 +2,20 @@ import type {SqlJsStatic} from 'sql.js'
 import Papa from 'papaparse'
 import {floodTiming,intervals,timingBands,timingLabels,type Timing} from './floodTiming'
 import {schema,binary} from '../snap/gpkgExport'
-import {infiltrationModel,side,spacing,half,wetDepth,changeLabels,wetChange,changeAreas,type Result,type District} from './floodModel'
+import {buildingStatus,excludedLabel,infiltrationModel,side,spacing,half,wetDepth,changeLabels,wetChange,changeAreas,type Result,type District} from './floodModel'
 
 const warning='가상 실험 · 재난 예보와 대피 판단에 사용 금지 · 하수관망과 외부 유입 미반영'
 const headers=['경과 시간 (분)','A 면적 (m²)','B 면적 (m²)','면적 차이 B-A (m²)','A 최대 수심 (cm)','B 최대 수심 (cm)','최대 수심 차이 B-A (cm)',
   'A 강우 (mm/h)','A 지속 (분)','A 배수·침투 (mm/h)','B 강우 (mm/h)','B 지속 (분)','B 배수·침투 (mm/h)',
   '격자 (m)','면적 기준 (cm 이상)','지형 출처','저장 시각 (UTC)','해석 주의',
   'B만 침수 (m²)','A만 침수 (m²)','모두 침수 (m²)','모두 침수 중 1cm 이상 깊어짐 (m²)','모두 침수 중 1cm 이상 얕아짐 (m²)','모두 침수 중 차이 1cm 미만 (m²)']
-function terrainName(source:District['source']){
-  if(source==='national')return 'Mapzen 지형 · © OpenStreetMap contributors · 보간 모의 계산'
+type SourceInfo={built?:string,count:number,buildError?:boolean}
+function terrainName(source:District['source'],info?:SourceInfo){
+  if(source==='national'){
+    const built=info?.built&&/^\d{4}-\d{2}-\d{2}$/.test(info.built)?info.built+' 변환':'변환일 미확인'
+    const status=info&&Number.isSafeInteger(info.count)&&info.count>=0?buildingStatus(info.count,info.buildError):'건물 상태 미확인'
+    return 'Mapzen · Copernicus 지형 보간 · © OpenStreetMap contributors · '+built+' · '+status+' · '+excludedLabel+' · 조석·해일 미반영'
+  }
   return source==='practice'?'수림동 합성 지형':'국토교통부 브이월드 기반 모의 계산'
 }
 function timelineHeaders(run:Result){
@@ -18,9 +23,9 @@ function timelineHeaders(run:Result){
   return [...headers.map(h=>h.replace('배수·침투','배수')),
     'A 투수 면적 (%)','B 투수 면적 (%)','A 누적 침투량 (m³)','B 누적 침투량 (m³)','침투 모형']
 }
-function summary(run:Result,source:District['source'],time:string){
+function summary(run:Result,source:District['source'],time:string,info?:SourceInfo){
   const {a,b,frames,comparison}=run
-  const origin=terrainName(source)
+  const origin=terrainName(source,info)
   return frames.map((f,i)=>{
     const g=comparison?.[i]
     const x=g?changeAreas(f.depth,g.depth):undefined
@@ -34,12 +39,13 @@ function summary(run:Result,source:District['source'],time:string){
 function cm(m:number){return m===wetDepth?1:Number((m*100).toPrecision(8))}
 
 // 지역명·검색어·좌표·원본 도형을 받지 않는다.
-export function floodCSV(run:Result,source:District['source'],time:string){
-  return Papa.unparse([timelineHeaders(run),...summary(run,source,time)])
+export function floodCSV(run:Result,source:District['source'],time:string,info?:SourceInfo){
+  return Papa.unparse([timelineHeaders(run),...summary(run,source,time,info)])
 }
 
 // 각 지도별 면적을 따로 읽는다. 종료 시 침수는 해당 구간 전체의 일부다.
-export function timingCSV(run:Result,source:District['source'],time:string){
+export function timingCSV(run:Result,source:District['source'],time:string,info?:SourceInfo){
+  const origin=terrainName(source,info)
   const rows:(string|number)[][]=[
     ['조건','지도','구간 (분)','침수 면적 (m²)','종료 시 침수 면적 (m²)','모의 시간 (분)','강우 (mm/h)','지속 (분)',
       '배수·침투 (mm/h)','격자 (m)','면적 기준 (cm 이상)','지형 출처','저장 시각 (UTC)','집계 방법','해석 주의']
@@ -54,7 +60,7 @@ export function timingCSV(run:Result,source:District['source'],time:string){
     for(const mode of ['first','duration'] as const){
       const {areas,endAreas}=timingBands(t,mode)
       intervals.forEach((bin,i)=>rows.push([name,timingLabels[mode],bin,areas[i],endAreas[i],t.minutes,
-        plan.rain,plan.duration,plan.loss,spacing,1,terrainName(source),time,
+        plan.rain,plan.duration,plan.loss,spacing,1,origin,time,
         '2분 간격 · 각 구간 시작 수심으로 누적 · 마지막 기록 이후 제외',warning,...extra]))
     }
   }
