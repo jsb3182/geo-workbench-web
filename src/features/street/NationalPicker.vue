@@ -163,6 +163,7 @@ onBeforeUnmount(()=>{resize.disconnect();controller.abort()})
         <a v-if="state==='error'" href="https://geo-workbench-33r.pages.dev/#terrain" target="_blank" rel="noopener noreferrer">운영 사이트에서 열기 · </a>
         <a href="guides/spatial-analysis/#national" target="_blank" rel="noopener noreferrer">이용 안내</a> ·
         <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" target="_blank" rel="noopener noreferrer">지형 Mapzen</a>
+        · <a href="guides/spatial-analysis/#copernicus" target="_blank" rel="noopener noreferrer">Copernicus</a>
         · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a>
       </div>
     </div>

@@ -38,6 +38,13 @@ async function select(page:Page,simulation=true){
 test('브이월드와 인증키 없이 전국 거리부터 같은 위치의 침수 실험까지 연다',async({page})=>{
   const {paths,calls}=await maps(page)
   await page.goto('./#terrain')
+  const picker=page.locator('.national-select')
+  await picker.getByLabel('시도 및 섬 선택').selectOption('경북 울릉 도동')
+  await expect(picker.getByLabel('경도',{exact:true})).toHaveValue('130.9057')
+  await picker.getByRole('button',{name:'선택 위치 확대'}).click()
+  await expect(picker.getByRole('button',{name:'전국',exact:true})).toBeEnabled()
+  await picker.getByLabel('경도',{exact:true}).fill('0')
+  await expect(picker.getByRole('button',{name:'3D 거리 보기'})).toBeDisabled()
   await select(page,false)
   const modal=page.locator('dialog.street-dialog')
   await expect(modal.locator('.source')).toContainText('건물 1개',{timeout:15000})
@@ -68,6 +75,24 @@ for(const problem of ['terrain','buildings','empty'] as const){
     }
   })
 }
+test('브이월드 인증키가 있어도 3D 엔진이 중단되면 침수 화면에서 독립 지형으로 복구한다',async({page,baseURL})=>{
+  test.setTimeout(45000)
+  const origin='https://geo-workbench-33r.pages.dev'
+  await page.context().route('**/*',async route=>{
+    const url=new URL(route.request().url())
+    if(url.origin!==origin)return route.abort()
+    if(url.pathname.startsWith('/roads/'))return route.abort()
+    return route.fulfill({response:await page.request.get(new URL(url.pathname,baseURL!).href)})
+  })
+  const {paths}=await maps(page)
+  await page.route('**/map-config',route=>route.fulfill({json:{key:crypto.randomUUID()}}))
+  await page.goto(origin+'/#flood')
+  await expect(page.getByLabel('전국 지형도')).toBeVisible({timeout:28000})
+  await select(page)
+  await expect(page.locator('dialog.street-dialog').getByTestId('wet')).toBeVisible({timeout:12000})
+  expect(paths).toContain('terrain/508-150.bin')
+  await expect(page.locator('iframe.vworld')).toHaveCount(0)
+})
 test('브이월드 3D 초기화가 끊기면 전국 지형을 선택할 수 있다',async({page})=>{
   test.skip(process.env.TEST_DEMO!=='1','정적 배포판')
   await page.route('**/map-config',route=>route.fulfill({json:{key:crypto.randomUUID()}}))

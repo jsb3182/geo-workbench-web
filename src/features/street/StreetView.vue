@@ -132,7 +132,7 @@ async function openNational(point:XY,simulation:boolean){
     const data=await nationalTiles(points,controller.signal)
     if(closed)return
     const terrain={heights:data.heights,level:0}
-    area.value={...data,source:'national',level:0,field:basin(data.heights,data.buildings)}
+    area.value={...data,source:'national',level:0,field:basin(data.heights,data.buildings,true)}
     const regionName=Object.entries(streets).find(([,p])=>p[0]===point[0]&&p[1]===point[1])?.[0]
     current.value={label:regionName||'선택 지점',point}
     if(simulation){experiment();return}
@@ -293,9 +293,9 @@ onBeforeUnmount(()=>{closed=true;request?.abort();model?.dispose();dialog.value?
         </div>
         <div v-if="available" class="panel source">
           <strong>{{cached?'통합건물 캐시':source?current.label:'수림동 가상 거리'}}</strong>
-          <span v-if="source">{{source}}</span>
+          <span v-if="source">{{national&&area&&!area.buildings.length?details:source}}</span>
           <span v-if="source">{{terrainLabel}}</span>
-          <span v-if="source">{{details}}</span>
+          <span v-if="source&&(!national||area?.buildings.length)">{{details}}</span>
           <span>{{tool==='route'?'직접 그린 통학로':walking?'가상 보행':'보행 공간 부족'}}</span>
         </div>
       </div>
@@ -304,7 +304,7 @@ onBeforeUnmount(()=>{closed=true;request?.abort();model?.dispose();dialog.value?
           <button v-for="layer in backdrops" :key="layer" :aria-pressed="background===layer" @click="changeMap(layer)">{{layer}}</button>
           <button :disabled="!model?.hasBuildings" aria-label="건물 표시" :aria-pressed="visible&&model?.hasBuildings" @click="visible=!visible;model?.buildings(visible)"><Building2/>건물</button>
         </div>
-        <small>{{national?'Mapzen · © OpenStreetMap contributors · '+area?.built:cached?'국토교통부 GIS건물통합정보 · GeoWebCache':'국토교통부 브이월드'}}</small>
+        <small>{{national?'Mapzen · Copernicus · © OpenStreetMap contributors · '+area?.built:cached?'국토교통부 GIS건물통합정보 · GeoWebCache':'국토교통부 브이월드'}}</small>
         <span v-if="mapNotice" class="panel notice-text" role="status">{{mapNotice}}</span>
       </div>
       <p v-if="available&&warning" class="panel cache-warning" role="alert">{{warning}}<button aria-label="오류 닫기" @click="warning=''"><X/></button></p>
