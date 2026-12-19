@@ -52,7 +52,7 @@ async function save(kind:'grid'|'timeline'|'timing'){
         <button :disabled="saving" @click="save('grid')">현재 격자 GeoPackage</button>
         <p>{{index*2}}분의 격자에 실험 전체의 침수 시간과 횟수를 담습니다. 시간표도 함께 저장합니다.</p>
       </template>
-      <p v-else>브이월드 기반 실험은 위치와 원본 지형·건물을 제외한 시간별 집계만 저장합니다.</p>
+      <p v-else>{{district.source==='national'?'전국 지형':'브이월드'}} 기반 실험은 위치와 원본 지형·건물을 제외한 시간별 집계만 저장합니다.</p>
       <p v-if="failed" role="alert">파일을 저장하지 못했습니다. 다시 시도하세요.</p>
     </div>
   </div>

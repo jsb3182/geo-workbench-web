@@ -4,6 +4,11 @@
 .viewport:active{cursor:grabbing}
 .viewport.drawing{cursor:crosshair}
 .scene-frame{position:absolute;inset:0}
+.national-select{position:absolute;inset:0;display:flex;flex-direction:column;background:var(--paper);color:var(--ink)}
+.national-top{display:flex;align-items:center;gap:var(--space-4);padding:var(--space-2) var(--space-4);border-bottom:1px solid var(--line)}
+.national-top strong{font-size:var(--type-16);flex:1}
+.national-select>p{padding:var(--space-3);margin:0;background:var(--selected);color:var(--ink)}
+@media(max-width:520px){.national-top{gap:var(--space-2);padding:var(--space-2)}.national-top strong{font-size:var(--type-14)}}
 .dataset{display:block;margin-top:var(--space-3)}
 .cache-open,.cache-warning{display:flex;align-items:center;gap:var(--space-2)}
 .cache-open{padding:var(--space-3) 0;margin:var(--space-3) 0;border-block:1px solid var(--edge);flex-wrap:wrap}

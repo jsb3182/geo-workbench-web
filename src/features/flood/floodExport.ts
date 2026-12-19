@@ -10,6 +10,7 @@ const headers=['경과 시간 (분)','A 면적 (m²)','B 면적 (m²)','면적 �
   '격자 (m)','면적 기준 (cm 이상)','지형 출처','저장 시각 (UTC)','해석 주의',
   'B만 침수 (m²)','A만 침수 (m²)','모두 침수 (m²)','모두 침수 중 1cm 이상 깊어짐 (m²)','모두 침수 중 1cm 이상 얕아짐 (m²)','모두 침수 중 차이 1cm 미만 (m²)']
 function terrainName(source:District['source']){
+  if(source==='national')return 'Mapzen 지형 · © OpenStreetMap contributors · 보간 모의 계산'
   return source==='practice'?'수림동 합성 지형':'국토교통부 브이월드 기반 모의 계산'
 }
 function timelineHeaders(run:Result){

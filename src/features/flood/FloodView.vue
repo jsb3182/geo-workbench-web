@@ -189,7 +189,7 @@ onBeforeUnmount(()=>{
   <section class="basin" aria-label="지형 침수 시뮬레이션">
     <div class="top">
       <button @click="emit('close')"><ArrowLeft/>지도 복귀</button>
-      <strong :title="label">{{label}} 침수 실험</strong>
+      <strong :title="label">{{label}} 침수 실험<template v-if="district.source==='national'&&!district.buildings.length"> · {{district.buildError?'건물 자료 확인 실패':'등록 건물 없음'}} · 지형만 반영</template></strong>
       <FloodSave :district="district" :result="result" :index="index" @stop="stop"/>
       <button @click="emit('choose')"><MapPinned/>다른 지역</button>
     </div>
@@ -223,8 +223,9 @@ onBeforeUnmount(()=>{
             <button v-if="!compared" @click="compare(true)">토양 침투 비교</button>
           </div>
           <button class="primary" @click="run" :disabled="busy">{{busy?'계산 중…':compared?'두 조건 계산':'다시 계산'}}</button>
-          <p>{{district.source==='practice'?'수림동 합성 지형':'브이월드 지형 L'+district.level}}<br>표고차 {{range}} m / 4 m 계산 격자<br>건물 외곽 {{district.buildings.length.toLocaleString('ko-KR')}}개</p>
-          <p v-if="district.buildings.length">층당 3.2m로 높이를 추정합니다. 화면에서 건물을 숨겨도 빗물은 외곽을 따라 흐릅니다.</p>
+          <p>{{district.source==='practice'?'수림동 합성 지형':district.source==='national'?'Mapzen 지형 · '+district.built+' 변환':'브이월드 지형 L'+district.level}}<br>표고차 {{range}} m / 4 m 계산 격자<br>건물 외곽 {{district.buildings.length.toLocaleString('ko-KR')}}개</p>
+          <p v-if="district.source==='national'">지형은 약 30m 간격에서 보간하고, 해수면 아래는 0m로 처리합니다. © OpenStreetMap contributors · 건물이 누락될 수 있습니다. 높이는 등록값, 층당 3.2m, 미상 6m 순으로 표시합니다.</p>
+          <p v-else-if="district.buildings.length">층당 3.2m로 높이를 추정합니다. 화면에서 건물을 숨겨도 빗물은 외곽을 따라 흐릅니다.</p>
           <p v-else>조회된 건물이 없어 지형만으로 계산했습니다.</p>
           <a :href="chart?'./guides/spatial-analysis/#rain-depth':timeMode?'./guides/spatial-analysis/#rain-time':'./guides/spatial-analysis/#rainfall'" target="_blank" rel="noopener">계산 방법과 한계</a>
         </div>

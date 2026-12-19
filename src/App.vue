@@ -577,6 +577,7 @@ onMounted(async()=>{
       <div class="switch dimension" role="group" aria-label="지도 차원">
         <button :class="{active:!three}" :aria-pressed="!three" @click="three=false">2D</button>
         <button :class="{active:three}" :aria-pressed="three" @click="three=true">3D</button>
+        <button title="브이월드 없이 3D 거리 및 침수 실험 열기" @click="view?.national()">전국 지형</button>
       </div>
       <div class="switch" role="group" aria-label="배경지도"><button v-for="m in modes" @click="changeMode(m)" :aria-pressed="m===mode" :class="{active:m===mode}">{{m}}</button></div>
     </div>
