@@ -116,3 +116,20 @@ test('축척과 크기가 바뀌면 새 화면을 사용하고 꺼진 도형은 
   expect(calls).toHaveLength(5)
   await expect(overlays(page)).toHaveCount(0)
 })
+
+test('행정경계는 면과 지적도 위에 그리며 선택 순서와 재선택에 영향받지 않는다',async({page})=>{
+  const calls=await setup(page)
+  const stack=()=>overlays(page).evaluateAll(images=>images.map(image=>
+    new URL((image as HTMLImageElement).src).searchParams.get('layers')))
+  const names=['시군구','연속지적도','읍면동','건물','시도','도시지역']
+  for(const name of names)await item(page,name).check()
+  const expected=['lt_c_uq111','lt_c_spbd','lp_pa_cbnd_bonbun,lp_pa_cbnd_bubun','lt_c_ademd','lt_c_adsigg','lt_c_adsido']
+  await expect.poll(stack).toEqual(expected)
+  await expect.poll(()=>calls.length).toBe(names.length)
+  await item(page,'건물').uncheck()
+  await expect.poll(stack).toEqual(expected.filter(layer=>layer!=='lt_c_spbd'))
+  await item(page,'건물').check()
+  await expect.poll(stack).toEqual(expected)
+  await button(page,'모두 끄기').click()
+  await expect(overlays(page)).toHaveCount(0)
+})
