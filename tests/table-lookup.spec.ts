@@ -17,7 +17,11 @@ async function enter(page:Page,baseURL?:string){
       records.push(key)
       const pnu=address?'990001010010004'+key.match(/\d+$/)![0].padStart(4,'0'):key.slice('pnu:=:'.length)
       const f={type:'Feature',properties:{pnu},geometry:{type:'Polygon',coordinates:[[[127,38],[127.01,38],[127.01,38.01],[127,38]]]}}
-      const response=key.includes('미등록')?{status:'NOT_FOUND'}:key.includes('거절')?{status:'ERROR'}:
+      const code=key.includes('한도길')?'OVER_REQUEST_LIMIT':key.includes('인증로')?'INCORRECT_KEY':
+        key.includes('장애로')?31:key.includes('끊긴길')?'offline':''
+      const response=code&&records.filter(v=>v===key).length===1?
+        (code==='offline'?null:{status:'ERROR',error:{code,text:'외부응답원문'}}):
+        key.includes('미등록')?{status:'NOT_FOUND'}:key.includes('거절')?{status:'ERROR'}:
         address?{status:'OK',refined:{text:key,structure:{level4LC:pnu}},result:{point:{x:127,y:38}}}:
         {status:'OK',record:{total:pnu.endsWith('0020')?2:1},result:{featureCollection:{features:[f]}}}
       const wait=key.includes('지연')||key==='pnu:=:9900010100100040002'?'window.onmessage=()=>':''
@@ -273,15 +277,104 @@ test('PNU 조회가 공용 키 20번째 요청에서 다음 페이지를 중단�
   const work=page.getByRole('region',{name:'일괄 조회 진행'})
   await expect(work).toContainText('완료 19행',{timeout:15000})
   await expect(work).toContainText('다음 21행')
+  await work.getByRole('button',{name:'키 설정 열기'}).click()
+  await expect(page.locator('.key-usage')).toContainText('공간자료 20회')
+  await expect(page.locator('.key-usage')).toContainText('잔여 0회')
   expect(await calls(page)).toHaveLength(20)
 })
 test('공용 조회 잔량 0이면 새 요청을 중단하고 미완료 행을 실패로 기록하지 않는다',async()=>{
   const {lookup,BatchPause}=await import('../src/features/table/tableLookup')
-  const {publicQueries}=await import('../src/api/vworld')
+  const {publicUsage}=await import('../src/api/vworld')
   const row={line:2,cells:[],values:{}}
-  publicQueries.value=20
+  publicUsage.value.address=20
   try{
     const run=lookup({real:true,kind:'ROAD',token:'',shared:true,current:()=>true,local:async()=>{throw Error('호출 금지')}})
     await expect(run('points',row,'수림로 1','수림로 1','')).rejects.toBeInstanceOf(BatchPause)
-  }finally{publicQueries.value=0}
+  }finally{publicUsage.value.address=0}
+})
+
+for(const [name,expected] of [['한도길','브이월드 서비스 이용 한도'],['인증로','인증키와 허용 도메인'],['장애로','서비스 오류'],['끊긴길','연결 상태']] as const){
+  test(name+' 오류는 전송을 멈추고 재동의 후 미완료 행부터 이어간다',async({page,baseURL})=>{
+    await enter(page,baseURL)
+    const list=['가상로 1',name+' 2','가상로 3']
+    await put(page,['주소',...list].join('\n'))
+    const consent=page.getByLabel('브이월드 전송 동의')
+    await consent.check()
+    await click(page,'일괄 지오코딩')
+    const work=page.getByRole('region',{name:'일괄 조회 진행'})
+    await expect(work).toContainText('완료 1행 · 남은 2행 · 다음 3행')
+    await expect(work).toContainText(expected)
+    await expect(page.locator('body')).not.toContainText('외부응답원문')
+    await expect(consent).not.toBeChecked()
+    expect(await calls(page)).toEqual(list.slice(0,2))
+    await expect(page.locator('.usage')).toContainText('잔여 18회')
+    const resume=work.getByRole('button',{name:'남은 행 이어서 조회'})
+    await expect(resume).toBeDisabled()
+    await consent.check()
+    await resume.click()
+    await expect(page.getByRole('group',{name:'처리 상태'})).toContainText('성공 3')
+    expect(await calls(page)).toEqual([list[0],list[1],list[1],list[2]])
+    await expect(page.locator('.usage')).toContainText('잔여 16회')
+  })
+}
+
+test('첫 공용 키 연결 실패 후 재시도는 새로고침 없이 복구하고 입력한 개인 키를 보호한다',async({page,baseURL})=>{
+  const origin='https://geo-workbench-33r.pages.dev',key=crypto.randomUUID()
+  let attempts=0
+  await page.route('**/*',async r=>{
+    const url=new URL(r.request().url())
+    if(url.origin!==origin||url.search||r.request().method()!=='GET')return r.abort()
+    if(url.pathname==='/map-config'){
+      expect(r.request().headers()['x-map-client']).toBe('geo-workbench')
+      return ++attempts<3?r.fulfill({status:503}):r.fulfill({json:{key}})
+    }
+    return r.fulfill({response:await page.request.get(new URL('.'+url.pathname,baseURL!).href)})
+  })
+  await page.goto(origin+'/#batch')
+  await click(page,'브이월드 키 설정')
+  const retry=page.getByRole('button',{name:'공용 키 다시 연결'})
+  const field=page.getByLabel('인증키',{exact:true})
+  await field.fill(crypto.randomUUID())
+  await expect(retry).toBeDisabled()
+  await field.clear()
+  await retry.click()
+  await expect(page.locator('.settings')).toContainText('공용 키를 불러오지 못했습니다')
+  await retry.click()
+  await expect(page.locator('.settings')).toBeHidden()
+  await click(page,'브이월드 키 설정')
+  await expect(page.locator('.settings')).toContainText('잔여 20회')
+  expect(attempts).toBe(3)
+  expect(await page.evaluate(()=>JSON.stringify([localStorage,sessionStorage]))).not.toContain(key)
+})
+
+test('공용 조회 내역에서 완료·중복·장애와 개인 키 전환 후 사용량을 구분한다',async({page,baseURL})=>{
+  await page.setViewportSize({width:360,height:640})
+  const shared=await enter(page,baseURL)
+  await put(page,'주소\n가상로 1\n가상로 1\n장애로 2\n다음길 3')
+  const consent=page.getByLabel('브이월드 전송 동의')
+  await consent.check()
+  await click(page,'일괄 지오코딩')
+  const work=page.getByRole('region',{name:'일괄 조회 진행'})
+  await expect(work).toContainText('완료 2행')
+  await expect(page.locator('.usage')).toContainText('잔여 18회')
+  await work.getByRole('button',{name:'키 설정 열기'}).click({timeout:2500})
+  const details=page.getByRole('group',{name:'공용 키 사용 내역'})
+  await expect(details).toContainText('주소 2회')
+  await expect(details).toContainText('공간자료 0회')
+  await expect(details).toContainText('잔여 18회')
+  await expect(details).not.toContainText('가상로')
+  expect(await page.locator('.settings').evaluate(e=>e.scrollWidth-e.clientWidth)).toBe(0)
+  const privateKey=crypto.randomUUID()
+  await page.getByLabel('인증키',{exact:true}).fill(privateKey)
+  await click(page,'적용')
+  await expect(work).toContainText('다음 4행')
+  await consent.check()
+  await click(page,'남은 행 이어서 조회')
+  await expect(work).toBeHidden()
+  await expect(page.getByRole('group',{name:'처리 상태'})).toContainText('성공 3')
+  expect(await calls(page)).toEqual(['가상로 1','장애로 2','장애로 2','다음길 3'])
+  await click(page,'브이월드 키 설정')
+  await expect(details).toContainText('잔여 18회')
+  const stored=await page.evaluate(()=>JSON.stringify([localStorage,sessionStorage]))
+  for(const part of [shared!,privateKey,'가상로','장애로'])expect(stored).not.toContain(part)
 })

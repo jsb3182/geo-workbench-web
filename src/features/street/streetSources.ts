@@ -1,18 +1,25 @@
 import type {Feature} from 'geojson'
 import {xy,type XY} from '../../core/geo'
 import {streetBox,toBuildings} from './streetData'
-import {buildingWfs,dataLookup} from '../../api/vworld'
+import {VWorldPause,buildingWfs,dataLookup} from '../../api/vworld'
+
+function fallback<T>(value:T){
+  return (error:unknown)=>{
+    if(error instanceof VWorldPause)throw error
+    return value
+  }
+}
 
 // 한 화면에는 한 자료의 경계만 쓴다. 두 레이어를 겹쳐 그리거나 다른 건물의 높이를 붙이지 않는다.
 export async function streetBuildings(token:string,center:XY,integrated:boolean,lookup=dataLookup){
   const filter={geomFilter:streetBox(center)}
   let layer:'LT_C_SPBD'|'LT_C_BLDGINFO'=integrated?'LT_C_BLDGINFO':'LT_C_SPBD'
-  const wfs=integrated&&token?await buildingWfs(token,filter.geomFilter).catch(()=>null):null
+  const wfs=integrated&&token?await buildingWfs(token,filter.geomFilter).catch(fallback(null)):null
   const limit='건물 수가 조회 한도에 도달했습니다. 위치를 조금 옮겨 주세요.'
   if(wfs?.limited)throw Error(limit)
   let rows=wfs?.features??[]
   const viaWfs=rows.length>0
-  if(integrated&&!viaWfs)rows=await lookup(token,layer,filter,1000).catch(()=>[])
+  if(integrated&&!viaWfs)rows=await lookup(token,layer,filter,1000).catch(fallback([]))
   if(!rows.length){
     layer='LT_C_SPBD'
     rows=await lookup(token,layer,filter,1000)

@@ -1,6 +1,6 @@
 import type {Feature} from 'geojson'
 import {feature} from '../../core/geo'
-import {addressLookup,AddressNotFound,dataLookup,publicRemaining} from '../../api/vworld'
+import {VWorldPause,addressLookup,AddressNotFound,dataLookup,publicRemaining} from '../../api/vworld'
 import {lotId,normalize,pnuPattern,type Result,type Row} from './tableJoin'
 
 export type Action='points'|'online'|'join'
@@ -35,6 +35,7 @@ async function resolve(config:Config,action:'points'|'online',key:string):Promis
     if(!Number.isFinite(p.lon)||!Number.isFinite(p.lat))return fail('좌표를 확인할 수 없습니다.')
     return {status:'성공',method:config.real?'브이월드 주소':'주소 조회',reason:'',feature:feature({type:'Point',coordinates:[p.lon,p.lat]},p)}
   }catch(e){
+    if(e instanceof VWorldPause)throw new BatchPause(e.message)
     if(e instanceof BatchPause)throw e
     return e instanceof AddressNotFound||!config.real?missing('주소를 찾지 못했습니다.'):
       fail('조회 실패 · 주소 유형과 인증 상태를 확인하세요.')
