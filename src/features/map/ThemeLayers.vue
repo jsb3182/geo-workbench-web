@@ -3,7 +3,7 @@ import {computed,onBeforeUnmount,onMounted,ref,shallowRef,watch} from 'vue'
 import type {Map as MapView} from 'maplibre-gl'
 import type {ThemeCommand} from '../chat/themeCommand'
 import {MapPinned,X,ZoomIn} from 'lucide-vue-next'
-import {themes,themeFrame,themeImage,type Theme} from './themes'
+import {themes,themeStack,themeFrame,themeImage,type Theme} from './themes'
 
 const props=defineProps<{view:MapView,token:string,active:boolean}>()
 const trigger=ref<HTMLButtonElement>()
@@ -11,10 +11,9 @@ const open=ref(false),opacity=ref(90),selected=ref<string[]>([])
 const frame=shallowRef<ReturnType<typeof themeFrame>>()
 const zoom=ref(props.view.getZoom()),tilted=ref(false)
 const failed=ref<string[]>([]),loaded=ref<string[]>([])
-const enabled=computed(()=>themes.filter(t=>selected.value.includes(t.data)))
-// 면을 먼저 그려 필지선과 지번이 다른 주제도에 가리지 않게 한다.
+const enabled=computed(()=>themeStack.filter(t=>selected.value.includes(t.data)))
 const tooSmall=(t:Theme)=>zoom.value+1e-6<t.min
-const visible=computed(()=>enabled.value.filter(t=>!tooSmall(t)).reverse())
+const visible=computed(()=>enabled.value.filter(t=>!tooSmall(t)))
 const needsZoom=computed(()=>enabled.value.some(tooSmall))
 const hint=computed(()=>failed.value.length?'수신 실패':tilted.value?'기울기 해제':needsZoom.value?'확대 필요':'')
 let timer:number|undefined

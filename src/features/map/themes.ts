@@ -3,7 +3,7 @@ import {validKey} from '../../api/vworld'
 import {xy} from '../../core/geo'
 
 // 자료 추출용 코드와 화면용 WMS 이름은 서비스에 따라 다르다.
-export const themes=[
+const areas=[
   {data:'LP_PA_CBND_BUBUN',name:'연속지적도',wms:'lp_pa_cbnd_bonbun,lp_pa_cbnd_bubun',min:16},
   {data:'LT_C_SPBD',name:'건물',wms:'lt_c_spbd',min:16},
   {data:'LT_C_UQ111',name:'도시지역',wms:'lt_c_uq111',min:10},
@@ -12,10 +12,15 @@ export const themes=[
   {data:'LT_C_UQ114',name:'자연환경보전지역',wms:'lt_c_uq114',min:10},
   {data:'LT_C_UPISUQ161',name:'지구단위계획',wms:'lt_c_upisuq161',min:10},
   {data:'LT_C_UD801',name:'개발제한구역',wms:'lt_c_ud801',min:10},
+] as const
+const boundaries=[
   {data:'LT_C_ADSIDO_INFO',name:'시도',wms:'lt_c_adsido',min:6},
   {data:'LT_C_ADSIGG_INFO',name:'시군구',wms:'lt_c_adsigg',min:8},
   {data:'LT_C_ADEMD_INFO',name:'읍면동',wms:'lt_c_ademd',min:10}
 ] as const
+// 메뉴 순서와 적층 순서를 구분한다. 용도지역 위에 건물·지적도, 마지막에 가는 행정경계를 그린다.
+export const themes=[...areas,...boundaries] as const
+export const themeStack=[...boundaries,...areas].reverse()
 export type Theme=typeof themes[number]
 export const layers:Record<string,string>=Object.fromEntries(themes.map(t=>[t.data,t.name]))
 
