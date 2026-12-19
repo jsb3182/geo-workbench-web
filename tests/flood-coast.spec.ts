@@ -1,5 +1,6 @@
 import {expect,test} from '@playwright/test'
 import Papa from 'papaparse'
+import {heightStats} from '../src/features/street/heightEvidence'
 import {basin,calculate,side,simulate,spacing,type Basin} from '../src/features/flood/floodModel'
 import {floodCSV,timingCSV} from '../src/features/flood/floodExport'
 import type {Building} from '../src/features/street/streetData'
@@ -40,6 +41,23 @@ test('해안의 네 방향이 모두 열리고, 지붕 유출은 바다를 가�
   const roof=simulate(field,rain)
   expect(roof.frames[1].depth[4]).toBe(island.frames[1].depth[4])
   expect(roof.outflow).toBeCloseTo(.08*2*spacing**2,7)
+})
+
+test('실제 외곽이 지붕 칸을 바꾸고 표시 높이만 바꾼 경우에는 물길이 일치한다',()=>{
+  const ground=new Float64Array((side+1)**2).fill(30)
+  const missing=basin(ground,[],true)
+  const item:Building={...building,floors:null,height:22.3,heightSource:'satellite',footprint:'eastAsia'}
+  const filled=basin(ground,[item],true),assumed=basin(ground,[{...item,height:6,heightSource:'assumed'}],true)
+  expect(missing.blocked.filter(Boolean)).toHaveLength(0)
+  expect(filled.blocked.filter(Boolean)).toHaveLength(16)
+  expect(filled.blocked).toEqual(assumed.blocked)
+  expect(filled.ground).toEqual(assumed.ground)
+  const run=calculate(filled,rain)
+  for(const save of [floodCSV,timingCSV]){
+    const csv=save(run,'national','2026-12-19',{count:1,evidence:heightStats([item])})
+    expect(csv).toContain('위성 추정 1개')
+    expect(csv).not.toContain('22.3m')
+  }
 })
 
 test('두 종류 CSV는 지형 출처·변환일·해안 제외·건물 상태를 구별하고 원본을 담지 않는다',()=>{

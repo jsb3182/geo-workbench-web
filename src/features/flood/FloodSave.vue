@@ -30,7 +30,7 @@ async function save(kind:'grid'|'timeline'|'timing'){
       const bytes=floodPackage(sql,district,result,index,time)
       file=new Blob([new Uint8Array(bytes)],{type:'application/geopackage+sqlite3'})
     }else{
-      const info={built:district.built,count:district.buildings.length,buildError:district.buildError}
+      const info={built:district.built,count:district.buildings.length,buildError:district.buildError,evidence:district.evidence}
       const csv=(kind==='timing'?timingCSV:floodCSV)(result,district.source,time,info)
       file=new Blob(['\uFEFF',csv],{type:'text/csv;charset=utf-8'})
     }

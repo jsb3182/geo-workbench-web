@@ -77,7 +77,21 @@ async function metadata(signal:AbortSignal){
 
 async function index(layer:Layer,sha:unknown,signal:AbortSignal){
   const data=json(await file(layer+'/index.json',signal,MB,sha))
-  check(object(data)&&data.version===1&&object(data.tiles))
+  check(object(data)&&object(data.tiles)&&(data.version===1||(layer==='buildings'&&data.version===2)))
+  if(data.version===2){
+    check(typeof data.release==='string'&&/^20\d\d-\d\d-\d\d\.\d{1,2}$/.test(data.release))
+    for(const [group,labels] of [[data.heights,['record','floors','satellite','assumed']],
+      [data.footprints,['osm','eastAsia','overture']]] as const){
+      check(object(group))
+      let total=0
+      for(const label of labels){
+        const n=group[label]
+        check(typeof n==='number'&&Number.isSafeInteger(n)&&n>=0)
+        total+=n
+      }
+      check(total===data.count)
+    }
+  }
   const entries=Object.entries(data.tiles),scale=layer==='terrain'?4:10
   if(layer==='terrain')check(entries.length===1088)
   else check(entries.length>0&&entries.length<=6800&&typeof data.count==='number'&&Number.isSafeInteger(data.count)&&
@@ -87,7 +101,7 @@ async function index(layer:Layer,sha:unknown,signal:AbortSignal){
     check(Number.isInteger(x)&&Number.isInteger(y)&&key===x+'-'+y&&hash(value)&&
       x>=124*scale&&x<132.5*scale&&y>=32*scale&&y<40*scale)
   }
-  return data.tiles as Record<string,string>
+  return {tiles:data.tiles as Record<string,string>,version:data.version}
 }
 
 // 지형은 북쪽부터 한 행씩, 첫 열의 절대 높이와 이후 열의 차분을 16비트로 저장한다.
@@ -122,6 +136,17 @@ function interpolate(tile:Int16Array,[x,y]:XY){
   return Math.max(0,(a*(1-u)+b*u)*(1-v)+(c*(1-u)+d*u)*v)
 }
 
+export async function publicBuildings(points:XY[],signal:AbortSignal,sha?:unknown){
+  const buildingHash=sha===undefined?(await metadata(signal)).buildings:sha
+  const {tiles,version}=await index('buildings',buildingHash,signal)
+  const buildings=await nationalBuildings(points,tiles,async k=>{
+    check(Object.hasOwn(tiles,k))
+    return json(await file('buildings/'+k+'.bin',signal,24*MB,tiles[k],64*MB))
+  },version)
+  signal.throwIfAborted()
+  return buildings
+}
+
 export async function nationalTiles(points:XY[],signal:AbortSignal):Promise<National>{
   let built:string,buildingHash:unknown,ground:Float64Array
   try{
@@ -131,7 +156,7 @@ export async function nationalTiles(points:XY[],signal:AbortSignal):Promise<Nati
     const meta=await metadata(signal)
     built=meta.built
     buildingHash=meta.buildings
-    const tiles=await index('terrain',meta.terrain,signal)
+    const {tiles}=await index('terrain',meta.terrain,signal)
     const keys=[...new Set(points.map(key))]
     const loaded=new Map(await Promise.all(keys.map(async k=>{
       const raw=await file('terrain/'+k+'.bin',signal,2*MB,tiles[k],901*901*2)
@@ -144,12 +169,7 @@ export async function nationalTiles(points:XY[],signal:AbortSignal):Promise<Nati
   }
   if(!ground.some(h=>h>0))throw Error('육지 높이가 확인되지 않습니다. 육지 쪽으로 위치를 옮기세요.')
   try{
-    const tiles=await index('buildings',buildingHash,signal)
-    const buildings=await nationalBuildings(points,tiles,async k=>{
-      check(Object.hasOwn(tiles,k))
-      return json(await file('buildings/'+k+'.bin',signal,24*MB,tiles[k],64*MB))
-    })
-    signal.throwIfAborted()
+    const buildings=await publicBuildings(points,signal,buildingHash)
     return {heights:ground,built,buildings}
   }catch{
     signal.throwIfAborted()

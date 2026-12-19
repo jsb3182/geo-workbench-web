@@ -6,7 +6,8 @@ import {streets} from '../scene/sceneTime'
 import {overview} from './nationalTiles'
 
 const props=defineProps<{center:XY,busy:boolean,flood:boolean}>()
-const emit=defineEmits<{load:[point:XY,simulation:boolean]}>()
+const emit=defineEmits<{load:[point:XY,simulation:boolean,official:boolean]}>()
+const official=ref(false)
 const lon=ref<number|''>(props.center[0]),lat=ref<number|''>(props.center[1])
 const point=computed<XY|undefined>(()=>{
   const x=lon.value,y=lat.value
@@ -20,7 +21,7 @@ function choose(event:Event){
 }
 function select([x,y]:XY){lon.value=x;lat.value=y}
 function load(simulation:boolean){
-  if(!props.busy&&point.value)emit('load',[...point.value],simulation)
+  if(!props.busy&&point.value)emit('load',[...point.value],simulation,official.value)
 }
 
 const map=ref<HTMLCanvasElement>()
@@ -153,17 +154,22 @@ onBeforeUnmount(()=>{resize.disconnect();controller.abort()})
       </div>
       <p v-if="!point" role="alert">경도 124~132.5°, 위도 32~40° 안에서 입력하세요.</p>
       <small v-else>WGS84 경위도 · 십진수 단위</small>
+      <div class="official-option">
+        <label><input type="checkbox" :disabled="busy" v-model="official" aria-describedby="official-note">국토부 건물로 보완</label>
+        <p id="official-note">선택하면 분석을 시작할 때 주변 범위를 브이월드로 보내 통합건물·도로명주소 건물과 대조합니다. 연결이 안 되면 기본 자료를 사용합니다.</p>
+      </div>
       <div class="actions">
         <button :class="{primary:!flood}" :disabled="busy||!point" @click="load(false)"><Building2/>3D 거리 보기</button>
         <button :class="{primary:flood}" :disabled="busy||!point" @click="load(true)"><CloudRain/>침수 실험</button>
       </div>
       <p v-if="busy" role="status">선택한 지형과 건물을 불러오는 중입니다.</p>
       <div class="atlas-notes">
-        <p>약 30m 간격의 지형을 보간해 표시합니다. 일부 건물은 빠질 수 있습니다. 침수 실험은 재난 예보나 대피 판단에 쓰지 마세요.</p>
+        <p>약 30m 간격의 지형을 보간해 표시합니다. 건물은 공개 외곽을 사용하며 높이가 없으면 층수 또는 위성 자료로 추정합니다. 창문과 지붕은 가상이며 일부 건물이 빠질 수 있습니다. 침수 실험은 재난 예보나 대피 판단에 쓰지 마세요.</p>
         <a v-if="state==='error'" href="https://geo-workbench-33r.pages.dev/#terrain" target="_blank" rel="noopener noreferrer">운영 사이트에서 열기 · </a>
         <a href="guides/spatial-analysis/#national" target="_blank" rel="noopener noreferrer">이용 안내</a> ·
         <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" target="_blank" rel="noopener noreferrer">지형 Mapzen</a>
         · <a href="guides/spatial-analysis/#copernicus" target="_blank" rel="noopener noreferrer">Copernicus</a>
+        · <a href="guides/spatial-analysis/#building-evidence" target="_blank" rel="noopener noreferrer">Overture · GBHM</a>
         · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a>
       </div>
     </div>

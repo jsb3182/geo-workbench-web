@@ -1,4 +1,6 @@
 import {expect,test,type Page} from '@playwright/test'
+import {createHash} from 'node:crypto'
+import {gzipSync} from 'node:zlib'
 import {places,regionView} from '../src/features/scene/sceneTime'
 import {streetBox} from '../src/features/street/streetData'
 
@@ -90,8 +92,9 @@ async function streetFixture(page:Page,baseURL:string|undefined,start:string){
             coordinates:[[[x,z],[x+r,z],[x+r,z+h],[x,z+h],[x,z]]]}}
         })
       }
+      if(box&&(window as any).emptyArea)response.result.featureCollection.features=[]
       const result=wfs?((window as any).wfsError?null:{
-        type:'FeatureCollection',features:response.result.featureCollection.features,totalFeatures:(window as any).cutoff?1000:(count||1)
+        type:'FeatureCollection',features:response.result.featureCollection.features,totalFeatures:(window as any).cutoff?1000:((window as any).emptyArea?0:count||1)
       }):{response}
       d.set!.call(this,html.split('<script src=')[0]+'<script>onResult('+JSON.stringify(result)+')</script>')
     }})
@@ -435,4 +438,82 @@ test('통합건물 높이를 반영하고 사용자가 요청한 중심 학구�
   await btn('거리뷰 닫기').click()
   await btn('다른 지역').click()
   await expect(modal.getByRole('region',{name:'통학로 거리'})).toHaveCount(0)
+})
+
+// 해운대의 임의 도형 두 개로 누락과 중복을 함께 재현한다. 첫 외곽은 WFS와 같다.
+async function supplement(page:Page){
+  const hash=(b:Buffer)=>createHash('sha256').update(b).digest('hex')
+  const block=(id:number,x:number)=>[id,0,0,[[x,35158550,x+300,35158550,x+300,35158850,x,35158850,x,35158550]],1,9.3]
+  const tile=gzipSync(JSON.stringify([block(1,129160220),block(2,129160890)]))
+  const index=Buffer.from(JSON.stringify({version:2,release:'2026-12-16.0',count:10000,skipped:0,
+    heights:{record:0,floors:0,satellite:10000,assumed:0},footprints:{osm:0,eastAsia:10000,overture:0},
+    tiles:{'1291-351':hash(tile)}}))
+  const paths:string[]=[]
+  const files:Record<string,Buffer>={'buildings/1291-351.bin':tile,'buildings/index.json':index,
+    'index.json':Buffer.from(JSON.stringify({version:1,built:'2026-12-18',buildings:hash(index)}))}
+  await page.route('**/korea/**',route=>{
+    const req=route.request(),key=req.url().split('/korea/')[1]
+    paths.push(key)
+    if(req.headers().cookie||req.headers().referer||!files[key])return route.abort()
+    return route.fulfill({body:files[key],contentType:'application/octet-stream'})
+  })
+  return paths
+}
+
+test('브이월드에 일부만 있는 구역은 공개 외곽을 자동 대조하고 이름과 등록 높이를 보존한다',async({page,baseURL})=>{
+  const paths=await supplement(page)
+  await streetFixture(page,baseURL,'street')
+  const modal=page.locator('dialog.street-dialog')
+  expect(paths).toEqual([])
+  await modal.getByLabel('지역 바로가기').selectOption({label:'부산 해운대'})
+  const label=modal.locator('.source')
+  await expect(label).toContainText('자동 보완 외곽 1개',{timeout:13000})
+  await expect(label).toContainText('등록 높이 1개')
+  await modal.getByRole('button',{name:'높이 근거'}).click()
+  await expect(modal.locator('.height-key')).toContainText('위성 추정 1개')
+  await expect(modal.locator('.height-key')).toContainText('명시 높이 1개')
+  expect(paths).toEqual(['index.json','buildings/index.json','buildings/1291-351.bin'])
+  expect(await page.evaluate(()=>(window as any).layers)).toEqual(['WFS'])
+})
+
+test('브이월드 외곽이 하나도 없는 지점도 공개 건물로 침수 실험을 시작한다',async({page,baseURL})=>{
+  await supplement(page)
+  await streetFixture(page,baseURL,'flood')
+  await page.evaluate(()=>{(window as any).emptyArea=true})
+  const modal=page.locator('dialog.street-dialog')
+  await modal.getByLabel('지역 바로가기').selectOption({label:'부산 해운대'})
+  await modal.getByRole('button',{name:'침수 시뮬레이션 시작'}).click()
+  await expect(modal).toContainText('자동 보완 외곽 2개',{timeout:13000})
+  await expect(modal).toContainText('위성 추정 2개')
+  await expect(modal.getByTestId('wet')).toBeVisible()
+})
+
+test('기본 3D 지도에서도 선택한 중심의 건물 보완을 한 번에 열고 원본으로 돌아간다',async({page,baseURL})=>{
+  await streetFixture(page,baseURL,'3d')
+  await expect(page.locator('.map')).toHaveAttribute('data-ready','true')
+  expect(await page.evaluate(()=>(window as any).requests)).toEqual([])
+  await page.getByRole('button',{name:'건물 보완',exact:true}).click({timeout:4000})
+  const modal=page.locator('dialog.street-dialog')
+  await expect(modal.locator('.source')).toContainText('등록 높이 1개',{timeout:12000})
+  await expect(modal.getByRole('button',{name:'도시 전경'})).toHaveAttribute('aria-pressed','true')
+  expect(await page.evaluate(()=>(window as any).layers)).toEqual(['WFS'])
+  await modal.getByRole('button',{name:'브이월드 원본 3D'}).click()
+  await expect(modal).toHaveCount(0)
+})
+
+test('공개 건물 확인 중 지도를 닫으면 요청을 취소하고 뒤늦은 결과를 표시하지 않는다',async({page,baseURL})=>{
+  await streetFixture(page,baseURL,'street')
+  let release!:()=>void
+  const hold=new Promise<void>(resolve=>{release=resolve})
+  await page.route('**/korea/index.json',async route=>{await hold;await route.abort().catch(()=>{})})
+  const pending=page.waitForRequest('**/korea/index.json',{timeout:6000})
+  const modal=page.locator('dialog.street-dialog')
+  try{
+    await modal.getByLabel('지역 바로가기').selectOption({label:'부산 해운대'})
+    await pending
+    const failed=page.waitForEvent('requestfailed',{predicate:req=>req.url().endsWith('/korea/index.json'),timeout:4000})
+    await modal.getByRole('button',{name:'지도 복귀'}).click()
+    await failed
+    await expect(modal).toHaveCount(0)
+  }finally{release()}
 })

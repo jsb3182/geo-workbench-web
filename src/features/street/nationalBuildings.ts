@@ -48,8 +48,16 @@ function intersects({rings}:Building){
   return inside
 }
 
-export async function nationalBuildings(points:XY[],tiles:Record<string,string>,load:(key:string)=>Promise<unknown>):Promise<Building[]>{
-  const box=extent(points),seen=new Map<number,string>(),faces:Feature<Polygon>[]=[]
+const footprints=[
+  {footprint:'osm',name:'OSM 건물'},
+  {footprint:'eastAsia',name:'동아시아 공개 건물'},
+  {footprint:'overture',name:'Overture 건물'},
+] as const
+type Face=Feature<Polygon,{bld_nm:string,height:number,grnd_flr:number,footprint:NonNullable<Building['footprint']>,estimate:number}>
+
+export async function nationalBuildings(points:XY[],tiles:Record<string,string>,load:(key:string)=>Promise<unknown>,version=1):Promise<Building[]>{
+  if(version!==1&&version!==2)throw invalid()
+  const box=extent(points),seen=new Map<number,string>(),faces:Face[]=[]
   let vertices=0
   // 경계에서는 최대 네 칸만 순서대로 읽어 압축 해제한 원본을 동시에 붙들지 않는다.
   for(let x=Math.floor(box.west/1e5);x<=Math.floor(box.east/1e5);x++){
@@ -60,8 +68,11 @@ export async function nationalBuildings(points:XY[],tiles:Record<string,string>,
       if(!Array.isArray(rows)||rows.length>750000)throw invalid()
       let tileVertices=0
       for(const row of rows){
-        if(!Array.isArray(row)||row.length!==4)throw invalid()
+        if(!Array.isArray(row)||row.length!==(version===1?4:6))throw invalid()
         const [id,height,floors,rings]=row
+        const source=version===1?0:row[4],estimate=version===1?0:row[5]
+        if(!Number.isInteger(source)||source<0||source>=footprints.length||!Number.isFinite(estimate)||
+          (estimate!==0&&(height!==0||floors!==0||estimate<2||estimate>300||!Number.isInteger(estimate*10))))throw invalid()
         if(!Number.isSafeInteger(id)||id<1||!Number.isFinite(height)||(height!==0&&(height<.5||height>1000))||
           !Number.isInteger(floors)||floors<0||floors>200||!Array.isArray(rings)||!rings.length||rings.length>40)throw invalid()
         const b=bounds(rings[0])
@@ -86,12 +97,18 @@ export async function nationalBuildings(points:XY[],tiles:Record<string,string>,
           for(let i=0;i<ring.length;i+=2)points.push([ring[i]/1e6,ring[i+1]/1e6])
           return points
         })
+        const {footprint,name}=footprints[source]
         faces.push({type:'Feature',geometry:{type:'Polygon',coordinates},
-          properties:{bld_nm:'OSM 건물',height,grnd_flr:floors}})
+          properties:{bld_nm:name,height,grnd_flr:floors,footprint,estimate}})
       }
     }
   }
   if(!faces.length)return []
   const center=points[(points.length-1)/2]
-  return toBuildings(faces,center,'LT_C_BLDGINFO','online').filter(intersects).map(b=>({...b,height:b.height??6}))
+  // 각 입력은 단일 폴리곤이다. 교차 검사로 일부가 빠지기 전에 외곽과 높이의 출처를 붙인다.
+  return toBuildings(faces,center,'LT_C_BLDGINFO','online').map((b,i):Building=>{
+    const {footprint,estimate}=faces[i].properties
+    const heightSource=b.registered?'record':b.floors?'floors':estimate?'satellite':'assumed'
+    return {...b,footprint,heightSource,height:b.height??(estimate||6)}
+  }).filter(intersects)
 }

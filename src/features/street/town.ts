@@ -1,4 +1,6 @@
 import * as T from 'three'
+import {gable,roofDetail} from './roofDetail'
+import {facadeBands,heightLegend} from './heightEvidence'
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import {walkingPaths,type Building,type Path} from './streetData'
 import type {XY} from '../../core/geo'
@@ -113,18 +115,20 @@ export function town(scene:T.Group,buildings:Building[]|null,at:HeightAt){
     facades.get(material)!.push(g)
   }
   let detailCount=0
-  function block(data:Building,style:number,near:boolean){
-    const {rings:[ring,...holes],floors,height}=data
-    const h=height??.26
-    const points=(r:XY[])=>r.map(([x,z])=>new T.Vector2(x,-z))
-    const outline=new T.Shape(points(ring))
-    outline.holes=holes.map(r=>new T.Path(points(r)))
-    const g=new T.ExtrudeGeometry(outline,{depth:h,bevelEnabled:false})
-    g.rotateX(-Math.PI/2)
-    // 높이가 있는 건물은 지붕을 수평으로 두고 기초는 지면 아래로 내린다.
+  function block(data:Building,style:number,near:boolean,distance=0){
+    const {rings:[ring,...holes],height}=data
+    const floors=facadeBands(data)
     const levels=ring.map(([x,z])=>at(x,z))
     const top=Math.max(...levels),bottom=Math.min(...levels)
     const base=(top+bottom)/2
+    const profile=buildings&&near&&distance<=110?gable(data,floors,top-bottom):undefined
+    const h=(height??.26)-(profile?.rise??0)
+    const points=(r:XY[])=>r.map(([x,z])=>new T.Vector2(x,-z))
+    const outline=new T.Shape(points(ring))
+    outline.holes=holes.map(r=>new T.Path(points(r)))
+    let g:T.BufferGeometry=new T.ExtrudeGeometry(outline,{depth:h,bevelEnabled:false})
+    g.rotateX(-Math.PI/2)
+    // 기초는 지면 아래로 내리고 처마 또는 평지붕은 수평으로 고정한다.
     const vertices=g.getAttribute('position')
     if(buildings){
       for(let i=0;i<vertices.count;i++){
@@ -147,6 +151,13 @@ export function town(scene:T.Group,buildings:Building[]|null,at:HeightAt){
       else if(buildings)uv.setXY(i,.45,.45)
     }
     g.setAttribute('color',new T.BufferAttribute(rgb,3))
+    if(profile){
+      // 단일 벽 메시로 병합해 건물 선택, 색상 토글, 자원 해제가 같은 정점을 사용한다.
+      const cap=roofDetail(profile,base+height!,style,color)
+      const merged=mergeGeometries([g,cap])
+      g.dispose();cap.dispose()
+      g=merged
+    }
     walls.push(g)
     // 건물을 고를 때만 쓰며 화면에 중복으로 그리지 않는다.
     footprints.push({data,mesh:new T.Mesh(g,hitMaterial)})
@@ -249,7 +260,7 @@ export function town(scene:T.Group,buildings:Building[]|null,at:HeightAt){
         floors>7?[0,1,6][mix%3]:floors<=3?[2,4,5,7][mix%4]:mix%paint.length
       return {data,style,distance:Math.hypot(Math.max(l,-r,0),Math.max(s,-n,0))}
     }).sort((a,b)=>a.distance-b.distance)
-    sorted.forEach(({data,style},i)=>block(data,style,i<70))
+    sorted.forEach(({data,style,distance},i)=>block(data,style,i<70,distance))
     paths.push(...walkingPaths(buildings))
   }else{
     // 수림동 예제. 모든 길과 상점, 지형은 로컬에서 합성한다.
@@ -357,9 +368,11 @@ export function town(scene:T.Group,buildings:Building[]|null,at:HeightAt){
     mesh.castShadow=mesh.receiveShadow=true
     scene.add(mesh)
   }
+  const facadeMeshes:T.Mesh[]=[]
   for(const [material,list] of facades){
     const mesh=new T.Mesh(mergeGeometries(list),material)
     mesh.receiveShadow=true;scene.add(mesh)
+    facadeMeshes.push(mesh)
     list.forEach(g=>g.dispose())
   }
   // 지붕 12m마다 반복되는 줄눈과 환기구 표현. 별도의 옥상 메시나 충돌면을 만들지 않는다.
@@ -372,12 +385,28 @@ export function town(scene:T.Group,buildings:Building[]|null,at:HeightAt){
     c.fillStyle='#727e82'
     for(let k=0;k<10;k++)c.fillRect(20+6*k,19,4,26)
   }):null
+  let tint=(on:boolean)=>{void on}
   if(walls.length){
     const blocks=new T.Mesh(mergeGeometries(walls),new T.MeshLambertMaterial({vertexColors:true,map:roofing}))
     blocks.castShadow=blocks.receiveShadow=true;scene.add(blocks)
+    // 재선택·비교 때 건물과 지붕을 다시 만들지 않고 같은 정점의 색만 교체한다.
+    const colors=blocks.geometry.getAttribute('color')
+    tint=(on:boolean)=>{
+      let offset=0
+      for(const {data,mesh} of footprints){
+        const normal=mesh.geometry.getAttribute('color')
+        const paint=new T.Color(heightLegend[data.heightSource??'assumed'].color)
+        for(let i=0;i<normal.count;i++,offset++){
+          if(on)colors.setXYZ(offset,paint.r,paint.g,paint.b)
+          else colors.setXYZ(offset,normal.getX(i),normal.getY(i),normal.getZ(i))
+        }
+      }
+      colors.needsUpdate=true
+      facadeMeshes.forEach(mesh=>{mesh.visible=!on})
+    }
   }
   const meshes=footprints.map(f=>f.mesh)
-  return {paths,footprints,
+  return {paths,footprints,tint,
     pick(ray:T.Raycaster,ground?:T.Mesh){
       // 구역 안에서 가장 가까운 교점도 지면에 가리면 그 뒤의 건물 역시 보이지 않는다.
       const hit=ray.intersectObjects(meshes,false).find(h=>
