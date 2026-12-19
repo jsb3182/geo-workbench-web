@@ -6,11 +6,23 @@
 .summary progress{accent-color:var(--action);height:var(--space-2)}
 .counts{display:flex;flex-wrap:wrap;justify-content:space-between;gap:var(--space-1)}
 .stop{width:100%}
+.primary+.stop{margin-top:var(--space-2)}
+.filters{display:grid;grid-template-columns:minmax(44px,3fr) minmax(min-content,5fr) minmax(min-content,4fr);gap:var(--space-1);margin-bottom:var(--space-2)}
+.filters button{padding-inline:var(--space-1)}
+button[aria-pressed=true]{background:var(--selected);border-color:var(--action);color:var(--action)}
+.edit{border-bottom:1px solid var(--edge);padding:var(--space-1) var(--space-2) var(--space-2)}
+.edit label{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:var(--space-2)}
+.edit input{margin:0;min-height:var(--control-height);font-size:var(--type-14)}
+.comparison{padding-top:var(--space-1);color:var(--action)}
+.submit{margin-top:var(--space-3)}
+.submit [role=alert]{color:var(--error)}
 .row{margin-top:var(--space-2)}
 p{margin:0 0 var(--space-2)}
 .row+p{margin-top:var(--space-3)}
 .list{max-height:245px}
-.list button{font:inherit;padding:var(--space-2) var(--space-1);margin:0;text-align:left}
+.list.correcting{max-height:clamp(330px,45dvh,480px)}
+.list.correcting input{scroll-margin-block:var(--space-6)}
+.list button{gap:var(--space-1);white-space:normal;font:inherit;padding:var(--space-2) var(--space-1);margin:0;text-align:left}
 .list b{display:block;font-size:var(--type-14)}
 .list small{font:var(--type-12) var(--number);color:var(--secondary)}
 .found{display:flex;align-items:center;color:var(--action)}

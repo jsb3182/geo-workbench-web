@@ -20,7 +20,8 @@ import {xy,sample,center,feature,type XY} from './core/geo'
 import {request} from './api/client'
 import {parseParcels} from './features/parcels/parcels'
 import ParcelProgress from './features/parcels/ParcelProgress.vue'
-import {createSearch,lotLabel,orderedRows,stopSearch,collectParcels,batchReader,type ParcelSearch} from './features/parcels/parcelSearch'
+import {createSearch,lotLabel,orderedRows,stopSearch,collectParcels,batchReader,requestIds,type ParcelSearch} from './features/parcels/parcelSearch'
+import {correctSearch} from './features/parcels/parcelCorrection'
 import {publicMapKey,publicHost,publicUsage,publicQueries,publicBatchLimit,publicRemaining,validKey,addressLookup,placePage,type PlaceResult,dataLookup,lookupParcel,polygonFilter} from './api/vworld'
 const DistanceReview=defineAsyncComponent(()=>import('./features/map/DistanceReview.vue'))
 const reviewing=ref(false)
@@ -386,19 +387,30 @@ async function search(fetch:boolean){
   if(!fetch){message.value='지번을 정규화했습니다. 필지 검색으로 경계를 조회하세요.';return}
   await continueSearch()
 }
-async function continueSearch(){
+async function applyCorrections(){
   const job=parcelJob.value
   if(!job||job.controller)return
+  const next=correctSearch(job)
+  // 지번 목록을 갱신하면 이전 조회가 초기화된다. 검증한 경계만 새 작업에 복원한다.
+  lots.value=next.ids.map(lotLabel).join(', ')
+  parcelJob.value=next
+  previewRows.value=orderedRows(next)
+  await continueSearch(true)
+}
+async function continueSearch(correctionsOnly=false){
+  const job=parcelJob.value
+  if(!job||job.controller||job.drafts.size)return
+  const remaining=requestIds(job,correctionsOnly)
+  if(!remaining.length)return
   const token=key.value
   const byPnu=(ids:string[],signal:AbortSignal)=>request('/parcels',
     {district:district.value.trim(),lots:ids.map(lotLabel).join(','),search:true},
     token===shared.value?'':token,signal).then(result=>result.features)
-  const remaining=job.ids.filter(id=>job.results.size===job.ids.length?!job.results.get(id):!job.results.has(id))
   const reader=offline&&real.value?(id:string,signal:AbortSignal)=>lookupParcel(token,id,signal):
     offline?async(id:string)=>sample.find(f=>f.properties.pnu===id)??null:
     status.value==='로컬'?(id:string,signal:AbortSignal)=>batchReader(byPnu,[id])(id,signal):batchReader(byPnu,remaining)
   features.value=[];location.value=undefined
-  await collectParcels(job,reader,offline&&real.value&&token===shared.value)
+  await collectParcels(job,reader,offline&&real.value&&token===shared.value,remaining)
   if(job!==parcelJob.value)return
   const rows=orderedRows(job)
   if(!incomplete.value){
@@ -602,7 +614,8 @@ onMounted(async()=>{
         </div>
         <h2 v-if="!incomplete">{{parcels.length}}개 필지 선택</h2>
         <ParcelProgress v-if="parcelJob" :job="parcelJob" :busy="busy" :incomplete="incomplete"
-          @stop="pauseSearch" @resume="run(continueSearch)" @reset="clearSearch" @focus="focusParcel" @settings="config=true"/>
+          @stop="pauseSearch" @resume="run(continueSearch)" @correct="run(applyCorrections)"
+          @retry="run(()=>continueSearch(true))" @reset="clearSearch" @focus="focusParcel" @settings="config=true"/>
         <button v-if="parcels[1]" @click="run(dissolve)"><Combine/>경계 합치기</button>
       </template>
       <template v-if="tab===2">
