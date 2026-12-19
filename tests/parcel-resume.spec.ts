@@ -19,7 +19,7 @@ async function setup(page:Page,results:string[],lots='4-1~3, -1'){
       const id=url.searchParams.get('attrFilter')!.slice(6)
       const action=results[requests.length]
       requests.push(id.slice(-4))
-      const x=127+Number(id.slice(-4))*.01
+      const x=127+Number(id.slice(-4))*.0001
       const coordinates=[[[x,38],[x+.001,38],[x+.001,38.001],[x,38]]]
       const f={type:'Feature',properties:{PNU:action==='wrong'?id.slice(0,-1)+'9':id},
         geometry:{type:'Polygon',coordinates:action==='bad'?[]:coordinates}}
@@ -44,6 +44,113 @@ async function setup(page:Page,results:string[],lots='4-1~3, -1'){
 
 test.describe('다중 지번 복구',()=>{
   test.skip(process.env.TEST_DEMO!=='1','공개 지도의 합성 응답으로 검사한다.')
+
+  const edit=(page:Page,id:string)=>panel(page).getByRole('textbox',{name:id+' 새 지번',exact:true})
+  const apply=(page:Page)=>panel(page).getByRole('button',{name:'수정한 지번만 조회',exact:true})
+
+  test('경계 없음과 미완료에서 각각 고친 번호만 보내고 남은 대상과 확인 순서를 보존한다',async({page})=>{
+    await setup(page,['none','ok','none','offline','ok','ok','ok','ok'],'4-1~5')
+    const p=panel(page)
+    await expect(p).toContainText('미완료 2')
+    await click(page,'경계 없음 2')
+    await expect(p.locator('.list button')).toHaveCount(2)
+    await edit(page,'4-1').fill('4-8')
+    await click(page,'미완료 2')
+    await expect(p.locator('.list button')).toHaveCount(2)
+    await edit(page,'4-5').fill('산7-9')
+    await click(page,'수정 중 2')
+    await expect(p).toContainText('4-1 → 4-8')
+    await expect(p).toContainText('4-5 → 산7-9')
+    await expect(p).toContainText('9900010100200070009')
+    expect(await sent(page)).toEqual(['0001','0002','0003','0004'])
+    await apply(page).click()
+    await expect(p).toContainText('경계 없음 1')
+    await expect(p).toContainText('미완료 1')
+    await expect(page.getByLabel('지번 목록')).toHaveValue('4-8, 4-2, 4-3, 4-4, 산7-9')
+    await expect(page.locator('.export')).toHaveCount(0)
+    expect(await sent(page)).toEqual(['0001','0002','0003','0004','0008','0009'])
+    await click(page,'남은 지번 이어서 조회')
+    await expect(p).toContainText('미완료 0')
+    await click(page,'경계 없는 지번 재조회')
+    await expect(page.getByText('5개 필지 선택')).toBeVisible()
+    await expect(p.locator('.list button b')).toHaveText(['4-8','4-2','4-3','4-4','산7-9'])
+    await expect(page.locator('.export')).toBeVisible()
+    expect(await sent(page)).toEqual(['0001','0002','0003','0004','0008','0009','0004','0003'])
+  })
+
+  test('기존 지번·수정 간 중복과 다른 지역 입력을 막고 수정 취소는 전송하지 않는다',async({page})=>{
+    await setup(page,['ok','none','offline','ok'])
+    const p=panel(page)
+    await expect(p).toContainText('연결 상태')
+    await expect(edit(page,'4-1')).toHaveCount(0)
+    await edit(page,'4-2').fill('4-8')
+    await expect(p.getByRole('button',{name:'남은 지번 이어서 조회'})).toBeDisabled()
+    for(const value of ['4-1','4-08','5~7','타동 3','0','4-0','-5','<img>']){
+      await edit(page,'4-3').fill(value)
+      await expect(p.getByRole('alert')).toBeVisible()
+      await expect(apply(page)).toBeDisabled()
+    }
+    await click(page,'수정 취소')
+    await expect(edit(page,'4-2')).toHaveValue('')
+    await expect(page.getByLabel('지번 목록')).toHaveValue('4-1~3, -1')
+    await edit(page,'4-2').fill('004-02')
+    await expect(apply(page)).toBeDisabled()
+    await edit(page,'4-3').fill('4-6')
+    await click(page,'지오코딩')
+    await click(page,'필지 검색')
+    await expect(edit(page,'4-3')).toHaveValue('4-6')
+    await apply(page).click()
+    await expect(p).toContainText('미완료 0')
+    await expect(p).toContainText('경계 없음 1')
+    expect(await sent(page)).toEqual(['0001','0002','0003','0006'])
+    await click(page,'조회 초기화')
+    await expect(p).toHaveCount(0)
+    await expect(page.getByLabel('지번 목록')).toHaveValue('4-1, 4-2, 4-6')
+  })
+
+  test('여러 줄 붙여넣기는 건너뛰고 마지막 누락을 수정하면 전체 경계만 분석에 넘긴다',async({page})=>{
+    await setup(page,['ok','none','ok','ok'])
+    const p=panel(page)
+    const box=edit(page,'4-2')
+    expect(await box.evaluate(input=>{
+      const data=new DataTransfer()
+      data.setData('text/plain','12\n13')
+      return input.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,cancelable:true,bubbles:true}))
+    })).toBe(false)
+    await expect(box).toHaveValue('')
+    await box.fill('4-17')
+    await apply(page).click()
+    await expect(page.getByText('3개 필지 선택')).toBeVisible()
+    await expect(p.locator('input')).toHaveCount(0)
+    await expect(p.locator('.list button b')).toHaveText(['4-1','4-17','4-3'])
+    await expect(page.locator('.export')).toBeVisible()
+    await expect(page.getByRole('button',{name:'경계 합치기'})).toBeEnabled()
+    expect(await sent(page)).toEqual(['0001','0002','0003','0017'])
+  })
+
+  test('휴대전화에서 여러 페이지를 고치고 중단한 뒤 남은 수정분만 재개한다',async({page})=>{
+    await page.setViewportSize({width:320,height:740})
+    await setup(page,['offline','ok','wait','ok'],'4-1~22')
+    const p=panel(page)
+    await click(page,'미완료 22')
+    await edit(page,'4-1').fill('4-71')
+    await click(page,'다음 지번')
+    await edit(page,'4-22').fill('산9999-9999')
+    await click(page,'수정 중 2')
+    await expect(edit(page,'4-1')).toHaveValue('4-71')
+    for(const loc of [page.locator('.scroll'),p.locator('.list')])
+      expect(await loc.evaluate(e=>e.scrollWidth-e.clientWidth)).toBeLessThanOrEqual(1)
+    await apply(page).click()
+    await expect.poll(()=>sent(page)).toEqual(['0001','0071','9999'])
+    await click(page,'조회 중단')
+    await expect(page.locator('iframe[sandbox]')).toHaveCount(0)
+    await click(page,'수정분 이어서 조회')
+    await expect(p).toContainText('미완료 20')
+    expect(await sent(page)).toEqual(['0001','0071','9999','9999'])
+    await expect(page.locator('.export')).toHaveCount(0)
+    await page.getByLabel('법정동 코드').fill('9900020200')
+    await expect(p).toHaveCount(0)
+  })
 
   test('통신이 끊기면 경계만 미리 보고 탭 이동 후 남은 필지부터 조회한다',async({page})=>{
     await setup(page,['ok','offline','ok','ok'])
