@@ -1,7 +1,13 @@
 import type {Feature,Polygon} from 'geojson'
 import {xy,type XY} from '../../core/geo'
 
-export type Building={rings:XY[][],floors:number|null,height:number|null,name:string,road?:string,registered?:boolean,below?:number,useCode?:string,area?:number,totalArea?:number,approved?:string}
+export type Building={
+  rings:XY[][],floors:number|null,height:number|null,name:string,road?:string,registered?:boolean,
+  below?:number,useCode?:string,area?:number,totalArea?:number,approved?:string,
+  footprint?:'osm'|'eastAsia'|'overture'|'integrated'|'address',official?:'integrated'|'address',
+  supplemental?:boolean,publicHeight?:boolean,
+  heightSource?:'record'|'floors'|'satellite'|'assumed'
+}
 export type Path={x:number,z:number,dx:number,dz:number}
 
 export function streetBox(center:XY){
