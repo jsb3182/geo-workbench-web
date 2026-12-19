@@ -1,9 +1,16 @@
 import {test,expect} from '@playwright/test'
+import {VWorldPause} from '../src/api/vworld'
 import {feature,shape,xy,type XY} from '../src/core/geo'
 import {toBuildings} from '../src/features/street/streetData'
 import {streetBuildings,zoneNames,roadviewUrl,streetPoint} from '../src/features/street/streetSources'
 
 const center:XY=[127,38]
+test('건물 조회에서 서비스가 중단되면 다른 레이어에 연쇄 요청하지 않는다',async()=>{
+  let calls=0
+  const pause=new VWorldPause('서비스 이용 한도')
+  await expect(streetBuildings('',center,true,async()=>{calls++;throw pause})).rejects.toBe(pause)
+  expect(calls).toBe(1)
+})
 function sample(props:Record<string,unknown>){
   return feature(shape({type:'Polygon',coordinates:[[[200000,600000],[200016,600000],[200016,600010],[200000,600010],[200000,600000]]]}),props)
 }

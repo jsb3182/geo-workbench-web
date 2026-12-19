@@ -9,7 +9,7 @@ import {request} from '../../api/client'
 import {publicRemaining,publicBatchLimit} from '../../api/vworld'
 
 const props=defineProps<{active:boolean,real:boolean,kind:string,token:string,shared:boolean,district:string,sources:{name:string,features:Feature[]}[]}>()
-const emit=defineEmits<{draw:[rows:Feature[]],focus:[f:Feature],snap:[],parcels:[]}>()
+const emit=defineEmits<{draw:[rows:Feature[]],focus:[f:Feature],snap:[],parcels:[],settings:[]}>()
 const sheet=shallowRef<SheetData>(),column=ref(''),target=ref(0),field=ref(''),region=ref(''),hint=ref('')
 const fileName=ref(''),error=ref(''),busy=ref(''),progress=ref(0)
 const results=shallowRef<Result[]>([]),changes=ref<Record<number,string>>({})
@@ -271,7 +271,7 @@ async function execute(job:Batch){
           <h2>브이월드 조회</h2>
           <p>선택한 열과 지역 단서로 {{kind==='PARCEL'?'지번주소':'도로명주소'}}를 조회합니다. 이름이나 연락처가 섞인 열은 선택하지 마세요. 필지 조회에는 PNU만 보냅니다.</p>
           <p v-if="shared" class="usage">공용 키 일괄 조회 <strong>잔여 {{publicRemaining}}회 / {{publicBatchLimit}}회</strong></p>
-          <p v-if="shared">이 탭의 주소·장소·데이터·건물 WFS 요청을 합산합니다. 배경지도는 제외합니다.</p>
+          <p v-if="shared">이 탭에서 주소·장소·공간자료·건물 WFS를 요청할 때마다 1회 차감합니다. 실패·추가 페이지도 포함합니다.</p>
           <p v-else>개인 키로 한 번에 서로 다른 값 1,000개까지 조회합니다.</p>
           <p v-if="exhausted">열쇠 버튼에서 개인 키를 설정한 뒤 다시 동의하세요. 완료한 행은 유지됩니다.</p>
           <label class="agree"><input type="checkbox" aria-label="브이월드 전송 동의" :disabled="exhausted" v-model="agreed">이번 조회에 필요한 값 전송에 동의합니다.</label>
@@ -279,8 +279,9 @@ async function execute(job:Batch){
         <section v-if="paused" class="resume" aria-label="일괄 조회 진행">
           <h3>{{paused.action==='points'?'주소':'PNU'}} 조회 일시 중지</h3>
           <p role="status">완료 {{progress}}행 · 남은 {{total-progress}}행 · 다음 {{paused.rows[progress].line}}행</p>
-          <p>{{pauseReason}} 응답을 받지 못한 행부터 이어갑니다.</p>
+          <p>{{pauseReason}} 다시 동의하면 미완료 행부터 이어갑니다.</p>
           <button class="primary" :disabled="!agreed||exhausted" @click="execute(paused)">남은 행 이어서 조회</button>
+          <button class="wide" @click="emit('settings')">키 설정 열기</button>
           <button class="wide" @click="abandon">남은 작업 취소</button>
           <p><template v-if="results.length">완료한 결과는 아래에서 저장할 수 있습니다. </template>파일·조회 조건 변경이나 새로고침 시 진행 기록이 사라집니다.</p>
         </section>

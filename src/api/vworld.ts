@@ -3,20 +3,37 @@ import {xy,type XY} from '../core/geo'
 
 // 주소·장소·데이터·WFS 요청을 합산한다. 이 탭의 일괄 조회에 적용할 잔량이다.
 export const publicBatchLimit=20
-export const publicQueries=ref(0)
+export const publicUsage=ref({address:0,search:0,data:0,wfs:0})
+export const publicQueries=computed(()=>Object.values(publicUsage.value).reduce((sum,n)=>sum+n,0))
 export const publicRemaining=computed(()=>Math.max(0,publicBatchLimit-publicQueries.value))
 let publicKey=''
 export const validKey=(s:string)=>/^[a-f\d]{8}(-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(s)
-export async function publicMapKey(){
-  if(window.location.origin!=='https://geo-workbench-33r.pages.dev')return ''
+export const publicHost=()=>window.location.origin==='https://geo-workbench-33r.pages.dev'
+export async function publicMapKey(current=()=>true){
+  if(!publicHost())return ''
   try{
     const response=await fetch('/map-config',{cache:'no-store',credentials:'omit',referrerPolicy:'origin',
       headers:{'X-Map-Client':'geo-workbench'},signal:AbortSignal.timeout(5000)})
     if(!response.ok)return ''
     const {key}=await response.json()
+    if(!current())return ''
     publicKey=typeof key==='string'&&validKey(key)?key:''
     return publicKey
   }catch{return ''}
+}
+
+// 개별 주소가 틀린 경우와 다음 행까지 중단해야 하는 서비스 장애를 구분한다.
+export class VWorldPause extends Error {}
+function serviceError(raw:unknown){
+  const code=typeof raw==='string'||typeof raw==='number'?String(raw).toUpperCase():''
+  switch(code){
+    case '21':case '22':case '23':case 'INVALID_KEY':case 'INCORRECT_KEY':case 'UNAVAILABLE_KEY':
+      return '브이월드 인증키와 허용 도메인을 확인하세요. 열쇠 버튼에서 키를 변경할 수 있습니다.'
+    case '24':case 'OVER_REQUEST_LIMIT':
+      return '브이월드 서비스 이용 한도에 도달했습니다. 키의 이용량을 확인하거나 다른 개인 키를 적용하세요.'
+    case '31':case '32':case 'SYSTEM_ERROR':case 'UNKNOWN_ERROR':
+      return '브이월드 서비스 오류입니다. 잠시 후 다시 시도하세요.'
+  }
 }
 
 // 외부 스크립트는 동일 출처 권한이 없는 임시 프레임에서만 실행한다.
@@ -24,7 +41,7 @@ function query(path:'address'|'search'|'data'|'wfs',key:string,args:Record<strin
   const cancelled=()=>new DOMException('브이월드 조회를 취소했습니다.','AbortError')
   if(signal?.aborted)throw cancelled()
   if(!key)throw Error('브이월드 인증키를 설정하세요.')
-  if(key===publicKey)publicQueries.value++
+  if(key===publicKey)publicUsage.value[path]++
   const domain=window.location.hostname
   const params=path==='wfs'
     ?new URLSearchParams({service:'WFS',version:'1.1.0',key,domain,...args})
@@ -42,21 +59,22 @@ function query(path:'address'|'search'|'data'|'wfs',key:string,args:Record<strin
       frame.remove()
       if(message)reject(Error(message))
     }
+    function pause(message:string){finish();reject(new VWorldPause(message))}
     function abort(){finish();reject(cancelled())}
     function receive(event:MessageEvent){
       if(event.source!==frame.contentWindow||event.origin!=='null')return
-      if(path==='wfs'){finish();resolve(event.data);return}
       const r=event.data?.response
-      if(!r){finish('브이월드 응답을 읽지 못했습니다.');return}
+      if(path==='wfs'&&!r){finish();resolve(event.data);return}
+      if(!r){pause('브이월드 응답을 받지 못했습니다. 연결 상태를 확인한 뒤 다시 시도하세요.');return}
       if(r.status==='NOT_FOUND'){finish();resolve(null);return}
       if(r.status!=='OK'){
-        const raw=r.error?.code
-        const code=typeof raw==='string'||typeof raw==='number'?String(raw).replace(/[^a-z0-9_]/gi,'').slice(0,32):''
-        if(path==='data'&&code==='INVALID_RANGE'){
+        const issue=serviceError(r.error?.code)
+        if(issue){pause(issue);return}
+        if(path==='data'&&r.error?.code==='INVALID_RANGE'){
           finish('조회 범위가 너무 넓습니다. 지도를 더 확대하거나 지적도·주제도에서 경계를 확인하세요.')
           return
         }
-        finish('브이월드 요청이 거절되었습니다. 인증 범위와 검색 조건을 확인하세요.'+(code?' ('+code+')':''))
+        finish('브이월드 요청이 거절되었습니다. 인증 범위와 검색 조건을 확인하세요.')
         return
       }
       finish()
@@ -65,10 +83,10 @@ function query(path:'address'|'search'|'data'|'wfs',key:string,args:Record<strin
     // 운영 도메인의 콜백만 CSP 해시로 허용한다. 변경 시 public/_headers와 함께 검사한다.
     frame.srcdoc='<meta name="referrer" content="origin"><script>function onResult(data){parent.postMessage(data,"'+window.location.origin+'")}window.addEventListener("error",()=>onResult(null),true)<\/script>'+
       '<script src="https://api.vworld.kr/req/'+path+'?'+params.toString().replaceAll('&','&amp;')+'"><\/script>'
-    const timer=setTimeout(()=>finish('브이월드 응답이 지연되고 있습니다. 잠시 후 다시 시도하세요.'),12000)
+    const timer=setTimeout(()=>pause('브이월드 응답이 지연되고 있습니다. 잠시 후 다시 시도하세요.'),12000)
     window.addEventListener('message',receive)
     signal?.addEventListener('abort',abort)
-    try{document.body.append(frame)}catch{finish('브이월드 요청을 시작할 수 없습니다.')}
+    try{document.body.append(frame)}catch{pause('브이월드 요청을 시작할 수 없습니다.')}
   })
 }
 
