@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {computed,nextTick,onBeforeUnmount,onMounted,ref,shallowRef,watch,watchEffect} from 'vue'
 import {ArrowLeft,Building2,ChevronDown,ChevronUp,ChartLine,Clock3,CloudRain,MapPinned,Pause,Play,RotateCcw} from 'lucide-vue-next'
+import {heightSummary,officialNote} from '../street/heightEvidence'
 import {buildingStatus,excludedLabel,offshore,infiltrationModel,changeLabels,wetChange,type Conditions,type District,type Result,type FloodLayer} from './floodModel'
 import {depthLabel,floodTiming,timingBands,type TimingMode} from './floodTiming'
 import FloodTiming from './FloodTiming.vue'
@@ -14,7 +15,7 @@ const props=defineProps<{district:District,label:string}>()
 const emit=defineEmits<{close:[],choose:[]}>()
 const host=ref<HTMLElement>()
 const national=props.district.source==='national'
-const missing=national&&!props.district.buildings.length
+const missing=props.district.source!=='practice'&&!props.district.buildings.length
 const buildings=buildingStatus(props.district.buildings.length,props.district.buildError)
 const coast=national&&props.district.field.blocked.includes(offshore)
 const noLand=national&&!props.district.field.blocked.includes(0)
@@ -231,9 +232,14 @@ onBeforeUnmount(()=>{
           </div>
           <button class="primary" @click="run" :disabled="busy||noLand">{{busy?'계산 중…':compared?'두 조건 계산':'다시 계산'}}</button>
           <p>{{district.source==='practice'?'수림동 합성 지형':national?'Mapzen · Copernicus 지형 · '+district.built+' 변환':'브이월드 지형 L'+district.level}}<br>표고차 {{range}} m / 4 m 계산 격자<br>{{national?buildings:'건물 외곽 '+district.buildings.length.toLocaleString('ko-KR')+'개'}}</p>
-          <template v-if="national">
-            <p>약 30m 간격의 지형을 보간합니다. 표고 0m 이하 칸은 저지대도 계산에서 제외하고 물이 빠져나가는 경계로 봅니다. 조석·해일은 반영하지 않습니다.</p>
-            <p>© OpenStreetMap contributors · 건물이 누락될 수 있습니다. 높이는 등록값, 층당 3.2m, 미상 6m 순으로 표시합니다.</p>
+          <template v-if="national||district.evidence">
+            <template v-if="district.evidence">
+              <p v-if="officialNote(district.evidence)">{{officialNote(district.evidence)}}</p>
+              <p v-if="district.buildings.length">{{heightSummary(district.evidence)}}</p>
+            </template>
+            <p v-if="national">약 30m 간격의 지형을 보간합니다. 표고 0m 이하 칸은 저지대도 계산에서 제외하고 물이 빠져나가는 경계로 봅니다. 조석·해일은 반영하지 않습니다.</p>
+            <p>건물은 외곽만 물길에 반영합니다. 높이는 입체 표시용이며 일부 건물이 빠질 수 있습니다.</p>
+            <p v-if="district.evidence?.state!=='unavailable'">Overture · © OpenStreetMap contributors · GBHM</p>
           </template>
           <p v-else-if="district.buildings.length">층당 3.2m로 높이를 추정합니다. 화면에서 건물을 숨겨도 빗물은 외곽을 따라 흐릅니다.</p>
           <p v-else>조회된 건물이 없어 지형만으로 계산했습니다.</p>

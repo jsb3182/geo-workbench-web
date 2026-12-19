@@ -2,6 +2,7 @@ import type {SqlJsStatic} from 'sql.js'
 import Papa from 'papaparse'
 import {floodTiming,intervals,timingBands,timingLabels,type Timing} from './floodTiming'
 import {schema,binary} from '../snap/gpkgExport'
+import {heightSummary,officialNote,type Evidence} from '../street/heightEvidence'
 import {buildingStatus,excludedLabel,infiltrationModel,side,spacing,half,wetDepth,changeLabels,wetChange,changeAreas,type Result,type District} from './floodModel'
 
 const warning='가상 실험 · 재난 예보와 대피 판단에 사용 금지 · 하수관망과 외부 유입 미반영'
@@ -9,14 +10,22 @@ const headers=['경과 시간 (분)','A 면적 (m²)','B 면적 (m²)','면적 �
   'A 강우 (mm/h)','A 지속 (분)','A 배수·침투 (mm/h)','B 강우 (mm/h)','B 지속 (분)','B 배수·침투 (mm/h)',
   '격자 (m)','면적 기준 (cm 이상)','지형 출처','저장 시각 (UTC)','해석 주의',
   'B만 침수 (m²)','A만 침수 (m²)','모두 침수 (m²)','모두 침수 중 1cm 이상 깊어짐 (m²)','모두 침수 중 1cm 이상 얕아짐 (m²)','모두 침수 중 차이 1cm 미만 (m²)']
-type SourceInfo={built?:string,count:number,buildError?:boolean}
+type SourceInfo={built?:string,count:number,buildError?:boolean,evidence?:Evidence}
 function terrainName(source:District['source'],info?:SourceInfo){
   if(source==='national'){
     const built=info?.built&&/^\d{4}-\d{2}-\d{2}$/.test(info.built)?info.built+' 변환':'변환일 미확인'
     const status=info&&Number.isSafeInteger(info.count)&&info.count>=0?buildingStatus(info.count,info.buildError):'건물 상태 미확인'
-    return 'Mapzen · Copernicus 지형 보간 · © OpenStreetMap contributors · '+built+' · '+status+' · '+excludedLabel+' · 조석·해일 미반영'
+    const report=info?.evidence
+    const evidence=report?[heightSummary(report),officialNote(report),'외곽만 물길에 반영']:[]
+    return ['Mapzen · Copernicus 지형 보간 · Overture · © OpenStreetMap contributors · GBHM',built,status,
+      ...evidence,excludedLabel,'조석·해일 미반영'].filter(Boolean).join(' · ')
   }
-  return source==='practice'?'수림동 합성 지형':'국토교통부 브이월드 기반 모의 계산'
+  if(source==='practice')return '수림동 합성 지형'
+  const base='국토교통부 브이월드 기반 모의 계산'
+  if(!info?.evidence)return base
+  const report=info.evidence
+  return [base,report.state==='unavailable'?'':'Overture · © OpenStreetMap contributors · GBHM',
+    buildingStatus(info.count),officialNote(report),heightSummary(report),'외곽만 물길에 반영'].filter(Boolean).join(' · ')
 }
 function timelineHeaders(run:Result){
   if(run.a.pervious===undefined)return headers

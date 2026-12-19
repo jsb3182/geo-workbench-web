@@ -1,3 +1,4 @@
+import type {Evidence} from '../street/heightEvidence'
 import {xy,type XY} from '../../core/geo'
 import {streetBox,type Building} from '../street/streetData'
 
@@ -13,7 +14,7 @@ export type Basin={size:number,ground:Float64Array,blocked:Uint8Array}
 export type Conditions={rain:number,duration:number,loss:number,pervious?:number}
 export type DepthFrame={depth:Float32Array,max:number,area:number,infiltrated?:number}
 export type Terrain={heights:Float64Array,level:number}
-export type District=Terrain&{buildings:Building[],field:Basin,source:'practice'|'vworld'|'national',built?:string,buildError?:boolean}
+export type District=Terrain&{buildings:Building[],field:Basin,source:'practice'|'vworld'|'national',built?:string,buildError?:boolean,evidence?:Evidence}
 export type Experiment={a:Conditions,b?:Conditions}
 export type Result=Experiment&{frames:DepthFrame[],comparison?:DepthFrame[]}
 // 집계·화면·저장에 같은 단정밀도 임곗값을 적용한다.

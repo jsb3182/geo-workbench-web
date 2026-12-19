@@ -3,7 +3,8 @@ import {computed,defineAsyncComponent,nextTick,onBeforeUnmount,onMounted,ref,sha
 import {FolderOpen,ArrowLeft,Building2,Camera,Route,Layers,Footprints,Landmark,MapPinned,Moon,Pause,Play,Sun,X} from 'lucide-vue-next'
 import {seoul,type XY} from '../../core/geo'
 import {streets} from '../scene/sceneTime'
-import {addressLookup,placeLookup} from '../../api/vworld'
+import {heightLegend,heightKeys,heightStats,officialNote,type Evidence,type OfficialState} from './heightEvidence'
+import {addressLookup,placeLookup,publicMapKey} from '../../api/vworld'
 import type {Building} from './streetData'
 import {streetBuildings} from './streetSources'
 import type {RouteState} from './schoolPath'
@@ -15,7 +16,7 @@ import {basin,terrainPoints,type District,type Terrain} from '../flood/floodMode
 import FloodView from '../flood/FloodView.vue'
 import {practiceDistrict} from '../flood/floodPractice'
 
-const props=defineProps<{center:XY,standalone?:boolean,picked?:{automatic:boolean,dataset:string},token:string,real:boolean,flood:boolean,terrainReady:boolean,terrain:(points:XY[])=>Promise<Terrain>}>()
+const props=defineProps<{center:XY,standalone?:boolean,picked?:{automatic:boolean,dataset:string,overview?:boolean},token:string,real:boolean,flood:boolean,terrainReady:boolean,terrain:(points:XY[])=>Promise<Terrain>}>()
 const NationalPicker=defineAsyncComponent(()=>import('./NationalPicker.vue'))
 const IndoorView=defineAsyncComponent(()=>import('./IndoorView.vue'))
 const PanoramaView=defineAsyncComponent(()=>import('./PanoramaView.vue'))
@@ -93,7 +94,8 @@ function open(rows:Building[]|null,surface?:StreetSurface){
       terrainLabel.value=surface.terrain?'브이월드 지형 L'+surface.terrain.level:'지형 미수신 (평면 표시)'
       void changeMap('위성영상')
     }
-    source.value=rows?(national.value?'OSM':surface?.cache?'GeoServer':'브이월드')+' 건물 '+rows.length+'개 · 층수 확인 '+rows.filter(b=>b.floors).length+'개':''
+    source.value=rows&&national.value?'건물 '+rows.length+'개 · 추가 공개 외곽 '+(area.value?.evidence?.other??0)+'개':
+      rows?(surface?.cache?'GeoServer':'브이월드')+' 건물 '+rows.length+'개 · 층수 확인 '+rows.filter(b=>b.floors).length+'개':''
     walking.value=model.canWalk;available.value=true
     model.play(playing.value)
   }catch{warning.value='3D 거리를 그릴 수 없습니다. 브라우저의 WebGL 2 지원과 그래픽 가속 설정을 확인하세요.'}
@@ -103,6 +105,13 @@ const searching=ref(false),region=ref<keyof typeof streets|''>('')
 const kind=ref('place'),query=ref(''),results=shallowRef<Target[]>([]),chosen=shallowRef<Target>()
 const current=shallowRef<Target>({label:Math.hypot(props.center[0]-seoul[0],props.center[1]-seoul[1])<.0001?'서울 시청':'선택 지점',point:props.center})
 const target=computed<Target|undefined>(()=>searching.value?chosen.value:region.value?{point:streets[region.value],label:region.value}:current.value)
+const evidence=ref(false)
+const comparison=shallowRef<Evidence>()
+const report=computed(()=>area.value?.evidence??comparison.value)
+function toggleEvidence(){
+  evidence.value=!evidence.value
+  model?.evidence(evidence.value)
+}
 const national=ref(!!props.standalone)
 const area=shallowRef<District>()
 const site=shallowRef<XY>(props.center)
@@ -122,7 +131,7 @@ function experiment(){
   chooseAgain()
   district.value=d
 }
-async function openNational(point:XY,simulation:boolean){
+async function openNational(point:XY,simulation:boolean,official:boolean){
   if(busy.value||closed)return
   busy.value=true;warning.value='';site.value=point
   const controller=request=new AbortController()
@@ -131,13 +140,29 @@ async function openNational(point:XY,simulation:boolean){
     const {nationalTiles}=await import('./nationalTiles')
     const data=await nationalTiles(points,controller.signal)
     if(closed)return
+    let state:OfficialState='off'
+    // 사용자가 직접 선택할 때만 실행한다. 좌표와 공식 건물 응답은 브라우저 밖에 저장하지 않는다.
+    if(official&&!data.buildError){
+      try{
+        const key=props.token||await publicMapKey()
+        if(closed)return
+        if(!key)throw Error()
+        const info=await streetBuildings(key,point,true)
+        if(closed)return
+        const {enrichBuildings}=await import('./officialBuildings')
+        data.buildings=enrichBuildings(data.buildings,info.buildings,info.layer==='LT_C_BLDGINFO')
+        state=data.buildings.some(row=>row.official)?'updated':'unchanged'
+      }catch{state='failed'}
+      if(closed)return
+    }
     const terrain={heights:data.heights,level:0}
-    area.value={...data,source:'national',level:0,field:basin(data.heights,data.buildings,true)}
+    const report=heightStats(data.buildings,state)
+    area.value={...data,source:'national',level:0,evidence:report,field:basin(data.heights,data.buildings,true)}
     const regionName=Object.entries(streets).find(([,p])=>p[0]===point[0]&&p[1]===point[1])?.[0]
     current.value={label:regionName||'선택 지점',point}
     if(simulation){experiment();return}
     details.value=data.buildError?'건물 자료 확인 실패 · 지형만 표시':!data.buildings.length?'등록 건물 없음 · 지형만 표시':
-      '등록 높이 '+data.buildings.filter(b=>b.registered).length+'개 · 층당 3.2m · 미상 6m'
+      '명시 높이 '+report.counts.record+'개 · 위성 추정 '+report.counts.satellite+'개'
     open(data.buildings,{points,terrain,token:''})
     if(available.value)view('도시 전경')
   }catch(e){
@@ -206,7 +231,7 @@ function closeCache(){
   if(!props.real)open(null)
 }
 function chooseAgain(){
-  area.value=undefined
+  area.value=undefined;evidence.value=false;comparison.value=undefined
   cached.value=false;warning.value=''
   district.value=undefined
   tool.value=undefined;photo.value=undefined;indoor.value=false;details.value=''
@@ -225,10 +250,13 @@ async function load(simulation=false){
   if(!place||busy.value)return
   queued.value=false
   busy.value=true;warning.value=''
+  const controller=request=new AbortController()
   try{
     const points=terrainPoints(place.point)
-    const [{buildings,layer,fallback,viaWfs},terrain]=await Promise.all([
-      streetBuildings(props.token,place.point,!simulation&&dataset.value==='integrated'),
+    const {compareStreet}=await import('./compareStreet')
+    if(closed||national.value)return
+    const [{buildings,report:stats,title,originalCount},terrain]=await Promise.all([
+      compareStreet(props.token,place.point,dataset.value==='integrated',points,controller.signal),
       props.terrain(points).catch(error=>{if(simulation)throw error;return undefined})
     ])
     if(closed||national.value)return
@@ -236,22 +264,28 @@ async function load(simulation=false){
       if(!terrain)throw Error('지형 높이를 확인할 수 없습니다.')
       const field=basin(terrain.heights,buildings)
       current.value=place
-      district.value={...terrain,buildings,field,source:'vworld'}
+      district.value={...terrain,buildings,field,source:'vworld',evidence:stats}
       emit('target',place.point)
       return
     }
     if(!terrain&&!buildings.length)throw Error('주변에 표시할 지형과 건물이 없습니다. 다른 지점을 선택하세요.')
-    details.value=layer==='LT_C_BLDGINFO'?(viaWfs?'통합건물 WFS':'통합건물정보')+' · 등록 높이 '+buildings.filter(b=>b.registered).length+'개':
-      (fallback?'통합정보 미수신 · ':'')+'도로명주소 건물'
+    comparison.value=stats
+    details.value=buildings.length?title:'두 자료에서 건물 미확인 · 지형만 표시'
     open(buildings,{points,terrain,token:props.token})
+    source.value='브이월드 건물 '+originalCount+'개 · 전체 '+buildings.length+'개'
     if(available.value){
+      if(props.picked?.overview)view('도시 전경')
       current.value=place
       emit('target',place.point)
     }
   }catch(e){
     if(closed||national.value)return
     warning.value=e instanceof Error&&/^(주변에|도형의|국내 지도|브이월드|건물 수가|지형 높이)/.test(e.message)?e.message:'건물 정보를 읽지 못했습니다. 다른 지점을 선택하세요.'
-  }finally{busy.value=false}
+  }finally{
+    controller.abort()
+    if(request===controller)request=undefined
+    busy.value=false
+  }
 }
 onMounted(()=>{
   dialog.value!.showModal()
@@ -294,6 +328,7 @@ onBeforeUnmount(()=>{closed=true;request?.abort();model?.dispose();dialog.value?
         <div v-if="available" class="panel source">
           <strong>{{cached?'통합건물 캐시':source?current.label:'수림동 가상 거리'}}</strong>
           <span v-if="source">{{national&&area&&!area.buildings.length?details:source}}</span>
+          <span v-if="report&&officialNote(report)">{{officialNote(report)}}</span>
           <span v-if="source">{{terrainLabel}}</span>
           <span v-if="source&&(!national||area?.buildings.length)">{{details}}</span>
           <span>{{tool==='route'?'직접 그린 통학로':walking?'가상 보행':'보행 공간 부족'}}</span>
@@ -302,9 +337,13 @@ onBeforeUnmount(()=>{closed=true;request?.abort();model?.dispose();dialog.value?
       <div v-if="available&&source" class="cartography">
         <div class="panel base-options" role="group" aria-label="거리 배경">
           <button v-for="layer in backdrops" :key="layer" :aria-pressed="background===layer" @click="changeMap(layer)">{{layer}}</button>
+          <button v-if="report&&model?.hasBuildings" :disabled="!visible" :aria-pressed="evidence" @click="toggleEvidence">높이 근거</button>
           <button :disabled="!model?.hasBuildings" aria-label="건물 표시" :aria-pressed="visible&&model?.hasBuildings" @click="visible=!visible;model?.buildings(visible)"><Building2/>건물</button>
         </div>
-        <small>{{national?'Mapzen · Copernicus · © OpenStreetMap contributors · '+area?.built:cached?'국토교통부 GIS건물통합정보 · GeoWebCache':'국토교통부 브이월드'}}</small>
+        <div v-if="evidence&&visible&&report" class="panel height-key" role="region" aria-label="건물 높이 근거">
+          <span v-for="key in heightKeys" :key="key"><svg viewBox="0 0 12 12" aria-hidden="true"><rect width="12" height="12" rx="2" :fill="heightLegend[key].color"/></svg>{{heightLegend[key].title}} {{report.counts[key]}}개</span>
+        </div>
+        <small>{{national?'Mapzen · Copernicus · Overture · © OpenStreetMap contributors · GBHM':cached?'국토교통부 GIS건물통합정보 · GeoWebCache':comparison&&comparison.state!=='unavailable'?'브이월드 · Overture · © OpenStreetMap contributors · GBHM':'국토교통부 브이월드'}}</small>
         <span v-if="mapNotice" class="panel notice-text" role="status">{{mapNotice}}</span>
       </div>
       <p v-if="available&&warning" class="panel cache-warning" role="alert">{{warning}}<button aria-label="오류 닫기" @click="warning=''"><X/></button></p>
@@ -350,9 +389,9 @@ onBeforeUnmount(()=>{closed=true;request?.abort();model?.dispose();dialog.value?
             <input type="checkbox" v-model="automatic" :disabled="busy" @change="queued=false">선택하면 자동으로 열기
           </label>
           <p v-if="queued" role="status">지형 준비가 끝나면 선택한 곳을 엽니다.</p>
-          <p class="caption">{{searching?'검색어는 검색할 때 브이월드로 보냅니다. ':''}}선택한 곳 주변 약 320m × 320m의 건물과 지형을 브이월드에서 직접 읽습니다.</p>
+          <p class="caption">{{searching?'검색어는 검색할 때 브이월드로 보냅니다. ':''}}주변 320m × 320m의 브이월드 건물과 공개 외곽을 기기에서 자동 대조합니다. 높이는 명시값, 층수, 위성 추정 순으로 쓰고 모두 없으면 6m로 가정합니다.</p>
           <p v-if="flood" class="caption">같은 지형에서 두 가지 강우 조건을 비교하고 시간별 집계를 저장합니다. 합성 지형은 QGIS용 격자도 저장할 수 있습니다. 재난 예보나 대피 판단에 사용하지 마세요.</p>
-          <p v-else class="caption">파일 없이 통합건물 WFS를 조회하고, 자료가 없으면 도로명주소 건물을 사용합니다. 등록 높이가 없으면 층당 3.2m로 추정합니다. 외벽과 지붕 마감은 가상입니다.</p>
+          <p v-else class="caption">파일 없이 통합건물 WFS를 조회하고, 자료가 없으면 도로명주소 건물을 사용합니다. 외벽과 경사 지붕은 가상 표현입니다.</p>
         </template>
         <p v-if="!real&&flood" class="caption">수림동의 합성 지형에서 강우 조건을 비교하고 QGIS용 격자를 저장할 수 있습니다. 실제 지형은 <a href="https://geo-workbench-33r.pages.dev/#flood" target="_blank" rel="noopener noreferrer">운영 지도</a>에서 확인하세요.</p>
         <div v-if="!flood" class="cache-open">
@@ -377,7 +416,11 @@ onBeforeUnmount(()=>{closed=true;request?.abort();model?.dispose();dialog.value?
             <strong>{{selected.name||'이름 미등록 건물'}}</strong>
             <span v-if="selected.road">{{selected.road}}</span>
             <span v-if="selected.floors||selected.below">{{selected.floors?'지상 '+selected.floors+'층':''}} {{selected.below?'지하 '+selected.below+'층':''}}</span>
-            <span v-if="selected.height">{{selected.registered?'등록 높이':national&&!selected.floors?'높이 가정':source?'높이 추정':'예제 높이'}} {{selected.height.toFixed(1)}}m</span>
+            <span v-if="selected.heightSource&&!selected.floors">층수 미상 · 창문 배치는 가상 표현입니다.</span>
+            <span v-if="selected.supplemental">공개 외곽으로 자동 보완</span>
+            <span v-if="selected.publicHeight">공개 자료로 높이 보완</span>
+            <span v-if="selected.official">{{selected.official==='integrated'?'국토부 통합건물':'도로명주소 건물'}} 반영</span>
+            <span v-if="selected.height">{{selected.heightSource==='assumed'?'가정 높이':comparison&&selected.registered&&!selected.publicHeight&&!selected.supplemental?'등록 높이':selected.heightSource?heightLegend[selected.heightSource].title:selected.registered?'등록 높이':source?'높이 추정':'예제 높이'}} {{selected.height.toFixed(1)}}m</span>
             <span v-else>높이와 지상 층수가 없어 윤곽만 표시합니다.</span>
             <span v-if="selected.area">건축면적 {{selected.area.toLocaleString('ko-KR',{maximumFractionDigits:2})}}㎡</span>
             <span v-if="selected.totalArea">연면적 {{selected.totalArea.toLocaleString('ko-KR',{maximumFractionDigits:2})}}㎡</span>
@@ -407,7 +450,7 @@ onBeforeUnmount(()=>{closed=true;request?.abort();model?.dispose();dialog.value?
               <button v-if="walking" @click="playing=!playing;model?.play(playing)"><Pause v-if="playing"/><Play v-else/>{{playing?'동작 멈춤':'동작 재생'}}</button>
             </div>
           </div>
-          <span class="tip">{{active==='보행 시점'?'보행 눈높이 1.65m':'드래그로 회전하고 휠로 확대'}}<span v-if="visible&&(!source||model?.hasBuildings)">건물을 눌러 층수 확인</span></span>
+          <span class="tip">{{active==='보행 시점'?'보행 눈높이 1.65m':'드래그로 회전하고 휠로 확대'}}<span v-if="visible&&(!source||model?.hasBuildings)">{{national?'건물을 눌러 높이 근거 확인':'건물을 눌러 층수 확인'}}</span></span>
         </div>
       </template>
       </div>

@@ -19,7 +19,11 @@ const emit=defineEmits<{click:[p:XY],status:[p:XY,z:number],error:[text:string],
 const StreetView=defineAsyncComponent(()=>import('../street/StreetView.vue'))
 const street=ref<XY>()
 const pickingStreet=ref(false)
-const picked=ref<{automatic:boolean,dataset:string}>()
+const picked=ref<{automatic:boolean,dataset:string,overview?:boolean}>()
+function compareCenter(){
+  openStreet()
+  picked.value={automatic:true,dataset:'integrated',overview:true}
+}
 function pickStreet(automatic:boolean,dataset:string){
   picked.value={automatic,dataset}
   pickingStreet.value=true
@@ -364,6 +368,7 @@ onBeforeUnmount(()=>{animate=undefined;tagVisibility.disconnect();observer.disco
       <option v-for="(_,name) in places" :key="name" :value="name">{{name}}</option>
     </select>
     <button :aria-pressed="buildings" @click="buildings=!buildings"><Building2/>건물</button>
+    <button v-if="active" :disabled="loading||!ready" title="화면 중심 320m 구역을 공개 건물과 대조해 3D 전경으로 열기" @click="compareCenter">건물 보완</button>
     <button aria-label="거리 상세 열기" :disabled="loading||!ready" @click="openStreet()">거리 상세</button>
     <label>기울기<input aria-label="기울기" v-model.number="tilt" type="range" min="0" max="68" step="1"><span>{{tilt}}°</span></label>
   </div>
