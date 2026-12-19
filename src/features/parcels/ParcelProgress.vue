@@ -10,7 +10,15 @@ const remaining=computed(()=>props.job.ids.length-props.job.results.size)
 const next=computed(()=>props.job.ids.find(id=>!props.job.results.has(id)))
 const page=ref(0),size=20
 const visible=computed(()=>props.job.ids.slice(page.value*size,(page.value+1)*size))
-watch([()=>props.job,()=>props.job.controller],()=>{
+// 직접 페이지를 고른 뒤에는 지연 응답과 중단·재개가 도착해도 위치를 바꾸지 않는다.
+let manual=false
+function move(by:number){
+  manual=true
+  page.value+=by
+}
+watch([()=>props.job,()=>props.job.controller],([job],[previous])=>{
+  if(job===previous&&manual)return
+  manual=false
   const first=next.value??props.job.ids.find(id=>props.job.results.get(id)===null)
   page.value=first?Math.floor(props.job.ids.indexOf(first)/size):0
 },{immediate:true})
@@ -45,7 +53,7 @@ function focus(id:string){
         <p>확인한 경계만 지도에 표시합니다. 모든 지번의 경계를 찾으면 면적 계산과 저장이 가능합니다.</p>
       </template>
     </template>
-    <div class="list">
+    <div :key="page" class="list">
       <button v-for="id in visible" :key="id" :disabled="!job.results.get(id)" @click="focus(id)">
         <span><b>{{lotLabel(id)}}</b><small>{{id}}</small></span>
         <span v-if="job.results.get(id)" class="found">확인<ChevronRight/></span>
@@ -53,9 +61,9 @@ function focus(id:string){
       </button>
     </div>
     <div v-if="job.ids.length>size" class="row">
-      <button :disabled="!page" @click="page--">이전 지번</button>
+      <button :disabled="!page" @click="move(-1)">이전 지번</button>
       <span class="page">{{page+1}} / {{Math.ceil(job.ids.length/size)}}</span>
-      <button :disabled="(page+1)*size>=job.ids.length" @click="page++">다음 지번</button>
+      <button :disabled="(page+1)*size>=job.ids.length" @click="move(1)">다음 지번</button>
     </div>
   </section>
 </template>

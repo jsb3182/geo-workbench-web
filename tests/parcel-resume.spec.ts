@@ -142,9 +142,27 @@ test.describe('다중 지번 복구',()=>{
     expect(await sent(page)).toEqual(['0001','0002','0002','0003'])
   })
 
+  test('응답을 기다리며 고른 지번 페이지는 중단하고 이어서 조회해도 유지한다',async({page})=>{
+    await page.setViewportSize({width:360,height:760})
+    await setup(page,['ok','wait','offline'],'4-1~21')
+    await expect.poll(()=>sent(page)).toEqual(['0001','0002'])
+    await click(page,'다음 지번')
+    const row=panel(page).locator('.list button')
+    await expect(row).toHaveCount(1)
+    await click(page,'조회 중단')
+    await expect(panel(page)).toContainText('조회를 중단했습니다.')
+    await expect(row).toHaveCount(1)
+    await click(page,'남은 지번 이어서 조회')
+    await expect(panel(page)).toContainText('연결 상태')
+    await expect(row).toHaveCount(1)
+    await expect(row).toContainText('4-21')
+    expect(await sent(page)).toEqual(['0001','0002','0002'])
+  })
+
   test('휴대전화에서 페이지를 나눠 보고 조회를 초기화하면 전송 없이 지번 입력을 유지한다',async({page})=>{
     await page.setViewportSize({width:360,height:760})
     await setup(page,['ok','offline'],'4-1~21')
+    await expect(panel(page)).toContainText('연결 상태')
     await expect(panel(page)).toContainText('미완료 20')
     await expect(panel(page).locator('.list button')).toHaveCount(20)
     await click(page,'다음 지번')
