@@ -38,7 +38,17 @@ function globeClick(p:XY){
   rainfall.value=true
   street.value=p
 }
-const rainfall=ref(window.location.hash==='#flood')
+const rainfall=ref(['#flood','#rain'].includes(window.location.hash))
+const standalone=ref(false)
+function national(flood=false){
+  standalone.value=true
+  openStreet(flood)
+  if(!real())street.value=seoul
+}
+function closeStreet(){
+  street.value=undefined
+  standalone.value=false
+}
 function openStreet(flood=false){
   picked.value=undefined
   pickingStreet.value=false
@@ -118,10 +128,10 @@ function startGlobe(){
     effectError,ready:()=>{loading.value=false;ready.value=true},
     fail:()=>{
       if(globe!==instance)return
-      street.value=undefined
+      if(street.value)standalone.value=true
       stopGlobe()
       emit('flat')
-      emit('error','3D 지도를 열지 못해 2D로 전환했습니다. WebGL과 브이월드 인증 상태를 확인하세요.')
+      emit('error','브이월드 3D 연결이 끊겼습니다. 전국 지형에서 거리와 침수 실험을 열 수 있습니다.')
     }
   })
   globe=instance
@@ -256,7 +266,7 @@ function home(){
 }
 function focus(){return globe?.view().center??camera().center}
 function wider(){map.easeTo({zoom:Math.max(6,Math.min(12,map.getZoom()-1)),duration:260})}
-defineExpose({fit,bbox,home,focus,wider,requestPosition,applyTheme})
+defineExpose({fit,bbox,home,focus,wider,requestPosition,applyTheme,national})
 onMounted(()=>{
   map=new maplibre.Map({container:root.value!,style:style(props.mode,props.token),attributionControl:false,center:real()?seoul:center,zoom:real()?16:16.65,maxPitch:70,maxZoom:22})
   if(real()&&window.location.hash==='#3d'){
@@ -269,7 +279,9 @@ onMounted(()=>{
   paint=layerPainter(map)
   map.addControl(new maplibre.ScaleControl({unit:'metric'}),'bottom-left')
   report(camera().center,map.getZoom())
-  if(props.startStreet||['#street','#flood'].includes(window.location.hash))street.value=camera().center
+  const hash=window.location.hash
+  if(['#terrain','#rain'].includes(hash)||(!real()&&location.hostname==='geo-workbench-33r.pages.dev'&&['#street','#flood'].includes(hash)))national(rainfall.value)
+  else if(props.startStreet||['#street','#flood'].includes(hash))street.value=camera().center
   map.on('style.load',draw)
   map.on('rotate',()=>{if(!globe)angle.value=map.getBearing()})
   const publish=()=>{if(!props.three)emit('extent',bbox())}
@@ -344,7 +356,7 @@ onBeforeUnmount(()=>{animate=undefined;tagVisibility.disconnect();observer.disco
     </template>
   </div>
   <button v-if="pickingStreet" class="street-pick" @click="openStreet()">거리 중심을 지도에서 누르세요 · 선택 취소</button>
-  <StreetView v-if="three&&street" :picked="picked" @pick="pickStreet" :center="street" :token="token" :real="active" :flood="rainfall" :terrain="sampleTerrain" :terrain-ready="ready&&!loading" @target="streetTarget" @original="originalStreet" @close="street=undefined"/>
+  <StreetView v-if="(three||standalone)&&street" :standalone="standalone" :picked="picked" @pick="pickStreet" :center="street" :token="token" :real="active" :flood="rainfall" :terrain="sampleTerrain" :terrain-ready="ready&&!loading" @target="streetTarget" @original="originalStreet" @close="closeStreet"/>
   <SceneClock ref="clock" v-show="!pickingStreet" v-if="three&&ready&&!loading" :key="String(active)" :real="active" :suspended="!!street||pickingStreet" @frame="frame" @locate="locate" @simulate="openStreet(true)"/>
   <div v-if="three" class="scene-tools" aria-label="3D 보기 설정">
     <select v-if="active" aria-label="전국 주요 시점" class="region" :disabled="loading" @change="region">

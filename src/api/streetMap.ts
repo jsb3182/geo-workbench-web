@@ -19,6 +19,23 @@ export function streetMap(scene:T.Scene,source:StreetSurface,at:HeightAt,invalid
   geometry.setAttribute('uv',new T.BufferAttribute(grid.uv,2))
   geometry.computeVertexNormals()
   const material=new T.MeshLambertMaterial({color:'#b6c8b5'})
+  // 자체 지형에는 현장 최저·최고 표고에 맞춘 색을 입혀 위성영상 없이도 기복을 구분한다.
+  if(source.terrain&&!source.token){
+    const h=source.terrain.heights,base=Math.min(...h),range=Math.max(4,Math.max(...h)-base)
+    const colors=new Float32Array(pos.count*3)
+    const valley=new T.Color('#7cad9a'),crest=new T.Color('#edd6a1'),middle=new T.Color('#c1d4a0')
+    const tint=new T.Color()
+    h.forEach((z,i)=>{
+      const f=(z-base)/range
+      if(z<=0)tint.set('#87bcd1')
+      else if(f<.5)tint.lerpColors(valley,middle,f*2)
+      else tint.lerpColors(middle,crest,f*2-1)
+      tint.toArray(colors,i*3)
+    })
+    geometry.setAttribute('color',new T.BufferAttribute(colors,3))
+    material.color.set('#ffffff')
+    material.vertexColors=true
+  }
   const ground=new T.Mesh(geometry,material)
   ground.receiveShadow=true
   scene.add(ground)
@@ -55,7 +72,7 @@ export function streetMap(scene:T.Scene,source:StreetSurface,at:HeightAt,invalid
   async function layer(name:Backdrop){
     request?.abort();request=undefined
     if(name==='지형'||name==='평면'||maps.has(name)){display(maps.get(name));return true}
-    if(source.cache||name==='건물 타일')return false
+    if(!source.token||source.cache||name==='건물 타일')return false
     const controller=request=new AbortController()
     const signal=controller.signal
     const {cols,rows,left,top,zoom}=grid

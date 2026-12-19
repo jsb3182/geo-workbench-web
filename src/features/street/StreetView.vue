@@ -15,7 +15,8 @@ import {basin,terrainPoints,type District,type Terrain} from '../flood/floodMode
 import FloodView from '../flood/FloodView.vue'
 import {practiceDistrict} from '../flood/floodPractice'
 
-const props=defineProps<{center:XY,picked?:{automatic:boolean,dataset:string},token:string,real:boolean,flood:boolean,terrainReady:boolean,terrain:(points:XY[])=>Promise<Terrain>}>()
+const props=defineProps<{center:XY,standalone?:boolean,picked?:{automatic:boolean,dataset:string},token:string,real:boolean,flood:boolean,terrainReady:boolean,terrain:(points:XY[])=>Promise<Terrain>}>()
+const NationalPicker=defineAsyncComponent(()=>import('./NationalPicker.vue'))
 const IndoorView=defineAsyncComponent(()=>import('./IndoorView.vue'))
 const PanoramaView=defineAsyncComponent(()=>import('./PanoramaView.vue'))
 const district=shallowRef<District>()
@@ -56,7 +57,7 @@ const selected=shallowRef<Building>(),source=ref(''),busy=ref(false),warning=ref
 const compact=ref(false)
 const cacheFile=ref<HTMLInputElement>()
 const cached=ref(false)
-const backdrops=computed<Backdrop[]>(()=>cached.value?['건물 타일','평면']:['위성영상','기본지도','지형'])
+const backdrops=computed<Backdrop[]>(()=>national.value?[]:cached.value?['건물 타일','평면']:['위성영상','기본지도','지형'])
 const background=ref<Backdrop>('지형'),visible=ref(true),terrainLabel=ref(''),mapNotice=ref('')
 let model:ReturnType<typeof streetScene>|undefined,closed=false,revision=0
 async function changeMap(name:Backdrop){
@@ -69,7 +70,7 @@ async function changeMap(name:Backdrop){
   mapNotice.value=ok?'':name+' 불러오기 실패 · '+(model?.hasTerrain?'지형':'평면')+' 표시'
 }
 function original(){
-  if(cached.value)return
+  if(cached.value||national.value)return
   const p=selected.value?buildingPoint(current.value.point,selected.value):current.value.point
   emit('original',p)
   emit('close')
@@ -82,14 +83,17 @@ function open(rows:Building[]|null,surface?:StreetSurface){
   warning.value=''
   try{
     model=streetScene(host.value!,rows,b=>{compact.value=false;selected.value=b},surface,state=>path.value=state)
-    if(surface?.cache){
+    if(national.value){
+      const heights=area.value!.heights
+      terrainLabel.value='표고 '+Math.min(...heights).toFixed(1)+'~'+Math.max(...heights).toFixed(1)+'m · 30m 간격 보간'
+    }else if(surface?.cache){
       terrainLabel.value='평면 지형 · 기기에서만 처리'
       void changeMap('건물 타일')
     }else if(surface){
       terrainLabel.value=surface.terrain?'브이월드 지형 L'+surface.terrain.level:'지형 미수신 (평면 표시)'
       void changeMap('위성영상')
     }
-    source.value=rows?(surface?.cache?'GeoServer':'브이월드')+' 건물 '+rows.length+'개 · 층수 확인 '+rows.filter(b=>b.floors).length+'개':''
+    source.value=rows?(national.value?'OSM':surface?.cache?'GeoServer':'브이월드')+' 건물 '+rows.length+'개 · 층수 확인 '+rows.filter(b=>b.floors).length+'개':''
     walking.value=model.canWalk;available.value=true
     model.play(playing.value)
   }catch{warning.value='3D 거리를 그릴 수 없습니다. 브라우저의 WebGL 2 지원과 그래픽 가속 설정을 확인하세요.'}
@@ -99,10 +103,55 @@ const searching=ref(false),region=ref<keyof typeof streets|''>('')
 const kind=ref('place'),query=ref(''),results=shallowRef<Target[]>([]),chosen=shallowRef<Target>()
 const current=shallowRef<Target>({label:Math.hypot(props.center[0]-seoul[0],props.center[1]-seoul[1])<.0001?'서울 시청':'선택 지점',point:props.center})
 const target=computed<Target|undefined>(()=>searching.value?chosen.value:region.value?{point:streets[region.value],label:region.value}:current.value)
+const national=ref(!!props.standalone)
+const area=shallowRef<District>()
+const site=shallowRef<XY>(props.center)
+let request:AbortController|undefined
+function selectNational(point:XY){
+  queued.value=false
+  chooseAgain()
+  national.value=true
+  site.value=point
+}
+watch(()=>props.standalone,value=>{
+  if(value&&!national.value&&!district.value&&!available.value)selectNational(target.value?.point??props.center)
+})
+function experiment(){
+  const d=area.value
+  if(!d)return
+  chooseAgain()
+  district.value=d
+}
+async function openNational(point:XY,simulation:boolean){
+  if(busy.value||closed)return
+  busy.value=true;warning.value='';site.value=point
+  const controller=request=new AbortController()
+  try{
+    const points=terrainPoints(point)
+    const {nationalTiles}=await import('./nationalTiles')
+    const data=await nationalTiles(points,controller.signal)
+    if(closed)return
+    const terrain={heights:data.heights,level:0}
+    area.value={...data,source:'national',level:0,field:basin(data.heights,data.buildings,true)}
+    const regionName=Object.entries(streets).find(([,p])=>p[0]===point[0]&&p[1]===point[1])?.[0]
+    current.value={label:regionName||'선택 지점',point}
+    if(simulation){experiment();return}
+    details.value=data.buildError?'건물 자료 확인 실패 · 지형만 표시':!data.buildings.length?'등록 건물 없음 · 지형만 표시':
+      '등록 높이 '+data.buildings.filter(b=>b.registered).length+'개 · 층당 3.2m · 미상 6m'
+    open(data.buildings,{points,terrain,token:''})
+    if(available.value)view('도시 전경')
+  }catch(e){
+    if(!closed)warning.value=e instanceof Error&&/^(전국 지형|육지 높이|국내 지도)/.test(e.message)?e.message:'지형과 건물을 표시할 수 없습니다. 다른 위치에서 다시 시도하세요.'
+  }finally{
+    controller.abort()
+    request=undefined
+    busy.value=false
+  }
+}
 // 처음 열거나 글자를 입력할 때는 조회하지 않는다. 지형 준비 중에는 마지막 선택만 보관한다.
 function autoLoad(){
   queued.value=false
-  if(!props.real||props.flood||!automatic.value||!target.value||busy.value||closed||available.value)return
+  if(national.value||!props.real||props.flood||!automatic.value||!target.value||busy.value||closed||available.value)return
   if(!props.terrainReady){queued.value=true;return}
   void load()
 }
@@ -157,6 +206,7 @@ function closeCache(){
   if(!props.real)open(null)
 }
 function chooseAgain(){
+  area.value=undefined
   cached.value=false;warning.value=''
   district.value=undefined
   tool.value=undefined;photo.value=undefined;indoor.value=false;details.value=''
@@ -181,7 +231,7 @@ async function load(simulation=false){
       streetBuildings(props.token,place.point,!simulation&&dataset.value==='integrated'),
       props.terrain(points).catch(error=>{if(simulation)throw error;return undefined})
     ])
-    if(closed)return
+    if(closed||national.value)return
     if(simulation){
       if(!terrain)throw Error('지형 높이를 확인할 수 없습니다.')
       const field=basin(terrain.heights,buildings)
@@ -199,15 +249,17 @@ async function load(simulation=false){
       emit('target',place.point)
     }
   }catch(e){
+    if(closed||national.value)return
     warning.value=e instanceof Error&&/^(주변에|도형의|국내 지도|브이월드|건물 수가|지형 높이)/.test(e.message)?e.message:'건물 정보를 읽지 못했습니다. 다른 지점을 선택하세요.'
   }finally{busy.value=false}
 }
 onMounted(()=>{
   dialog.value!.showModal()
+  if(national.value)return
   if(props.picked)autoLoad()
   if(!props.real&&!props.flood)open(null)
 })
-onBeforeUnmount(()=>{closed=true;model?.dispose();dialog.value?.close()})
+onBeforeUnmount(()=>{closed=true;request?.abort();model?.dispose();dialog.value?.close()})
 </script>
 
 <template>
@@ -218,19 +270,32 @@ onBeforeUnmount(()=>{closed=true;model?.dispose();dialog.value?.close()})
       <div class="scene-frame" :inert="indoor||!!photo">
       <div ref="host" class="viewport" :class="{drawing:tool==='route'&&path.editing}"></div>
       <input v-if="!flood" hidden ref="cacheFile" type="file" accept=".geojson" aria-label="GeoServer 캐시 파일" @change="loadCache">
-      <div class="street-head">
+      <div v-if="national&&!available" class="national-select">
+        <div class="national-top">
+          <button @click="emit('close')"><ArrowLeft/>지도 복귀</button>
+          <strong>전국 지형과 건물</strong>
+          <button v-if="real&&!standalone" :disabled="busy" @click="national=false;chooseAgain()">브이월드</button>
+        </div>
+        <p v-if="warning" role="alert">{{warning}}</p>
+        <NationalPicker :center="site" :busy="busy" :flood="flood" @load="openNational"/>
+      </div>
+      <div v-else class="street-head">
         <div class="back">
           <button class="panel" @click="emit('close')"><ArrowLeft/>지도 복귀</button>
-          <button v-if="cached" class="panel" @click="closeCache"><X/>캐시 닫기</button>
+          <template v-if="national">
+            <button class="panel" @click="chooseAgain"><MapPinned/>다른 지역</button>
+            <button class="panel" @click="experiment">이곳 침수 실험</button>
+          </template>
+          <button v-else-if="cached" class="panel" @click="closeCache"><X/>캐시 닫기</button>
           <button v-else-if="!real&&available&&!tool&&!flood" class="panel" :disabled="busy" aria-label="GeoServer 캐시 열기" @click="cacheFile?.click()"><FolderOpen/>건물 캐시</button>
           <button v-else-if="real&&available" class="panel" @click="chooseAgain"><MapPinned/>다른 지역</button>
-          <button v-if="available&&source&&!cached" class="panel" @click="original" title="선택한 건물 또는 구역을 원본 3D 지도에서 열기"><Building2/>브이월드 원본 3D</button>
+          <button v-if="available&&source&&!cached&&!national" class="panel" @click="original" title="선택한 건물 또는 구역을 원본 3D 지도에서 열기"><Building2/>브이월드 원본 3D</button>
         </div>
         <div v-if="available" class="panel source">
           <strong>{{cached?'통합건물 캐시':source?current.label:'수림동 가상 거리'}}</strong>
-          <span v-if="source">{{source}}</span>
+          <span v-if="source">{{national&&area&&!area.buildings.length?details:source}}</span>
           <span v-if="source">{{terrainLabel}}</span>
-          <span v-if="source">{{details}}</span>
+          <span v-if="source&&(!national||area?.buildings.length)">{{details}}</span>
           <span>{{tool==='route'?'직접 그린 통학로':walking?'가상 보행':'보행 공간 부족'}}</span>
         </div>
       </div>
@@ -239,12 +304,13 @@ onBeforeUnmount(()=>{closed=true;model?.dispose();dialog.value?.close()})
           <button v-for="layer in backdrops" :key="layer" :aria-pressed="background===layer" @click="changeMap(layer)">{{layer}}</button>
           <button :disabled="!model?.hasBuildings" aria-label="건물 표시" :aria-pressed="visible&&model?.hasBuildings" @click="visible=!visible;model?.buildings(visible)"><Building2/>건물</button>
         </div>
-        <small>{{cached?'국토교통부 GIS건물통합정보 · GeoWebCache':'국토교통부 브이월드'}}</small>
+        <small>{{national?'Mapzen · Copernicus · © OpenStreetMap contributors · '+area?.built:cached?'국토교통부 GIS건물통합정보 · GeoWebCache':'국토교통부 브이월드'}}</small>
         <span v-if="mapNotice" class="panel notice-text" role="status">{{mapNotice}}</span>
       </div>
       <p v-if="available&&warning" class="panel cache-warning" role="alert">{{warning}}<button aria-label="오류 닫기" @click="warning=''"><X/></button></p>
-      <div v-if="!available" class="panel prompt">
+      <div v-if="!available&&!national" class="panel prompt">
         <h2><MapPinned/>{{flood?'전국 3D 침수 시뮬레이션':'전국 3D 거리 찾기'}}</h2>
+        <button class="practice" :disabled="busy" @click="selectNational(target?.point??center)">전국 지형으로 열기 · 브이월드 없이 이용</button>
         <template v-if="real">
           <div class="pick-mode">
             <button :aria-pressed="!searching" :disabled="busy" @click="switchMode(false)">지역 선택</button>
@@ -301,7 +367,7 @@ onBeforeUnmount(()=>{closed=true;model?.dispose();dialog.value?.close()})
         </div>
         <button v-if="flood" :disabled="busy" class="practice" @click="district=practiceDistrict()">합성 지형으로 연습</button>
       </div>
-      <template v-else>
+      <template v-else-if="available">
         <div v-if="selected" class="panel info" role="status">
           <div v-if="compact">
             <strong>{{selected.name||'이름 미등록 건물'}}</strong>
@@ -311,7 +377,7 @@ onBeforeUnmount(()=>{closed=true;model?.dispose();dialog.value?.close()})
             <strong>{{selected.name||'이름 미등록 건물'}}</strong>
             <span v-if="selected.road">{{selected.road}}</span>
             <span v-if="selected.floors||selected.below">{{selected.floors?'지상 '+selected.floors+'층':''}} {{selected.below?'지하 '+selected.below+'층':''}}</span>
-            <span v-if="selected.height">{{selected.registered?'등록 높이':source?'높이 추정':'예제 높이'}} {{selected.height.toFixed(1)}}m</span>
+            <span v-if="selected.height">{{selected.registered?'등록 높이':national&&!selected.floors?'높이 가정':source?'높이 추정':'예제 높이'}} {{selected.height.toFixed(1)}}m</span>
             <span v-else>높이와 지상 층수가 없어 윤곽만 표시합니다.</span>
             <span v-if="selected.area">건축면적 {{selected.area.toLocaleString('ko-KR',{maximumFractionDigits:2})}}㎡</span>
             <span v-if="selected.totalArea">연면적 {{selected.totalArea.toLocaleString('ko-KR',{maximumFractionDigits:2})}}㎡</span>
@@ -321,7 +387,7 @@ onBeforeUnmount(()=>{closed=true;model?.dispose();dialog.value?.close()})
           </div>
           <button aria-label="건물 정보 닫기" @click="model?.clear()"><X/></button>
         </div>
-        <StreetTools v-if="tool" :mode="tool" :path="path" :center="current.point" :real="!!source&&!cached" :cached="cached" :token="cached?'':token"
+        <StreetTools v-if="tool" :mode="tool" :path="path" :center="current.point" :real="!!source&&!cached&&!national" :cached="cached||national" :token="cached||national?'':token"
           :building="source&&selected?buildingPoint(current.point,selected):undefined"
           @close="closeTool" @action="name=>model?.route(name)" @seek="n=>model?.seek(n)" @photo="file=>photo=file"/>
         <div v-else class="dock">

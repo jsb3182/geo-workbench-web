@@ -1,0 +1,43 @@
+/* Hallmark · theme: KRDS · scope: app · idea: 전국 지형 선택 · posture: restrained · surface: absolute */
+.national-picker{display:grid;grid-template-columns:minmax(0,1fr) clamp(336px,29vw,404px);flex:1;min-height:0;overflow:auto;background:var(--paper);color:var(--ink);line-height:1.55}
+.atlas{position:relative;min-height:320px;background:var(--scene-hint)}
+canvas{display:block;position:absolute;width:100%;height:100%;inset:0}
+.active{cursor:crosshair}
+.zoom{position:absolute;top:var(--space-4);left:var(--space-4);display:flex;background:var(--paper);border-radius:var(--control-radius);box-shadow:0 2px 6px var(--scene-shadow)}
+.zoom button{border:none;min-width:40px}
+.zoom button+button{border-left:1px solid var(--edge)}
+.atlas p{position:absolute;top:50%;left:50%;width:min(80%,300px);transform:translate(-50%,-50%);text-align:center;margin:0}
+.atlas-fields{margin:auto 0;padding:var(--space-8);min-width:0;font-size:var(--type-14)}
+h2{text-wrap:balance;display:flex;align-items:center;gap:var(--space-2);font-size:20px;margin:0}
+h2 svg{color:var(--action);width:22px;height:22px}
+.atlas-fields p{margin:var(--space-2) 0 var(--space-5);color:var(--text)}
+label{display:block;font-weight:600;min-width:0}
+select,input{display:block;min-height:42px;border-color:var(--field);font-weight:400}
+input{font:var(--type-13) var(--number);margin-bottom:var(--space-1);padding-inline:var(--space-2)}
+.coords,.actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-3)}
+small,.atlas-notes{font-size:var(--type-13);color:var(--secondary)}
+.actions{margin-top:var(--space-5)}
+.actions button{min-height:44px;gap:var(--space-1);padding-inline:var(--space-1)}
+.actions .primary:enabled{background:var(--action);border-color:var(--action);color:var(--on-action)}
+.actions .primary:enabled:hover{background:var(--hover)}
+:focus-visible{outline:var(--focus-width) solid var(--action);outline-offset:2px}
+button:enabled:active{background:var(--selected);color:var(--action)}
+.atlas-fields [role=alert]{color:var(--issue-new);margin:var(--space-1) 0}
+.atlas-fields [role=status]{color:var(--action)}
+.atlas-notes{border-top:1px solid var(--edge);margin-top:var(--space-6);padding-top:var(--space-4)}
+.atlas-fields .atlas-notes p{margin:0 0 var(--space-2)}
+a{color:var(--action);text-underline-offset:3px}
+@media(max-width:1000px),(max-height:650px){
+  .atlas-fields{padding:var(--space-5)}
+  .actions,.coords{gap:var(--space-2)}
+  .zoom{left:var(--space-2);top:var(--space-2)}
+}
+@media(max-width:720px){
+  .national-picker{grid-template-columns:1fr;grid-template-rows:clamp(270px,44dvh,430px) auto}
+  .atlas{min-height:0}
+  .atlas-fields{padding:var(--space-4) var(--space-4) max(var(--space-4),env(safe-area-inset-bottom))}
+  h2{font-size:var(--type-16)}
+  .atlas-fields p{margin:var(--space-1) 0 var(--space-3)}
+  .actions,.atlas-notes{margin-top:var(--space-3)}
+  .atlas-fields .atlas-notes p{margin-bottom:var(--space-1)}
+}
