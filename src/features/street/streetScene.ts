@@ -286,6 +286,7 @@ export function streetScene(host:HTMLElement,buildings:Building[]|null,select:(b
   night(false);preset('거리 상세');resize();visibility()
   return {
     hasTerrain:!!surface?.terrain,hasBuildings:city.footprints.length>0,canWalk:!!trail,night,clear,layer:ground?.layer,
+    evidence(on:boolean){city.tint(on);invalidate()},
     buildings(on:boolean){group.visible=on;renderer.shadowMap.needsUpdate=true;clear()},
     route,seek,focus,
     view(next:View){
