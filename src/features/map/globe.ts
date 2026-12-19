@@ -1,10 +1,12 @@
 import type {Feature} from 'geojson'
+import {globeFill} from './globeFill'
 import {globeScene,type FrameState} from '../scene/sceneRender'
 import {tileURL,type XY} from '../../core/geo'
 
 export type Camera={center:XY,zoom:number,bearing:number}
 type Options={
   camera:Camera,mode:string,buildings:boolean,tilt:number
+  fillNotice:(text:string)=>void
   ready:()=>void, fail:()=>void, effectError:()=>void, click:(p:XY)=>void, move:(p:XY)=>void, changed:(c:Camera)=>void
 }
 type Frame=HTMLIFrameElement & {mapKey?:()=>string}
@@ -31,6 +33,10 @@ export function openGlobe(root:HTMLElement,key:string,options:Options){
   }
   let closed=false,loaded=false,version=0
   let settle=0
+  let fill:ReturnType<typeof globeFill>|undefined,allowed=true
+  const refresh=()=>{if(!closed&&loaded)fill?.update(camera,buildings&&allowed&&!document.hidden)}
+  function automatic(on:boolean){allowed=on;refresh()}
+  function moving(){if(!closed)fill?.move()}
   let overlays:any[]=[],shapes:any,pin:any
   let data:Feature[]=[],location:XY|undefined
   let devicePosition:XY|undefined,devicePin:any
@@ -55,16 +61,18 @@ export function openGlobe(root:HTMLElement,key:string,options:Options){
     if(fixedView&&C.Cartesian3.distance(viewer.camera.positionWC,fixedView.position)<.05&&
       C.Cartesian3.distance(viewer.camera.directionWC,fixedView.direction)<1e-7){
       options.changed(camera)
+      refresh()
       return
     }
     fixedView=undefined
     const canvas=viewer.scene.canvas
     const p=hit(new C.Cartesian2(canvas.clientWidth/2,canvas.clientHeight/2))
-    if(!p)return
+    if(!p){moving();return}
     const focus=C.Cartesian3.fromDegrees(...p)
     const range=C.Cartesian3.distance(viewer.camera.positionWC,focus)
     camera={center:p,zoom:Math.min(21,Math.max(4,Math.log2(meters(p[1])/Math.max(1,range)))),bearing:C.Math.toDegrees(viewer.camera.heading)}
     options.changed(camera)
+    refresh()
   }
   function fly(next:Camera){
     camera=next
@@ -78,6 +86,7 @@ export function openGlobe(root:HTMLElement,key:string,options:Options){
     viewer.camera.lookAtTransform(C.Matrix4.IDENTITY)
     fixedView={position:C.Cartesian3.clone(viewer.camera.positionWC),direction:C.Cartesian3.clone(viewer.camera.directionWC)}
     viewer.scene.requestRender()
+    refresh()
   }
   function layer(next:string){
     mode=next
@@ -98,6 +107,7 @@ export function openGlobe(root:HTMLElement,key:string,options:Options){
     if(!loaded)return
     const item=engine.getLayerElement('facility_build')
     if(item)on?item.show():item.hide()
+    refresh()
     viewer.scene.requestRender()
   }
   function marker(previous:any,p:XY|undefined,color:unknown){
@@ -175,6 +185,9 @@ export function openGlobe(root:HTMLElement,key:string,options:Options){
             if(closed)return
             try{
               loaded=true
+              fill=globeFill(C,viewer,options.fillNotice)
+              document.addEventListener('visibilitychange',refresh)
+              viewer.camera.moveStart?.addEventListener(moving)
               fly(camera)
               viewer.camera.moveEnd.addEventListener(moved)
               layer(mode)
@@ -203,10 +216,13 @@ export function openGlobe(root:HTMLElement,key:string,options:Options){
   }
   frame.src=new URL('vworld.html',document.baseURI).href
   root.append(frame)
-  return {fly,layer,building,draw,device,timeline,sample,tilt:(v:number)=>{tilt=v;fly(camera)},
+  return {fly,layer,building,automatic,draw,device,timeline,sample,tilt:(v:number)=>{tilt=v;fly(camera)},
     view:()=>camera,
     close(){
       closed=true
+      document.removeEventListener('visibilitychange',refresh)
+      fill?.close()
+      fill=undefined
       devicePosition=devicePin=undefined
       try{update?.()}catch{/* 엔진 자체가 종료 중인 경우도 프레임을 정리한다. */}
       update=pending=undefined

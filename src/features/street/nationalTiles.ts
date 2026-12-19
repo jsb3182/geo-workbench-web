@@ -51,7 +51,9 @@ async function file(path:string,signal:AbortSignal,limit:number,sha?:unknown,raw
   signal.throwIfAborted()
   if(path!=='index.json')check(hash(sha))
   const timed=AbortSignal.any([signal,AbortSignal.timeout(20000)])
-  const response=await fetch('./korea/'+path,{mode:'same-origin',credentials:'omit',referrerPolicy:'no-referrer',
+  // 번들 작업자에서는 상대 경로가 /assets 아래로 풀리므로 같은 출처의 루트를 쓴다.
+  const root=typeof document==='undefined'&&typeof location!=='undefined'?'/korea/':'./korea/'
+  const response=await fetch(root+path,{mode:'same-origin',credentials:'omit',referrerPolicy:'no-referrer',
     redirect:'error',signal:timed,cache:'no-cache'})
   if(response.status!==200||response.redirected||!response.body||Number(response.headers.get('content-length'))>limit){
     void response.body?.cancel().catch(()=>{})
@@ -136,13 +138,20 @@ function interpolate(tile:Int16Array,[x,y]:XY){
   return Math.max(0,(a*(1-u)+b*u)*(1-v)+(c*(1-u)+d*u)*v)
 }
 
-export async function publicBuildings(points:XY[],signal:AbortSignal,sha?:unknown){
+export async function buildingIndex(signal:AbortSignal,sha?:unknown){
   const buildingHash=sha===undefined?(await metadata(signal)).buildings:sha
-  const {tiles,version}=await index('buildings',buildingHash,signal)
-  const buildings=await nationalBuildings(points,tiles,async k=>{
-    check(Object.hasOwn(tiles,k))
-    return json(await file('buildings/'+k+'.bin',signal,24*MB,tiles[k],64*MB))
-  },version)
+  return index('buildings',buildingHash,signal)
+}
+
+export async function buildingTile(tiles:Record<string,string>,key:string,signal:AbortSignal){
+  check(/^\d{4}-\d{3}$/.test(key)&&Object.hasOwn(tiles,key))
+  const bytes=await file('buildings/'+key+'.bin',signal,24*MB,tiles[key],64*MB)
+  return {rows:json(bytes),bytes:bytes.byteLength}
+}
+
+export async function publicBuildings(points:XY[],signal:AbortSignal,sha?:unknown){
+  const {tiles,version}=await buildingIndex(signal,sha)
+  const buildings=await nationalBuildings(points,tiles,async k=>(await buildingTile(tiles,k,signal)).rows,version)
   signal.throwIfAborted()
   return buildings
 }

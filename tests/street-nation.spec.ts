@@ -34,8 +34,8 @@ async function streetFixture(page:Page,baseURL:string|undefined,start:string){
         setOption(){} setMapId(){} setInitPosition(){} setLogoVisible(){} setNavigationZoomVisible(){} getLayerElement(){}
         start(){vw.ws3dInitCallBack()}
       }}
-      window.viewer={scene:{canvas:{clientHeight:600},terrainProvider:{},globe:{getHeight:nop},renderError:{addEventListener:nop},requestRender:nop},
-        imageryLayers:{addImageryProvider:nop,remove:nop},camera:{getPickRay:nop,pickEllipsoid:()=>({}),moveEnd:{addEventListener:nop},frustum:{fovy:1},lookAt:p=>parent.focusPoint=p,lookAtTransform:nop,cancelFlight:nop},
+      window.viewer={scene:{canvas:{clientHeight:600},terrainProvider:{},globe:{getHeight:nop,tileLoadProgressEvent:{addEventListener:f=>{window.changed=f}}},renderError:{addEventListener:nop},requestRender:nop},
+        imageryLayers:{addImageryProvider:nop,remove:nop},camera:{getPickRay:nop,pickEllipsoid:()=>({}),moveStart:{addEventListener:f=>window.moving=f},moveEnd:{addEventListener:f=>window.stopped=f},frustum:{fovy:1},lookAt:p=>parent.focusPoint=p,lookAtTransform:nop,cancelFlight:nop},
         entities:{add:p=>{pins.add(p);return p},remove:p=>pins.delete(p)},
         dataSources:{add:nop,remove:nop},clock:{},isDestroyed:()=>false,destroy:nop}
       window.Cesium={Math:{toRadians:x=>x,toDegrees:x=>x},Cartesian3:{fromDegrees:(x,y)=>[x,y],clone:nop},Cartographic:{fromDegrees:nop,fromCartesian:()=>({longitude:129.16,latitude:35.16})},
@@ -441,7 +441,7 @@ test('통합건물 높이를 반영하고 사용자가 요청한 중심 학구�
 })
 
 // 해운대의 임의 도형 두 개로 누락과 중복을 함께 재현한다. 첫 외곽은 WFS와 같다.
-async function supplement(page:Page){
+async function supplement(page:Page,worker=false){
   const hash=(b:Buffer)=>createHash('sha256').update(b).digest('hex')
   const block=(id:number,x:number)=>[id,0,0,[[x,35158550,x+300,35158550,x+300,35158850,x,35158850,x,35158550]],1,9.3]
   const tile=gzipSync(JSON.stringify([block(1,129160220),block(2,129160890)]))
@@ -451,7 +451,7 @@ async function supplement(page:Page){
   const paths:string[]=[]
   const files:Record<string,Buffer>={'buildings/1291-351.bin':tile,'buildings/index.json':index,
     'index.json':Buffer.from(JSON.stringify({version:1,built:'2026-12-18',buildings:hash(index)}))}
-  await page.route('**/korea/**',route=>{
+  await (worker?page.context():page).route('**/korea/**',route=>{
     const req=route.request(),key=req.url().split('/korea/')[1]
     paths.push(key)
     if(req.headers().cookie||req.headers().referer||!files[key])return route.abort()
@@ -516,4 +516,121 @@ test('공개 건물 확인 중 지도를 닫으면 요청을 취소하고 뒤늦
     await failed
     await expect(modal).toHaveCount(0)
   }finally{release()}
+})
+
+// SDK가 지형을 그리고 나서 나중에 원본 건물을 올리는 상황도 시험한다.
+async function depthFixture(page:Page,baseURL:string|undefined){
+  await streetFixture(page,baseURL,'3d')
+  const paths=await supplement(page,true)
+  await expect(page.locator('.map')).toHaveAttribute('data-ready','true')
+  const sdk=page.frameLocator('iframe.vworld').locator('body')
+  await sdk.evaluate(()=>{
+    const w=window as any,c=w.Cesium,v=w.viewer,s=v.scene
+    const groups=w.groups=new Set()
+    v.dataSources={add:(g:any)=>{groups.add(g);return g},remove:(g:any)=>groups.delete(g)}
+    c.CustomDataSource=class{
+      show=true
+      entities={values:[] as any[],add:(o:any)=>this.entities.values.push(o)}
+    }
+    c.PolygonHierarchy=class{constructor(public positions:unknown,public holes:unknown){}}
+    c.Cartesian2=class{constructor(public x:number,public y:number){}}
+    c.Cartesian3.fromDegrees=(lon:number,lat:number,height:number)=>({lon,lat,height})
+    c.Cartesian3.fromDegreesArray=(a:number[])=>a
+    c.Cartesian3.distance=(a:any,b:any)=>a?.height==null||b?.height==null?310:Math.abs(a.height-b.height)
+    c.Cartographic.fromDegrees=c.Cartesian3.fromDegrees
+    c.Cartographic.fromCartesian=(p:any)=>({longitude:p.lon??129.1603,latitude:p.lat??35.1587,height:p.height})
+    s.canvas.clientWidth=900
+    s.globe.getHeight=()=>35
+    s.globe.tilesLoaded=true
+    s.pickPositionSupported=true
+    s.cartesianToCanvasCoordinates=(p:any)=>({...p,x:450+(p.lon-129.1603)*90000,y:300})
+    s.pickPosition=(p:any)=>w.unknown?undefined:{...p,height:w.full||p.x<480?50:35}
+    v.camera.heading=0
+    v.camera.positionWC={}
+    v.camera.directionWC={}
+  })
+  return {paths,sdk,count:()=>sdk.evaluate(()=>Array.from((window as any).groups as Set<any>)
+    .filter(g=>g.show).reduce((n:number,g:any)=>n+g.entities.values.length,0))}
+}
+
+test('3D 지도의 이동과 확대가 지면만 보이는 건물만 채우고 원본·축소·끄기에 맞춰 정리한다',async({page,baseURL})=>{
+  const {sdk,paths,count}=await depthFixture(page,baseURL)
+  const btn=(name:string)=>page.getByRole('button',{name,exact:true})
+  expect(paths).toEqual([])
+  await page.getByLabel('전국 주요 시점').selectOption({label:'부산 해운대'})
+  await btn('확대').click()
+  await btn('확대').click()
+  await expect.poll(count,{timeout:8000}).toBe(1)
+  const status=page.locator('.globe-fill')
+  await expect(status).toContainText('1개')
+  await expect(page.locator('dialog.street-dialog')).toHaveCount(0)
+  expect(paths).toEqual(['index.json','buildings/index.json','buildings/1291-351.bin'])
+  expect(await page.evaluate(()=>(window as any).requests)).toEqual([])
+  await sdk.evaluate(()=>{const w=window as any;w.full=true;w.moving();w.stopped()})
+  await expect.poll(count).toBe(0)
+  await expect(status).toContainText('추가 없음')
+  await sdk.evaluate(()=>{const w=window as any;w.full=false;w.moving();w.stopped()})
+  await expect.poll(count,{timeout:8000}).toBe(1)
+  expect(paths.filter(p=>p.endsWith('.bin'))).toHaveLength(1)
+  await btn('건물').click()
+  await expect.poll(count).toBe(0)
+  await expect(status).toHaveCount(0)
+  await btn('건물').click()
+  await expect.poll(count,{timeout:8000}).toBe(1)
+  await page.getByLabel('전국 주요 시점').selectOption({label:'전국'})
+  await expect.poll(count).toBe(0)
+  await expect(status).toHaveCount(0)
+})
+
+test('깊이 판독 불가나 건물 파일 오류는 지도를 닫거나 건물을 임의 추가하지 않는다',async({page,baseURL})=>{
+  const {sdk,count}=await depthFixture(page,baseURL)
+  await sdk.evaluate(()=>{(window as any).unknown=true})
+  await page.getByLabel('전국 주요 시점').selectOption({label:'부산 해운대'})
+  await page.getByRole('button',{name:'확대',exact:true}).click()
+  await expect(page.locator('.globe-fill')).toContainText('판독',{timeout:9500})
+  expect(await count()).toBe(0)
+  await page.context().route('**/korea/**',route=>route.abort())
+  await page.getByRole('button',{name:'건물',exact:true}).click()
+  await page.getByRole('button',{name:'건물',exact:true}).click()
+  await expect(page.locator('.globe-fill')).toContainText('자료',{timeout:9000})
+  expect(await count()).toBe(0)
+  await expect(page.locator('iframe.vworld')).toBeVisible()
+})
+
+test('타일이 준비될 때까지 보류하고 준비 직전에 취소한 구역의 건물은 지도에 남기지 않는다',async({page,baseURL})=>{
+  const {sdk,count,paths}=await depthFixture(page,baseURL)
+  await sdk.evaluate(()=>{(window as any).viewer.scene.globe.tilesLoaded=false})
+  const region=page.getByLabel('전국 주요 시점')
+  await region.selectOption({label:'부산 해운대'})
+  await expect.poll(()=>paths.length).toBe(3)
+  await expect(page.locator('.globe-fill')).toContainText('지형 대기',{timeout:7000})
+  expect(await count()).toBe(0)
+  await region.selectOption({label:'전국'})
+  await sdk.evaluate(()=>{(window as any).viewer.scene.globe.tilesLoaded=true})
+  await expect(page.locator('.globe-fill')).toHaveCount(0)
+  await region.selectOption({label:'부산 해운대'})
+  await expect.poll(count,{timeout:8000}).toBe(1)
+  const toggle=page.getByRole('button',{name:'누락 건물 자동 보완'})
+  await toggle.click()
+  await expect.poll(count).toBe(0)
+  await page.getByRole('button',{name:'확대',exact:true}).click()
+  await expect(toggle).toHaveAttribute('aria-pressed','false')
+  await toggle.click()
+  await expect.poll(count,{timeout:8000}).toBe(1)
+  await page.getByRole('button',{name:'2D',exact:true}).click()
+  await expect(page.locator('iframe.vworld')).toHaveCount(0)
+})
+
+test('지형이 다시 도착하면 원본 깊이를 한 번 더 확인하고 새 타일 알림이 계속돼도 반복하지 않는다',async({page,baseURL})=>{
+  const {sdk,count}=await depthFixture(page,baseURL)
+  await page.getByLabel('전국 주요 시점').selectOption({label:'부산 해운대'})
+  await expect.poll(count,{timeout:9000}).toBe(1)
+  await sdk.evaluate(()=>{const w=window as any;w.changed(1);w.changed(0)})
+  await expect.poll(count).toBe(0)
+  await expect.poll(count,{timeout:9000}).toBe(1)
+  expect(await sdk.evaluate(()=>{
+    const w=window as any
+    w.changed(2);w.changed(0)
+    return w.groups.size
+  })).toBe(1)
 })
