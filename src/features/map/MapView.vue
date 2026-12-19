@@ -66,6 +66,9 @@ async function sampleTerrain(points:XY[]){
 const root=ref<HTMLElement>()
 const ready=ref(false)
 const host=ref<HTMLElement>()
+const fillNote=ref(''),autoFill=ref(true)
+const fillEnabled=computed(()=>autoFill.value&&!street.value&&!pickingStreet.value)
+watch(fillEnabled,v=>globe?.automatic(v))
 const loading=ref(false),buildings=ref(true),tilt=ref(52),angle=ref(0)
 const real=()=>props.mode!=='예제'
 const active=computed(()=>props.three&&real())
@@ -129,6 +132,7 @@ function startGlobe(){
     camera:camera(),mode:props.mode,buildings:buildings.value,tilt:tilt.value,
     click:globeClick,move:p=>report(p,globe?.view().zoom??map.getZoom()),
     changed:c=>{angle.value=c.bearing;report(c.center,c.zoom)},
+    fillNotice:note=>{fillNote.value=note},
     effectError,ready:()=>{loading.value=false;ready.value=true},
     fail:()=>{
       if(globe!==instance)return
@@ -139,6 +143,7 @@ function startGlobe(){
     }
   })
   globe=instance
+  globe.automatic(fillEnabled.value)
   globe.draw(props.features,props.location)
   if(deviceMarker)globe.device(deviceMarker.getLngLat().toArray() as XY)
 }
@@ -370,6 +375,12 @@ onBeforeUnmount(()=>{animate=undefined;tagVisibility.disconnect();observer.disco
     <button :aria-pressed="buildings" @click="buildings=!buildings"><Building2/>건물</button>
     <button v-if="active" :disabled="loading||!ready" title="화면 중심 320m 구역을 공개 건물과 대조해 3D 전경으로 열기" @click="compareCenter">건물 보완</button>
     <button aria-label="거리 상세 열기" :disabled="loading||!ready" @click="openStreet()">거리 상세</button>
+    <div v-if="active&&buildings&&!loading&&!street&&!pickingStreet&&(fillNote||!autoFill)" class="globe-fill">
+      <button :aria-pressed="autoFill" aria-label="누락 건물 자동 보완" title="중심 320m에서 지면만 보이는 공개 외곽을 채웁니다. 높이는 추정값을 포함합니다." @click="autoFill=!autoFill">
+        {{autoFill?fillNote:'자동 보완 꺼짐'}}
+      </button>
+      <a v-if="autoFill" href="./guides/spatial-analysis/#globe-fill" target="_blank" rel="noopener noreferrer">Overture · © OSM · GBHM</a>
+    </div>
     <label>기울기<input aria-label="기울기" v-model.number="tilt" type="range" min="0" max="68" step="1"><span>{{tilt}}°</span></label>
   </div>
 </template>
