@@ -90,6 +90,70 @@ test('70~80 부지 분석에서 배치·가시권·일조·강우·경로와 파
   await page.keyboard.press('ArrowRight')
   await expect(map).toBeFocused()
 })
+test('77 자연스러운 질문과 후속 시각을 지도에 넘기고 초기화와 위치 확인을 거친다',async({page})=>{
+  const {paths,calls}=await maps(page,'terrainOnly')
+  const local:string[]=[]
+  page.on('request',req=>{if(req.url().includes('18762'))local.push(req.method())})
+  await page.setViewportSize({width:390,height:844})
+  await page.goto('./#chat')
+  const q=page.locator('#analysis-query')
+  const last=page.locator('.conversation article').last()
+  const ask=async(text:string)=>{await q.fill(text);await q.press('Enter');await expect(last.locator('strong').first()).toHaveText(text)}
+  await ask('부산 해운대는 일조 시간이 얼마야')
+  await expect(last).toContainText('위치를 선택')
+  await expect(last.getByRole('button',{name:'부지 비교 분석 열기'})).toHaveCount(0)
+  await ask('여기 오후 두 시에 그늘이 어디 생길까')
+  await expect(last).toContainText('그림자')
+  await ask('그럼 오후 네 시 반은?')
+  await expect(last).toContainText('16시 30분')
+  expect(paths).toEqual([])
+  await last.getByRole('button',{name:'부지 비교 분석 열기'}).click()
+  const region=page.getByRole('region',{name:'부지 비교 분석'})
+  await expect(region.getByLabel('한국 시각')).toHaveValue('16:30')
+  await expect(region.getByRole('button',{name:'그림자',exact:true})).toHaveAttribute('aria-pressed','true')
+  await region.getByLabel('부지 질문').fill('시간당 40밀리미터 퍼붓는다면?')
+  await region.getByRole('button',{name:'조건 반영'}).click()
+  await expect(region.getByRole('button',{name:'강우',exact:true})).toHaveAttribute('aria-pressed','true')
+  await expect(region).toContainText('가상 강우 · 40 mm/h')
+  await region.getByRole('button',{name:'두 안 계산'}).click()
+  await expect(region.getByText('계산 완료',{exact:true})).toBeVisible()
+  expect(calls.concat(local)).toEqual([])
+})
+
+test('77 추가 학습한 부지 AI는 사용자가 켠 뒤에만 질문을 보내고 제안을 확인받는다',async({page,baseURL})=>{
+  const {paths}=await maps(page,'terrainOnly')
+  const sent:string[]=[]
+  await page.route('http://127.0.0.1:18762/site-intent',async route=>{
+    sent.push(route.request().postData()!)
+    return route.fulfill({json:{intent:'A'},headers:{'Access-Control-Allow-Origin':'http://127.0.0.1:5179'}})
+  })
+  await page.goto('./#chat')
+  const chat=page.getByRole('region',{name:'공간분석 챗봇'})
+  const pick=chat.getByLabel('이 PC의 부지 모델 사용')
+  if(new URL(baseURL!).origin!=='http://127.0.0.1:5179'){
+    await expect(pick).toHaveCount(0)
+    await expect(chat.locator('.site-option')).toHaveCount(0)
+    return
+  }
+  await chat.locator('summary',{hasText:'내 PC 부지 AI'}).click()
+  await expect(pick).not.toBeChecked()
+  await pick.check()
+  const q=chat.locator('#analysis-query')
+  await q.fill('인증키가 궁금해')
+  await q.press('Enter')
+  await expect(chat).toContainText('입력 보호')
+  expect(sent).toHaveLength(0)
+  const text='저기까지 사이에 뭐 걸리는 게 있을까'
+  await q.fill(text)
+  await q.press('Enter')
+  await expect(chat).toContainText('내 PC AI 제안 · 조망')
+  expect(sent).toEqual([JSON.stringify({question:text})])
+  expect(paths).toHaveLength(0)
+  await chat.getByRole('button',{name:'새 대화'}).click()
+  await expect(pick).not.toBeChecked()
+  await expect(chat.getByRole('button',{name:'부지 비교 분석 열기'})).toHaveCount(0)
+})
+
 test('77 챗봇에서 현재 지도 부지 분석으로 들어가고 계산 취소와 재실행을 구분한다',async({page})=>{
   const {calls,paths}=await maps(page,'terrainOnly')
   await page.goto('./#chat')

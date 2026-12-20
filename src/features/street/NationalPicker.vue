@@ -8,8 +8,8 @@ import {overview} from './nationalTiles'
 
 const props=defineProps<{center:XY,terrainMode?:TerrainMode,busy:boolean,flood:boolean}>()
 const emit=defineEmits<{load:[point:XY,simulation:boolean,official:boolean]}>()
-import {tabs,type Tab} from '../site/ask'
-const isSite=(m:TerrainMode):m is Tab=>tabs.some(t=>m===t)
+import {tabs,type Tab,type Action} from '../site/ask'
+const isSite=(m:TerrainMode):m is Tab|Action=>typeof m==='object'||tabs.some(t=>m===t)
 const SitePanel=defineAsyncComponent(()=>import('../site/SitePanel.vue'))
 const TerrainPanel=defineAsyncComponent(()=>import('../terrain/TerrainPanel.vue'))
 const official=ref(false)

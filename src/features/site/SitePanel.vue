@@ -2,7 +2,8 @@
 import {computed,inject,nextTick,onBeforeUnmount,onMounted,ref,shallowRef,watch,watchEffect} from 'vue'
 import {ArrowLeft,MapPin,Undo2,Download} from 'lucide-vue-next'
 import type {XY} from '../../core/geo'
-import {tabs,interpret,type Tab} from './ask'
+import {tabs,interpret,type Tab,type Action} from './ask'
+import {available,localIntent} from './localIntent'
 import {cell,center,labels,visibilityNote} from './sight'
 import {changes} from './lots'
 import {rooftops,design} from './blocks'
@@ -13,12 +14,13 @@ import {siteInputs} from './inputs'
 import {validLot} from './validate'
 import {bundle,equal,restore,credits,caveat,comparison} from './report'
 
-const props=defineProps<{at:XY,initial:Tab}>()
+const props=defineProps<{at:XY,initial:Tab|Action}>()
 const emit=defineEmits<{back:[]}>()
 const services=inject(siteInputs)
+const localAI=services?.localAI??ref(false)
 const heading=ref<HTMLElement>(),canvas=ref<HTMLCanvasElement>()
 const site=shallowRef<Location>(),s=ref<Settings>(),study=shallowRef<Study>()
-const tab=ref<Tab>(props.initial),active=ref(1),frame=ref(0),kind=ref<Kind>('terrain')
+const tab=ref<Tab>(typeof props.initial==='string'?props.initial:props.initial.tab),active=ref(1),frame=ref(0),kind=ref<Kind>('terrain')
 const selected=ref(0),cursor=ref(0),tool=ref('관찰점'),line=ref<XY[]>([])
 const loading=ref(false),busy=ref(false),error=ref(''),info=ref(''),question=ref(''),waiting=ref(false)
 const spatial=ref(false),report=ref(''),saving=ref(false),layer=ref(0),row=ref(1),roadRow=ref(1)
@@ -54,7 +56,7 @@ watchEffect(()=>{
     data:mapData.value,line:line.value,cursor:cursor.value,selected:selected.value,study:study.value,tab:tab.value,frame:frame.value})
 },{flush:'post'})
 function problem(e:unknown){error.value=e instanceof Error?e.message:'입력과 자료를 확인하세요.'}
-async function reload(){
+async function reload(initial?:Action|Event){
   request?.abort()
   const now=request=new AbortController()
   invalidate();loading.value=true;site.value=undefined;line.value=[];s.value=undefined
@@ -63,11 +65,16 @@ async function reload(){
     const loc=await loadSite(props.at,kind.value,now.signal)
     if(now.signal.aborted)return
     site.value=loc;s.value=defaults(loc.grid);cursor.value=s.value.from
+    if(initial&&'tab' in initial){
+      if(initial.rain!==undefined)s.value.rain=initial.rain
+      if(initial.minute!==undefined)s.value.minute=initial.minute
+      if(initial.radius!==undefined)s.value.radius=initial.radius
+    }
     info.value='지도에서 관찰점과 목표점을 지정하세요.'
   }catch(e){if(!now.signal.aborted)problem(e)}
   finally{if(!now.signal.aborted)loading.value=false}
 }
-onMounted(()=>{heading.value?.focus();void reload()})
+onMounted(()=>{heading.value?.focus();void reload(typeof props.initial==='object'?props.initial:undefined)})
 onBeforeUnmount(()=>{request?.abort();invalidate()})
 function run(at?:number,original?:Uint8Array){
   if(!site.value||!s.value||line.value.length){error.value='먼저 그리기를 완료하거나 취소하세요.';return}
@@ -159,11 +166,12 @@ function useFeature(road=false){
 const remembered=ref(true),suggestion=ref<Tab>()
 watch([question,active,s],()=>{suggestion.value=undefined},{deep:true})
 async function ask(){
-  const n=active.value,p=s.value!.plan[n],id=epoch
+  const n=active.value,p=s.value!.plan[n],id=epoch,input=question.value
   waiting.value=true;error.value=''
   try{
-    const a=await interpret(question.value,p.height,remembered.value&&!!p.line.length,services?.model(),name.value)
-    if(id!==epoch||active.value!==n)return
+    const model=available&&localAI.value?localIntent:services?.model()
+    const a=await interpret(input,p.height,remembered.value&&!!p.line.length,model,name.value)
+    if(id!==epoch||active.value!==n||input!==question.value)return
     if(a.rain!==undefined&&(a.rain>200||!near.value)||a.radius!==undefined&&!(a.radius>0&&a.radius<=2000))
       throw Error('강우는 근거리에서 0~200 mm/h, 반경은 0 초과 2,000 m 이내입니다.')
     if(a.suggested){
@@ -181,7 +189,7 @@ async function ask(){
 }
 function newQuestion(){
   if(waiting.value)return
-  remembered.value=false;question.value='';error.value='';info.value='수정할 안을 다시 선택하세요.'
+  localAI.value=false;remembered.value=false;question.value='';error.value='';info.value='수정할 안을 다시 선택하세요.'
   services?.close()
 }
 async function exportStudy(original?:Uint8Array){
@@ -364,14 +372,16 @@ async function openFile(e:Event,replay=false){
                 <button v-if="s.lots.length" @click="s.lots.pop();selected=0">마지막 필지 제거</button></div>
             </details>
             <form @submit.prevent="ask">
-              <label>{{name}}안에 질문<input aria-label="부지 질문" maxlength="150" v-model="question" placeholder="그 건물만 3 m 낮추면?"></label>
+              <label>{{name}}안에 질문<input aria-label="부지 질문" :disabled="waiting" maxlength="150" v-model="question" placeholder="그 건물만 3 m 낮추면?"></label>
               <div class="tools"><button :disabled="waiting||!question.trim()"><span v-if="waiting">해석 중</span><span v-else>조건 반영</span></button><button type="button" :disabled="waiting" @click="newQuestion">새 질문</button></div>
               <p v-if="suggestion">기기 AI의 제안입니다. 질문과 맞는지 확인하세요.</p>
               <button v-if="suggestion" type="button" @click="tab=suggestion;question='';info='도구를 선택했습니다. 조건을 확인하세요.'">{{suggestion}} 선택</button>
             </form>
             <details v-if="services">
-              <summary>기기 AI · {{services.model()?'사용 중':'선택 사항'}}</summary>
-              <p>기본 해석이 어려운 표현에서 도구만 고릅니다. Qwen3 약 397 MB를 받으며 질문과 위치는 보내지 않습니다.</p>
+              <summary>기기 AI · {{localAI||services.model()?'사용 중':'선택 사항'}}</summary>
+              <label class="check" v-if="available"><input type="checkbox" v-model="localAI" :disabled="waiting">이 PC의 부지 모델 사용</label>
+              <p v-if="available&&localAI">기본 해석으로 부족한 문장만 내 PC의 추론 서버로 보냅니다. 새 질문에서 꺼집니다.</p>
+              <p>브라우저 모델은 기본 해석이 어려운 표현에서 도구만 고릅니다. Qwen3 약 397 MB를 받으며 질문과 위치는 보내지 않습니다.</p>
               <p role="status">{{services.status()}}</p>
               <button v-if="!services.model()" @click="services.enable()">모델 받기</button>
               <button v-if="services.model()||services.status()" @click="services.close()">기기 AI 끄기</button>

@@ -1,7 +1,8 @@
 import type {Feature} from 'geojson'
-import type {InjectionKey} from 'vue'
+import type {InjectionKey,Ref} from 'vue'
 
 export type Inputs={
+  localAI:Ref<boolean>
   layers:()=>{name:string,features:Feature[]}[]
   routes:()=>Feature[]
   model:()=>((text:string)=>Promise<string>)|undefined

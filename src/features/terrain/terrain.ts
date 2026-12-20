@@ -3,7 +3,7 @@ import type {XY} from '../../core/geo'
 // 중심에서 동쪽으로 x칸, 남쪽으로 y칸이다. 실제 분석 영역 밖으로 한 칸씩 경사 계산 여백을 둔다.
 export const step=30,limit=200
 export const maxVertices=32
-export type TerrainMode=import('../site/ask').Tab|'elevation'|'slope'|'profile'|'climb'
+export type TerrainMode=import('../site/ask').Tab|import('../site/ask').Action|'elevation'|'slope'|'profile'|'climb'
 export function frame([x,y]:XY){
   if(!Number.isFinite(x)||!Number.isFinite(y)||!(x>=124&&x<132.5&&y>=32&&y<40))throw Error('전국 지형 범위 안에서 위치를 선택하세요.')
   // WGS84 중심 위도의 동서·남북 곡률 반지름으로 30m 간격을 경위도로 환산한다.

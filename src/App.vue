@@ -135,6 +135,7 @@ const analysisSources=computed(()=>[
   ...batchSources.value
 ])
 provide(siteInputs,{
+  localAI:ref(false),
   layers:()=>analysisSources.value.filter(l=>!l.name.includes('예제')),
   routes:()=>mapRows.value,
   model:()=>chat.value?.siteModel(),

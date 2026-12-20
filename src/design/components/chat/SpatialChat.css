@@ -1,5 +1,11 @@
 /* Hallmark · theme: KRDS · scope: app · idea: 공간정보 작업실 SpatialChat · posture: restrained · surface: absolute */
 .analyst{font-size:var(--type-14);margin-bottom:var(--space-5)}
+.site-option{margin-block:var(--space-2);border-block:1px solid var(--edge);padding-block:var(--space-1)}
+.site-option :is(summary,label){display:flex;align-items:center;min-height:44px;gap:var(--space-2);cursor:pointer}
+.site-option summary{display:list-item;line-height:44px;color:var(--action);font-weight:600}
+.site-option input{width:18px;height:18px;flex:none;margin:0;accent-color:var(--action)}
+.site-option small{margin-bottom:var(--space-2)}
+.site-option :focus-visible{outline:var(--focus-width) solid var(--action);outline-offset:1px}
 p{margin:var(--space-2) 0 var(--space-3);line-height:1.6;white-space:pre-line;overflow-wrap:anywhere}
 a{color:var(--action)}
 .examples{display:flex;flex-wrap:wrap;gap:var(--space-2)}
@@ -32,7 +38,7 @@ textarea{padding:var(--space-3) 52px var(--space-3) var(--space-3);margin:0;font
 .chat-tools button,.follow button{padding:var(--space-1) var(--space-2);font-size:var(--type-13)}
 .next-actions{margin-top:var(--space-3)}
 .next-actions .reveal{background:var(--selected);color:var(--action);border-color:var(--action)}
-.follow{background:var(--selected);border-left:3px solid var(--action);margin-bottom:var(--space-3);padding:var(--space-3);overflow-wrap:anywhere}
+.follow{background:var(--selected);border:1px solid var(--edge);margin-bottom:var(--space-3);padding:var(--space-3);overflow-wrap:anywhere}
 .follow p{color:var(--error);font-weight:400;margin:0}
 @media(max-width:719px){
   .examples button,.chat-tools button,.follow button{min-height:42px}
@@ -43,4 +49,5 @@ textarea{padding:var(--space-3) 52px var(--space-3) var(--space-3);margin:0;font
 .options input{margin:0;width:17px;height:17px}
 .check{border-block:1px solid var(--edge);padding:var(--space-4) 0;margin-bottom:var(--space-3);overflow-wrap:anywhere}
 .check .examples{margin-top:var(--space-3)}
+.check .radius{display:block;margin-top:var(--space-1);font-variant-numeric:tabular-nums}
 #mcp-result{padding:var(--space-2);font-size:var(--type-13);overflow-wrap:anywhere}
