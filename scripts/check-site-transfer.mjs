@@ -62,6 +62,34 @@ async function checkGeometry(bytes){
   }finally{db.close()}
 }
 
+// 비교용으로 우리 시험이 방금 내보낸 파일만 다시 연다. 제출된 외부 DB를 실행하지 않는다.
+async function verifyWater(files){
+  const sql=await init()
+  const curves=new sql.Database(files['routes.gpkg']),rain=new sql.Database(files['rain.gpkg'])
+  try{
+    for(const db of [curves,rain]){
+      assert.deepEqual(db.exec('PRAGMA integrity_check')[0].values,[['ok']])
+      assert.deepEqual(db.exec('SELECT srs_id FROM gpkg_geometry_columns')[0].values,[[5186]])
+    }
+    const cells=rain.exec('SELECT change_id,count(*) FROM result GROUP BY change_id')[0].values
+    assert.equal(cells.reduce((sum,[,n])=>sum+n,0),6400)
+    const edges=curves.exec('SELECT dist_m,a_state,b_state,a_cm,b_cm,geom FROM result ORDER BY fid')[0].values
+    let length=0
+    for(const [m,a,b,ad,bd,geom] of edges){
+      const line=Buffer.from(geom)
+      assert.equal(line.readUInt32LE(9),2)
+      const dist=Math.hypot(line.readDoubleLE(33)-line.readDoubleLE(17),line.readDoubleLE(41)-line.readDoubleLE(25))
+      assert.ok(Math.abs(dist-m)<1e-6)
+      assert.deepEqual([a,b,ad,bd],[3,3,null,null])
+      length+=dist
+    }
+    assert.ok(length>150&&length<210)
+    assert.equal(rain.exec('SELECT count(*) FROM result WHERE change_id=4 AND delta_cm IS NOT NULL')[0].values[0][0],0)
+    const xml=strFromU8(unzipSync(files['review.xlsx'])['xl/worksheets/sheet5.xml'])
+    assert.ok(xml.includes('지상 미확인')&&xml.includes('B 최대 cm')&&xml.includes('비교 제외'))
+    return {cells,length}
+  }finally{curves.close();rain.close()}
+}
 try{
   const {page,root,map,press}=await open(false)
   const draw=async(tool,points,blocked=false)=>{
@@ -112,12 +140,28 @@ try{
   assert.equal(Object.keys(book).filter(k=>/^xl\/worksheets\/sheet\d+\.xml$/.test(k)).length,5)
   assert.ok(strFromU8(book['xl/worksheets/sheet3.xml']).includes('>'+total+'<'))
   assert.equal(strFromU8(contents['review.html']).match(/<svg/g).length,2)
+  const proof=await verifyWater(contents)
   const b=await open(true)
   await b.root.locator('summary',{hasText:'다른 검토서'}).tap()
   await b.root.getByLabel('검토 조건 복원').setInputFiles({name:'검토.zip',mimeType:'application/zip',buffer})
   await b.root.getByText('자료 일치',{exact:false}).waitFor()
   assert.deepEqual(await b.root.locator('.results tbody tr').allTextContents(),rows)
   assert.ok(await b.root.evaluate(el=>el.scrollWidth-el.clientWidth<=1))
+  // 수동으로 같은 높이를 다시 지정하고 별도 세션의 실제 내보내기까지 검사한다.
+  await b.root.getByLabel('B안 높이').fill('17')
+  assert.equal(await b.root.getByText('계산 완료',{exact:true}).count(),0)
+  await b.root.getByLabel('B안 높이').fill('15')
+  await b.press('두 안 계산')
+  await b.root.getByText('계산 완료',{exact:true}).waitFor()
+  const second=b.page.waitForEvent('download')
+  await b.press('검토 자료 저장')
+  const parts=[]
+  for await(const piece of await (await second).createReadStream())parts.push(piece)
+  const other=unzipSync(Buffer.concat(parts))
+  assert.deepEqual(Object.keys(other),Object.keys(contents))
+  for(const [key,bytes] of Object.entries(other))assert.ok(Buffer.from(bytes).equals(Buffer.from(contents[key])),key)
+  assert.deepEqual(await verifyWater(other),proof)
+  assert.equal(await checkGeometry(other['lots.gpkg']),total)
   assert.deepEqual(errors,[])
   console.log('실제 표고·가상 배치 대조 완료',{kind,total,rows:rows.length,bytes:buffer.length})
 }finally{await browser.close()}

@@ -1,17 +1,17 @@
-import type {Feature,Point,Polygon,MultiPolygon} from 'geojson'
+import type {Feature,Point,LineString,Polygon,MultiPolygon} from 'geojson'
 import type {SqlJsStatic} from 'sql.js'
 import {shape} from '../../core/geo'
 
 const wgs='GEOGCS["WGS 84",DATUM["WGS_1984",SPHEROID["WGS 84",6378137,298.257223563]],PRIMEM["Greenwich",0],UNIT["degree",0.0174532925199433]]'
 const korea='PROJCS["Korea 2000 / Central Belt 2010",GEOGCS["Korea 2000",DATUM["Geocentric_datum_of_Korea",SPHEROID["GRS 1980",6378137,298.257222101]],PRIMEM["Greenwich",0],UNIT["degree",0.0174532925199433]],PROJECTION["Transverse_Mercator"],PARAMETER["latitude_of_origin",38],PARAMETER["central_meridian",127],PARAMETER["scale_factor",1],PARAMETER["false_easting",200000],PARAMETER["false_northing",600000],UNIT["metre",1],AUTHORITY["EPSG","5186"]]'
 
-type Geometry=Point|Polygon|MultiPolygon
+type Geometry=Point|LineString|Polygon|MultiPolygon
 type Rings=Polygon['coordinates']
 const polygonBytes=(rings:Rings)=>rings.reduce((n,ring)=>n+4+16*ring.length,9)
 
 // 표준 GeoPackage 헤더와 XY 좌표의 리틀 엔디언 WKB를 쓴다.
 export function binary(g:Geometry,srid:number,bounds:number[]){
-  const size=g.type==='Point'?21:g.type==='Polygon'?polygonBytes(g.coordinates):
+  const size=g.type==='Point'?21:g.type==='LineString'?9+16*g.coordinates.length:g.type==='Polygon'?polygonBytes(g.coordinates):
     g.coordinates.reduce((sum,rings)=>sum+polygonBytes(rings),9)
   const buf=new Uint8Array(8+size),dv=new DataView(buf.buffer)
   buf.set([71,80,0,1]);dv.setInt32(4,srid,true)
@@ -29,6 +29,7 @@ export function binary(g:Geometry,srid:number,bounds:number[]){
     for(const ring of rings){uint(ring.length);ring.forEach(point)}
   }
   if(g.type==='Point'){header(1);point(g.coordinates)}
+  else if(g.type==='LineString'){header(2);uint(g.coordinates.length);g.coordinates.forEach(point)}
   else if(g.type==='Polygon')polygon(g.coordinates)
   else{header(6);uint(g.coordinates.length);g.coordinates.forEach(polygon)}
   return buf
@@ -67,11 +68,11 @@ export function schema(db:import('sql.js').Database){
     for(const [id,s] of [[-1,'undefined'],[0,'undefined'],[4326,wgs],[5186,korea]] as const)
       db.run('INSERT INTO gpkg_spatial_ref_sys VALUES(?,?,?,?,?,NULL)',[String(id),id,id>0?'EPSG':'NONE',id,s])
 }
-export function geoPackage(SQL:SqlJsStatic,features:Feature[],epsg:number,modified?:string){
+export function geoPackage(SQL:SqlJsStatic,features:Feature[],epsg:number,modified?:string,input:4326|5186=4326){
   if(!features.length||![4326,5186].includes(epsg))throw Error('내보낼 도형과 출력 좌표계를 확인하세요.')
   const types=new Set(features.map(f=>f.geometry.type))
-  const family=types.size===1&&types.has('Point')?'POINT':types.has('MultiPolygon')?'MULTIPOLYGON':'POLYGON'
-  if(family!=='POINT'&&features.some(f=>!['Polygon','MultiPolygon'].includes(f.geometry.type)))
+  const family=types.size===1&&types.has('Point')?'POINT':types.size===1&&types.has('LineString')?'LINESTRING':types.has('MultiPolygon')?'MULTIPOLYGON':'POLYGON'
+  if(family!=='POINT'&&family!=='LINESTRING'&&features.some(f=>!['Polygon','MultiPolygon'].includes(f.geometry.type)))
     throw Error('점과 면은 따로 내보내세요.')
   const fields=fieldsFor(features)
   const columns=fields.map(f=>','+f.sql).join('')
@@ -85,7 +86,7 @@ export function geoPackage(SQL:SqlJsStatic,features:Feature[],epsg:number,modifi
     const stmt=db.prepare('INSERT INTO result VALUES(NULL,?'+',?'.repeat(fields.length)+')')
     try{
       for(const f of features){
-        const g=(epsg===4326?f.geometry:shape(f.geometry,4326,epsg)) as Geometry
+        const g=(epsg===input?f.geometry:shape(f.geometry,input,epsg)) as Geometry
         const out:Geometry=g.type==='Polygon'&&family==='MULTIPOLYGON'?{type:'MultiPolygon',coordinates:[g.coordinates]}:g
         const row=f.properties||{}
         stmt.run([binary(out,epsg,bounds),...fields.map(({key})=>Object.hasOwn(row,key)?cell(row[key]):null)])

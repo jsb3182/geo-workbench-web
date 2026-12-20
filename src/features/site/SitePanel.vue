@@ -13,7 +13,7 @@ import {num,time,type Study} from './calculate'
 import {localPoint,polygons,localServer,defaults,loadSite,type Location,type Settings,type Kind} from './siteSource'
 import {siteInputs} from './inputs'
 import {validLot} from './validate'
-import {bundle,equal,restore,credits,caveat,comparison} from './report'
+import {bundle,discrepancy,restore,credits,caveat,comparison} from './report'
 
 const props=defineProps<{at:XY,initial:Tab|Action}>()
 const emit=defineEmits<{back:[]}>()
@@ -219,15 +219,23 @@ async function exportStudy(original?:Uint8Array){
       const {default:wasm}=await import('sql.js/dist/sql-wasm.wasm?url')
       sql=await init({locateFile:()=>wasm})
     }
-    const bytes=await bundle(loc,input,r,t,sql)
+    const legacy=!!(original&&sql&&restore(original,loc).legacy)
+    const bytes=await bundle(loc,input,r,t,sql,legacy)
     if(id!==saveId)return
-    if(original){report.value=equal(bytes,original)?'자료 일치 · 조건과 결과 파일을 다시 생성해 대조했습니다.':'자료 불일치 · 조건과 자료 버전, 파일 수정을 확인하세요.';return}
+    if(original){
+      const missing=discrepancy(bytes,original)
+      report.value=missing?'자료 불일치 · 대조 실패 '+missing:'자료 일치 · 조건과 결과 파일을 다시 생성해 대조했습니다.'
+      return
+    }
     const link=document.createElement('a')
     link.href=URL.createObjectURL(new Blob([new Uint8Array(bytes)],{type:'application/zip'}))
     link.download='부지검토-'+s.value.date+'.zip';link.click()
     setTimeout(()=>URL.revokeObjectURL(link.href),30000)
     report.value='ZIP에 인쇄용 HTML과 엑셀을 저장했습니다.'
-  }catch{if(id===saveId)error.value='검토서 생성에 실패했습니다. 입력 자료와 보안 연결을 확인하세요.'}
+  }catch(e){
+    if(id===saveId)error.value=original?'자료 불일치 · 검토 조건과 ZIP 형식을 확인하세요.':
+      e instanceof Error&&/4 MB|경로를 나눠/.test(e.message)?e.message:'검토서 생성에 실패했습니다. 입력 자료와 보안 연결을 확인하세요.'
+  }
   finally{if(id===saveId)saving.value=false}
 }
 async function openFile(e:Event,replay=false){
@@ -443,7 +451,7 @@ async function openFile(e:Event,replay=false){
           <p v-else>지도에서 검토 필지를 그리면 면적을 비교할 수 있습니다.</p>
           <h3>검토서와 재검수</h3>
           <p>ZIP에 인쇄용 HTML과 엑셀을 담습니다. 기본 자료에는 위치 좌표와 원본 속성을 넣지 않습니다.</p>
-          <label class="check"><input v-model="spatial" type="checkbox" aria-label="공간자료 포함">공간자료 포함 · 중심 좌표, 배치, 경로와 선택 필지 GeoPackage</label>
+          <label class="check"><input v-model="spatial" type="checkbox" aria-label="공간자료 포함">공간자료 포함 · 중심 좌표, 배치, 선택 필지와 근거리 수심·경로 GeoPackage</label>
           <div class="tools">
             <button :disabled="saving" @click="exportStudy()"><Download/>검토 자료 저장</button>
             <label>검토 자료 재검수<input aria-label="검토 자료 재검수" type="file" accept=".zip" :disabled="saving" @change="openFile($event)"></label>
