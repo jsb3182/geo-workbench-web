@@ -1,6 +1,29 @@
 import {test,expect} from '@playwright/test'
 import {sight,views,type Grid} from '../src/features/site/sight'
 
+import {rooftops,design} from '../src/features/site/blocks'
+import type {Building} from '../src/features/street/streetData'
+const block:Building={rings:[[[-3,-3],[3,-3],[3,3],[-3,3]]],name:'검증',height:12,floors:null,heightSource:'record'}
+test('71 지면과 표면 높이를 중복 합산하지 않고 불명확한 지붕은 보류한다',()=>{
+  const g=flat()
+  const b=rooftops(g,[block])
+  expect(b.roof![40]).toBe(32)
+  expect(sight(b,eye).hit).toBe(40)
+  expect(sight(rooftops(g,[{...block,heightSource:'assumed'}]),eye).state).toBe(3)
+  g.z[40]=32
+  expect(rooftops(g,[block]).roof![40]).toBe(32)
+  g.z[40]=45
+  expect(sight(rooftops(g,[block]),eye).state).toBe(3)
+})
+test('72 배치한 건물을 지워 원본 복구, 중복·교차 도형 차단',()=>{
+  const g=flat(),b=design(g,block.rings[0],15)
+  expect(sight(rooftops(g,[b]),eye).state).toBe(2)
+  expect(sight(g,eye).state).toBe(1)
+  expect(()=>design(g,[[-6,-6],[6,6],[-6,6],[6,-6]],1)).toThrow()
+  expect(()=>design(g,block.rings[0],-1)).toThrow()
+  expect(()=>design(rooftops(g,[b]),block.rings[0],5)).toThrow()
+})
+
 function flat(n=9):Grid{
   return {n,d:4,z:new Float64Array(n*n).fill(20)}
 }
