@@ -11,7 +11,11 @@ nav svg{color:var(--action)}
 main{align-items:stretch;position:relative;min-width:0;isolation:isolate}
 .side,aside{display:flex;flex-direction:column;flex:0 0 var(--sidebar-width);min-width:0;background:var(--paper);border-right:1px solid var(--edge);z-index:2}
 aside{flex-basis:var(--drawer-width);border:0;border-left:1px solid var(--edge);padding:var(--space-5);overflow:auto;display:block}
-.place-tools{display:flex;flex-wrap:wrap;gap:var(--space-2)}
+.address-query{display:grid;gap:var(--space-3);margin:var(--space-3) 0 var(--space-4)}
+.address-query input{margin:0}
+.address-query input,.address-query .primary,.place-tools button{min-height:44px}
+.place-tools{display:flex;flex-wrap:wrap;gap:var(--space-3);margin-bottom:var(--space-4)}
+.place-tools button{flex:auto;justify-content:center}
 .place-tools button{padding-inline:var(--space-2)}
 .tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-bottom:1px solid var(--edge)}
 .tabs button{font-size:var(--type-13);flex-direction:column;border:none;gap:var(--space-1);height:52px;border-radius:0;padding:0;color:var(--secondary)}
