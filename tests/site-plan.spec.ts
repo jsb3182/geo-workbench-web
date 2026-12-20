@@ -44,6 +44,31 @@ test('73 면적과 분류가 같은 필지 안에서만 대조된다',()=>{
   expect(compareLots(p,new Uint8Array(81).fill(2),new Uint8Array(81).fill(1)).areas).toEqual([0,0,4,0,0])
 })
 
+import {sun,shade,daylight,delta} from '../src/features/site/light'
+const seoul:XY=[127,37.5]
+test('74 동지 남중과 밤, 한 건물 북쪽의 그림자 길이',()=>{
+  const s=sun(seoul,'2026-12-22',750)
+  expect(s.alt).toBeCloseTo(29,0)
+  expect(Math.abs(s.az-180)).toBeLessThan(3)
+  const g=rooftops(flat(),[block])
+  expect(shade(g,{alt:45,az:180})[13]).toBe(2)
+  expect(shade(g,{alt:45,az:180})[4]).toBe(1)
+  expect(shade(g,{alt:-5,az:180})[4]).toBe(0)
+  expect(()=>sun(seoul,'2026-02-30',0)).toThrow()
+})
+test('75 일조의 연속 시간은 누적을 넘지 않으며 야간은 합산하지 않는다',()=>{
+  const g=flat()
+  const t=daylight(g,seoul,'2026-12-22',30,40)
+  expect(t.total).toBeGreaterThan(510)
+  expect(t.total).toBeLessThan(660)
+  expect(t.longest).toBe(t.total)
+  expect(daylight(rooftops(g,[block]),seoul,'2026-12-22',30,31).total).toBeLessThan(t.total)
+})
+test('76 같은 기준에서 비교 순서를 뒤집으면 차이 부호가 바뀐다',()=>{
+  expect(delta(86,17)).toBe(-delta(17,86)!)
+  expect(delta(null,12)).toBeNull()
+})
+
 function flat(n=9):Grid{
   return {n,d:4,z:new Float64Array(n*n).fill(20)}
 }
