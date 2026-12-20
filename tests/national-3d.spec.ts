@@ -1,5 +1,6 @@
 import {test,expect,type Page} from '@playwright/test'
 import {createHash} from 'node:crypto'
+import {localAssetUrl} from './localAssetUrl'
 import {gzipSync} from 'node:zlib'
 
 const sha=(bytes:Buffer)=>createHash('sha256').update(bytes).digest('hex')
@@ -319,7 +320,7 @@ test('선택한 조회에만 공식 높이와 새 외곽을 반영하며 명칭�
   await page.context().route('**/*',async route=>{
     const url=new URL(route.request().url())
     if(url.origin!==origin)return route.abort()
-    return route.fulfill({response:await page.request.get(new URL(url.pathname,baseURL!).href)})
+    return route.fulfill({response:await page.request.get(localAssetUrl(url,baseURL!))})
   })
   const {calls}=await maps(page,'enhanced')
   await page.route('**/map-config',route=>route.fulfill({json:{key:crypto.randomUUID()}}))
@@ -411,7 +412,7 @@ test('브이월드 인증키가 있어도 3D 엔진이 중단되면 침수 화�
     const url=new URL(route.request().url())
     if(url.origin!==origin)return route.abort()
     if(url.pathname.startsWith('/roads/'))return route.abort()
-    return route.fulfill({response:await page.request.get(new URL(url.pathname,baseURL!).href)})
+    return route.fulfill({response:await page.request.get(localAssetUrl(url,baseURL!))})
   })
   const {paths}=await maps(page)
   await page.route('**/map-config',route=>route.fulfill({json:{key:crypto.randomUUID()}}))

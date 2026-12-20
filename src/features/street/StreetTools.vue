@@ -13,6 +13,7 @@ const input=ref<HTMLInputElement>()
 const location=ref(props.mode==='route'?'current':props.building?'building':'center')
 watch(()=>props.building,b=>{if(!b&&location.value==='building')location.value='center'})
 const zone=ref(''),loading=ref(false)
+const districtLabel=computed(()=>loading.value?'조회 중':zone.value?'학구 닫기':'초등 통학구역')
 const points=computed(()=>props.path.points)
 const meters=(n:number)=>n.toLocaleString('ko-KR',{minimumFractionDigits:1,maximumFractionDigits:1})+' m'
 const instruction=computed(()=>props.path.message||(props.path.editing?
@@ -55,7 +56,7 @@ async function district(){
 }
 </script>
 <template>
-  <section class="tools" :aria-label="photos?'거리뷰':'통학로 거리'">
+  <section class="tools" :class="{'path-drawing':!photos&&path.editing}" :aria-label="photos?'거리뷰':'통학로 거리'">
     <template v-if="photos">
       <div class="line">
         <strong>거리뷰</strong>
@@ -106,7 +107,7 @@ async function district(){
         </div>
       </template>
       <div class="zone" v-if="real">
-        <button :disabled="loading" @click="district">{{loading?'조회 중':zone?'학구 닫기':'초등 통학구역'}}</button>
+        <button :disabled="loading" @click="district">{{districtLabel}}</button>
         <span>{{zone||'누르면 구역 중심만 브이월드로 전송'}}</span>
       </div>
       <p>직접 그린 수평 거리입니다. 보도와 통행 가능 여부는 확인되지 않았습니다.</p>

@@ -1,5 +1,6 @@
 import {expect,test,type Page} from '@playwright/test'
 import {createHash} from 'node:crypto'
+import {localAssetUrl} from './localAssetUrl'
 import {gzipSync} from 'node:zlib'
 import {places,regionView} from '../src/features/scene/sceneTime'
 import {streetBox} from '../src/features/street/streetData'
@@ -60,7 +61,7 @@ async function streetFixture(page:Page,baseURL:string|undefined,start:string){
     if(url.pathname.startsWith('/roads/'))return route.abort()
     forwarding++
     try{
-      const res=await page.request.get(new URL(url.pathname,baseURL!).href)
+      const res=await page.request.get(localAssetUrl(url,baseURL!))
       await route.fulfill({response:res})
     }finally{forwarding--}
   })
@@ -654,4 +655,42 @@ test('지형이 다시 도착하면 원본 깊이를 한 번 더 확인하고 �
     w.changed(2);w.changed(0)
     return w.groups.size
   })).toBe(1)
+})
+
+test('통학로의 긴 외벽 안내 뒤에도 화면 아래쪽에 경로를 그릴 공간을 남긴다',async({page,baseURL})=>{
+  await streetFixture(page,baseURL,'street')
+  const modal=page.getByRole('dialog',{name:'3D 거리 상세'})
+  await modal.getByLabel('지역 바로가기').selectOption({label:'부산 해운대'})
+  await expect(modal.locator('.source')).toContainText('등록 높이 1개',{timeout:15000})
+  await modal.getByRole('button',{name:'통학로',exact:true}).click()
+  const path=modal.getByRole('region',{name:'통학로 거리'})
+  const canvas=modal.locator('.viewport canvas')
+  await canvas.click({position:{x:440,y:280}})
+  await expect(path).toContainText('외벽')
+  for(const [width,height] of [[880,560],[390,844],[320,568],[740,360]]){
+    await page.setViewportSize({width,height})
+    const panel=await path.evaluate(el=>({
+      top:el.getBoundingClientRect().top,
+      overflow:el.scrollWidth-el.clientWidth
+    }))
+    expect(panel.top).toBeGreaterThan(height*.62)
+    expect(panel.overflow).toBeLessThanOrEqual(1)
+    await expect(path.getByRole('button',{name:'그리기 완료'})).toBeVisible()
+    const zones=path.getByRole('button',{name:'초등 통학구역'})
+    await zones.focus()
+    await expect(zones).toBeInViewport()
+    await path.getByRole('button',{name:'통학로 닫기'}).focus()
+    await expect(path.getByRole('button',{name:'통학로 닫기'})).toBeInViewport()
+  }
+})
+
+test('로컬 지도 시험은 Vue 범위 스타일만 보존하고 검색어와 외부 출처는 전달하지 않는다',()=>{
+  const base='http://127.0.0.1:5179/'
+  const path='src/design/components/street/StreetTools.css'
+  const style='?vue&type=style&index=0&src=abc123&scoped=abc123&lang.css'
+  expect(localAssetUrl(new URL(path+style,'https://example.org'),base)).toBe(base+path+style)
+  for(const suffix of [style+'&query=hidden',style.replace('scoped=abc','scoped=def'),'?query=hidden']){
+    expect(localAssetUrl(new URL(path+suffix,'https://example.org'),base)).toBe(base+path)
+  }
+  expect(new URL(localAssetUrl(new URL('https://example.org//elsewhere.invalid/file.css'),base)).origin).toBe(new URL(base).origin)
 })
