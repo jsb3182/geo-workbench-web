@@ -346,13 +346,25 @@ async function openFile(e:Event,replay=false){
                   <p>같은 강우·배수 조건의 공통 지표를 비교합니다. 건물 자리와 결측은 제외합니다.</p>
                   <p class="areas"><span v-for="(n,i) in changeNames" :key="n">{{n}} {{num(rainDiff.areas[i])}} ㎡</span></p>
                   <button :aria-pressed="tool==='수심 확인'" @click="tool='수심 확인';canvas?.focus()">지도에서 수심 확인</button>
-                  <p role="status" v-if="rainDiff.values[cursor]!==4">선택 칸 수심 · A {{num(rainDiff.left[cursor]*100)}} cm · B {{num(rainDiff.right[cursor]*100)}} cm · B − A {{num((rainDiff.right[cursor]-rainDiff.left[cursor])*100)}} cm</p>
+                  <p role="status" class="measures" v-if="rainDiff.values[cursor]!==4">
+                    <strong>선택 칸 수심</strong>
+                    <span>A {{num(rainDiff.left[cursor]*100)}} cm</span>
+                    <span>B {{num(rainDiff.right[cursor]*100)}} cm</span>
+                    <span>B − A {{num((rainDiff.right[cursor]-rainDiff.left[cursor])*100)}} cm</span>
+                  </p>
                   <p role="status" v-else>선택 칸 수심 비교 제외 · 건물 또는 결측</p>
                 </template>
                 <template v-if="routes&&tab==='경로'">
                   <h3>경로별 겹침 · {{name}}안</h3>
                   <p>최초 겹침은 전체 모의 기간의 2분 간격 표본 중 첫 시각입니다.</p>
-                  <p v-for="(r,i) in routes" :key="i">경로 {{i+1}} · 최초 {{r.first}} · 겹침 {{r.wet+r.dry?num(r.wet)+' m':'보류'}} · 기준 미만 {{r.wet+r.dry?num(r.dry)+' m':'보류'}} · 보류 {{num(r.unknown)}} m<br>사유별 길이 · {{reasonText(r)}}</p>
+                  <p v-for="(r,i) in routes" :key="i" class="measures">
+                    <strong>경로 {{i+1}}</strong>
+                    <span>최초 {{r.first}}</span>
+                    <span>겹침 {{r.wet+r.dry?num(r.wet)+' m':'보류'}}</span>
+                    <span>기준 미만 {{r.wet+r.dry?num(r.dry)+' m':'보류'}}</span>
+                    <span>보류 {{num(r.unknown)}} m</span>
+                    <span class="reasons">사유별 길이 · {{reasonText(r)}}</span>
+                  </p>
                 </template>
                 <p>가상 강우 실험입니다. 실시간 교통과 관측 강우는 포함하지 않습니다.</p>
                 <p v-if="tab==='경로'&&services?.traffic()">별도 조회한 교통정보는 {{services.traffic()}} 자료입니다. 선택 경로와 일치하는지는 확인되지 않았습니다.</p>
