@@ -24,6 +24,26 @@ test('72 배치한 건물을 지워 원본 복구, 중복·교차 도형 차단'
   expect(()=>design(rooftops(g,[b]),block.rings[0],5)).toThrow()
 })
 
+import {parts,compareLots} from '../src/features/site/lots'
+import type {XY} from '../src/core/geo'
+const rect=(x:number,y:number,w:number,h:number):XY[]=>[[x,y],[x+w,y],[x+w,y+h],[x,y+h],[x,y]]
+test('73 격자 경계에 걸친 필지의 구멍과 범위 밖 면적을 보존한다',()=>{
+  const g=flat()
+  const p=parts(g,[[rect(-20,-4,28,8),rect(-1,-1,2,2)]])
+  const a=new Uint8Array(81).fill(1),b=a.slice()
+  b[40]=2
+  const r=compareLots(p,a,b)
+  expect(p.total).toBeCloseTo(220)
+  expect(r.areas[1]).toBeCloseTo(12)
+  expect(r.areas[4]).toBeCloseTo(16)
+  expect(r.areas.reduce((a,b)=>a+b)).toBeCloseTo(220)
+  expect(compareLots(p,a,b.fill(3)).ratio).toBeNull()
+})
+test('73 면적과 분류가 같은 필지 안에서만 대조된다',()=>{
+  const p=parts(flat(),[[rect(-1,-1,2,2)]])
+  expect(compareLots(p,new Uint8Array(81).fill(2),new Uint8Array(81).fill(1)).areas).toEqual([0,0,4,0,0])
+})
+
 function flat(n=9):Grid{
   return {n,d:4,z:new Float64Array(n*n).fill(20)}
 }
