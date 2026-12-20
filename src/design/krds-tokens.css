@@ -33,6 +33,7 @@
   --edge:var(--gw-gray-20);
   --ink:var(--gw-gray-90);
   --selected:var(--gw-blue-5);
+  --terrain-nodata:#d7e8f0;
   --scrim:rgb(14 27 43 / 48%);
   --field:#778394;
   --secondary:#4b5a6b;

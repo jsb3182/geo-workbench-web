@@ -177,7 +177,7 @@ function key(event:KeyboardEvent){
           <p v-else class="warning" role="status">경로에 육지 표본이 없습니다. 다른 지점을 선택하세요.</p>
         </template>
         <p>경사는 주변 3×3칸에서 가장 가파른 방향을 기준으로 합니다. 해안·0 m 이하와 결측은 제외하며 수목과 건물의 영향이 있을 수 있습니다.</p>
-        <small>Mapzen · Copernicus GLO-30 · 참고용 <a href="guides/spatial-analysis/#terrain-profile" target="_blank" rel="noopener noreferrer">계산 방법과 한계</a></small>
+        <small>Mapzen과 Copernicus GLO-30 자료를 사용합니다. <a href="guides/spatial-analysis/#terrain-profile" target="_blank" rel="noopener noreferrer">계산 방법과 한계</a></small>
       </div>
     </div>
   </section>

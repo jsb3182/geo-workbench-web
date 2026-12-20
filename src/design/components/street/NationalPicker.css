@@ -31,7 +31,7 @@ button:enabled:active{background:var(--selected);color:var(--action)}
 .atlas-fields [role=status]{color:var(--action)}
 .atlas-notes{border-top:1px solid var(--edge);margin-top:var(--space-6);padding-top:var(--space-4)}
 .atlas-fields .atlas-notes p{margin:0 0 var(--space-2)}
-a{color:var(--action);text-underline-offset:3px}
+a{color:var(--action);text-underline-offset:3px;white-space:nowrap}
 @media(max-width:1000px),(max-height:650px){
   .atlas-fields{padding:var(--space-5)}
   .actions,.coords{gap:var(--space-2)}
