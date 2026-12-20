@@ -23,6 +23,7 @@ async function streetFixture(page:Page,baseURL:string|undefined,start:string){
   if(start==='street')await page.setViewportSize({width:880,height:560})
   const base='https://geo-workbench-33r.pages.dev'
   const key=crypto.randomUUID()
+  let forwarding=0
   await page.context().route('**/*',async route=>{
     const url=new URL(route.request().url())
     if(url.origin!==base)return route.abort()
@@ -46,8 +47,11 @@ async function streetFixture(page:Page,baseURL:string|undefined,start:string){
         sampleTerrain:async(p,l,pts)=>pts.map((_,i)=>({height:parent.missing?undefined:10+Math.hypot(i%81-40,(i/81|0)-40)*.1}))}
     </script>`})
     if(url.pathname.startsWith('/roads/'))return route.abort()
-    const res=await page.request.get(new URL(url.pathname,baseURL!).href)
-    await route.fulfill({response:res})
+    forwarding++
+    try{
+      const res=await page.request.get(new URL(url.pathname,baseURL!).href)
+      await route.fulfill({response:res})
+    }finally{forwarding--}
   })
   await page.addInitScript(()=>{
     const requests:string[]=[]
@@ -100,6 +104,8 @@ async function streetFixture(page:Page,baseURL:string|undefined,start:string){
     }})
   })
   await page.goto(base+'/#'+start,{waitUntil:'domcontentloaded'})
+  // 3D 복귀 시 공개 색인 요청이 이어질 수 있다. 미완료 라우트를 남기고 시험을 끝내지 않는다.
+  return ()=>expect.poll(()=>forwarding,{message:'로컬 자료 응답 완료'}).toBe(0)
 }
 
 test('3D는 위치 권한 없이 내 위치 한 점만 복원하고 지울 때 지도 선택은 유지한다',async({page,baseURL})=>{
@@ -263,7 +269,7 @@ test('지형 침수의 강우·감수 재생과 지역 전환, 지형 누락 시
 })
 
 test('거리 실제 지형과 위성·기본지도 전환, 건물 표시, 원본 3D 복귀와 영상 실패를 확인한다',async({page,baseURL})=>{
-  await streetFixture(page,baseURL,'street')
+  const drained=await streetFixture(page,baseURL,'street')
   const modal=page.getByRole('dialog',{name:'3D 거리 상세'})
   const btn=(name:string)=>modal.getByRole('button',{name,exact:true})
   await modal.getByLabel('건물 자료').selectOption('address')
@@ -315,6 +321,7 @@ test('거리 실제 지형과 위성·기본지도 전환, 건물 표시, 원본
   await btn('브이월드 원본 3D').click()
   await expect(modal).toHaveCount(0)
   await expect(page.locator('.map')).toHaveAttribute('data-view','브이월드 3D')
+  await drained()
 })
 
 test('원본 3D로 돌아가면 구역 중심 대신 선택한 건물 중심으로 이동한다',async({page,baseURL})=>{
