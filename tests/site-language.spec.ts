@@ -42,6 +42,18 @@ test('77 지원하지 않는 조건·부정·다중 변경은 기기 모델로 �
     expect(allowsModel(q),q).toBe(false)
 })
 
+test('77 법률 판단 요청은 일반 대화와 부지 창 모두에서 제안하거나 모델로 넘기지 않는다',async()=>{
+  let calls=0
+  for(const q of ['햇빛 잘 든다고 특약에 넣어도 될까','침수되면 손해배상 받을 수 있어?', '조망 차단이 위법인지 알려줘',
+    '계약서에 이 조건을 써도 될지 봐줘','경치 믿고 계약해도 돼?']){
+    expect(allowsModel(q),q).toBe(false)
+    await expect(entry(q),q).rejects.toThrow(/법률/)
+    await expect(interpret(q,18,true,async()=>{calls++;return '조망'}),q).rejects.toThrow(/법률/)
+  }
+  expect(calls).toBe(0)
+  expect(await entry('법률사무소 위치 찾아줘')).toBeUndefined()
+})
+
 test('77 지도 중심과 다른 장소를 혼동하거나 일반 GIS 명령을 가로채지 않는다',async()=>{
   for(const q of ['지적도 켜줘','필지 수 알려줘','내 위치','도로 최단거리','경사도','서울역 주변 교통 상황',
     '여기 반경 500m','서울역에서 용산역까지 얼마나 걸려','주변에 전망 좋은 카페 찾아줘','강우량 관측소 검색','그림자 카페 위치'])

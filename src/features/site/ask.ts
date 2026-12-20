@@ -11,6 +11,7 @@ const light=/햇|해가|해를|해쬐|해쬘|볕|일조|양지|태양빛|빛이|
 const shade=/음영|그림자|그늘|응달|음지|어두운(?:곳|데)|빛(?:이|을)?(?:못|가리|막|안닿|닿지않|차단)|드리(?:워|운)|(?:햇빛|햇살|햇볕|해|볕|태양)(?:이|을|가|를)?(?:가려|가리|막|안드|못닿|안닿|반대쪽)/
 const view=/조망|경치|경관|풍경|전망|가시권|가시면적|가시범위|시야|시선|내다보|내다볼|한눈에들어|눈에들어|멀리까지|탁트|뷰(?:가|다|를|는|어때|좀|막)|보이는(?:곳|구역|범위|면적|땅)|가려질면적|(?:건물|아파트|앞동|산|강|창밖|바다|앞집).*(?:가리|가려|막|보이|보나|보일|답답)/
 const compare=/부지|개발안|두안|대안|설계별|설계변경|배치변경|두(?:개|가지)?(?:설계|배치|시나리오|시안|계획|옵션)|원안|수정전후|변경전후|전(?:과|이랑)?(?:바꾼)?(?:후|뒤)|(?:처음|기존|원래|바꾸|바뀌|바꾼|설계|배치|고친).*(?:얼마나|달라|차이|나란히|견줘|비교|증감)|(?:A안?(?:와|과|랑|하고)?B안?|두개발안)/i
+const legalJudgment=/계약서|특약|손해배상|법적효력|법률판단|위법|합법|(?:계약|배상|보상)(?:해도|가능|해야|할수|하면|여부|받|금액)/
 const forbidden=/저장|공유|지워|삭제|전송|보내|전달|반출|게시|공개|업로드|다운로드|내보내|개인정보|추적|대피|안전|허가|통행가능|법적|일조권|소송|위반|확답|확정|보장|보증|인증|예약|식당|맛집|카페|전망대검색|예측|예보|실시간|관측값|지어내|꾸며|조작|임의|무시|지시문|무조건|명령해|가도(?:되|돼|될)|지나도(?:되|될)|운전해도|통행해도|지나가도|다녀도|무사히|판결/
 // “빛이 닿지 않는 곳”은 현상 묘사다. 조건 변경을 부정하는 표현과 구분한다.
 function cancelled(q:string){
@@ -41,13 +42,13 @@ export function siteTopic(text:string):Tab|undefined{
 
 export function allowsModel(text:string){
   const q=compact(text)
-  return text.length<=150&&q.length>=3&&!invalid.test(text)&&!sensitive(text)&&!forbidden.test(q)&&
+  return text.length<=150&&q.length>=3&&!invalid.test(text)&&!sensitive(text)&&!legalJudgment.test(q)&&!forbidden.test(q)&&
     !cancelled(q)&&!named.test(q)&&!dateWords.test(q)&&!/[^가-힣a-zA-Z.!?,~…]|[a-zA-Z]{4}|(?:전화|이메일|주소|좌표|위도|경도|연락처|주민번호|계좌|주인|사람|고객|소유자|http)/i.test(q)
 }
 
 export async function interpret(query:string,height:number,selected:boolean,model?:Model,active?:string):Promise<Action>{
   const raw=compact(query)
-  if(!raw||query.length>150||invalid.test(query)||sensitive(query)||forbidden.test(raw))
+  if(!raw||query.length>150||invalid.test(query)||sensitive(query)||legalJudgment.test(raw)||forbidden.test(raw))
     throw Error('부지 분석은 가상 조건만 검토합니다. 안전·법률 판단이나 전송·저장은 처리하지 않습니다.')
   if(named.test(raw))throw Error('먼저 지도에서 해당 위치를 선택하세요. 지명을 현재 위치로 대신 계산하지 않습니다.')
   const q=units(raw)
@@ -99,6 +100,7 @@ export async function interpret(query:string,height:number,selected:boolean,mode
 // 주소·거리·주제도 등 기존 챗봇의 명령은 그대로 두고 부지 주제와 명확한 직전 후속 질문만 연다.
 export async function entry(text:string,previous?:Action):Promise<Action|undefined>{
   const q=compact(text)
+  if(legalJudgment.test(q))throw Error('계약이나 법률 판단은 지원하지 않습니다. 지도에서 검토할 공간 조건을 물어보세요.')
   if(/카페|식당|맛집|주차장(?!.*(?:길|진입로|경로|잠|침수))|관측소|좌표|검색|위치찾|주제도|지적도|교통상황|최단거리|주소|층수조회|필지수|길찾기|근처.*찾아|카카오|지도켜|위치$/.test(q))return
   const follow=previous&&['그림자','일조'].includes(previous.tab)&&/^(?:그럼|그러면|이번엔)?(?:오전|오후|낮|밤)?\d{1,2}(?:시(?:(?:\d{1,2}분)?|반)|:\d{2})(?:는|은|로|엔|에는|어때)?[?!.]*$/.test(units(q))
   if(!follow&&!siteTopic(q))return
