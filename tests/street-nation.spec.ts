@@ -16,6 +16,17 @@ test('전국 대표 도시와 섬의 바로가기는 서로 다른 거리 조회
   expect(Object.keys(places).some(k=>k.includes('울릉'))).toBe(true)
 })
 
+// 다음 시험과 이전 페이지의 응답이 섞이지 않도록 모든 화면 검증 후에만 문서를 닫는다.
+// 새 요청이 멈춘 뒤 이미 시작한 응답을 기다리며 라우트 오류를 무시하지 않는다.
+async function finishRoutes(page:Page){
+  await page.goto('about:blank')
+  await page.unrouteAll({behavior:'wait'})
+  await page.context().unrouteAll({behavior:'wait'})
+}
+test.afterEach(async({page})=>{
+  if(!page.isClosed()&&page.url().startsWith('https://geo-workbench-33r.pages.dev/'))await finishRoutes(page)
+})
+
 async function streetFixture(page:Page,baseURL:string|undefined,start:string){
   test.setTimeout(65000)
   // 배경 타일과 선택 검사는 정지된 화면에서 실행한다. 보행 애니메이션은 별도 시험한다.
@@ -321,6 +332,9 @@ test('거리 실제 지형과 위성·기본지도 전환, 건물 표시, 원본
   await btn('브이월드 원본 3D').click()
   await expect(modal).toHaveCount(0)
   await expect(page.locator('.map')).toHaveAttribute('data-view','브이월드 3D')
+  await expect(page.locator('.map')).toHaveAttribute('data-ready','true')
+  await drained()
+  await finishRoutes(page)
   await drained()
 })
 
