@@ -28,7 +28,6 @@ export function calculateSite(site:Location,s:Settings){
     }):null
     return {g,visibility,line,lights,day,coarse,water,road,shadow:pos.alt>0?open:null,unknown}
   }
-  if(![10,30].includes(s.interval)||s.plan.length!==2)throw Error('시간 간격 또는 대안 수를 확인하세요.')
   const a=evaluate(s.plan[0]),b=evaluate(s.plan[1])
   const changes=Uint8Array.from(a.visibility.cells,(c,i)=>change(c,b.visibility.cells[i]))
   const rows=lots.map((lot,i)=>({id:s.lots[i].id,...compareLots(lot,a.visibility.cells,b.visibility.cells)}))

@@ -43,14 +43,18 @@ async function city(at:XY,signal:AbortSignal){
   if(!Array.isArray(rows)||!rows.length||rows.length>1500)throw Error('서울 원본의 건물을 확인할 수 없습니다.')
   let count=0
   return rows.map(([,box,h,f,shape]):Block=>{
-    if(!Array.isArray(box)||!Array.isArray(shape)||shape.length>1000||h!==null&&!(h>0&&h<=1000)||f!==null&&!(f>0&&f<=200))
+    if(!Array.isArray(box)||!Array.isArray(shape)||!shape.length||shape.length>1000||
+      h!==null&&!(Number.isFinite(h)&&h>0&&h<=1000)||f!==null&&!(Number.isInteger(f)&&f>0&&f<=200))
       throw Error('건물 속성을 확인하세요.')
     const ok=h&&(!f||h/f>=1.8&&h/f<=8)
     return {name:'국토교통부 서울 건물',height:ok?h:null,floors:f,heightSource:ok?'record':'assumed',
-      rings:shape.map((ring:number[][])=>ring.map(([x,y])=>{
-        if(++count>80000||!Number.isFinite(x+y)||Math.abs(x-east)>6000||Math.abs(y-north)>6000)throw Error('서울 외곽 범위를 확인하세요.')
-        return [x-east,north-y] as XY
-      }))}
+      rings:shape.map((ring:number[][])=>{
+        if(!Array.isArray(ring)||ring.length<3||ring.length>4000)throw Error('서울 건물 고리를 확인하세요.')
+        return ring.map(([x,y])=>{
+          if(++count>80000||!Number.isFinite(x+y)||Math.abs(x-east)>6000||Math.abs(y-north)>6000)throw Error('서울 외곽 범위를 확인하세요.')
+          return [x-east,north-y] as XY
+        })
+      })}
   })
 }
 export async function loadSite(at:XY,kind:Kind,signal:AbortSignal):Promise<Location>{
@@ -62,6 +66,7 @@ export async function loadSite(at:XY,kind:Kind,signal:AbortSignal):Promise<Locat
       const [x,y]=world(at,center(grid,i))
       grid.z[i]=surface.height((x-at[0])/dx,(at[1]-y)/dy)
     }
+    if(!grid.z.some(Number.isFinite))throw Error('광역 지형에 확인 가능한 표고가 없습니다.')
     return {grid,blocks:[],built,version,at,kind,source:'광역 지형'}
   }
   const data=await nationalTiles(terrainPoints(at),signal,kind==='public'?'detail':'bare')

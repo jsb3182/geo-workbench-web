@@ -141,7 +141,11 @@ function siteModel(){
     return tabs[choices.indexOf(label.trim())]??'거절'
   }
 }
-defineExpose({canCompare,reviewTrip,siteModel,start,state,close})
+function recentTraffic(){
+  const speed=messages.value.slice().reverse().find(m=>m.speeds)?.speeds
+  if(speed)return speed.area+' 권역, '+batchTime(speed.at)+' 수집 (한국 시간)'+(speed.previous?' 이전 수집본':'')
+}
+defineExpose({canCompare,reviewTrip,siteModel,start,state,close,recentTraffic})
 
 function reportError(e:unknown){return e instanceof Error?e.message:'질문을 처리할 수 없습니다.'}
 async function send(input=question.value,chosen?:Zone){

@@ -140,7 +140,8 @@ provide(siteInputs,{
   model:()=>chat.value?.siteModel(),
   enable:async()=>{await chat.value?.start()},
   close:()=>chat.value?.close(),
-  status:()=>chat.value?.state??''
+  status:()=>chat.value?.state??'',
+  traffic:()=>chat.value?.recentTraffic()
 })
 function batchMap(){
   return batchResult.value.map(f=>feature(f.geometry))

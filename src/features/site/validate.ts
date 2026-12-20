@@ -30,6 +30,7 @@ export function validLot(g:Grid,polygons:XY[][][]){
   if(a.total-a.outside<.001)throw Error('선택한 필지가 분석 범위와 겹치지 않습니다.')
 }
 export function validate(g:Grid,s:Settings){
+  check(Object.keys(s).every(k=>['from','to','eye','target','radius','date','minute','interval','rain','duration','loss','plan','roads','lots'].includes(k)))
   check([s.from,s.to,s.minute].every(Number.isInteger)&&s.minute>=0&&s.minute<1440&&
     [s.from,s.to].every(i=>i>=0&&i<g.z.length)&&[s.eye,s.target].every(n=>Number.isFinite(n)&&n>=0&&n<=300)&&
     Number.isFinite(s.radius)&&s.radius>0&&s.radius<=2000&&[10,30].includes(s.interval)&&
@@ -37,14 +38,14 @@ export function validate(g:Grid,s:Settings){
   check(Number.isFinite(s.rain)&&s.rain>=0&&s.rain<=200&&Number.isFinite(s.loss)&&s.loss>=0&&s.loss<=100&&
     [30,60,120].includes(s.duration)&&Array.isArray(s.plan)&&s.plan.length===2)
   for(const p of s.plan){
-    check(Number.isFinite(p.height)&&p.height>=1&&p.height<=300&&Number.isFinite(p.paved)&&p.paved>=0&&p.paved<=100)
+    check(Object.keys(p).length===3&&Number.isFinite(p.height)&&p.height>=1&&p.height<=300&&Number.isFinite(p.paved)&&p.paved>=0&&p.paved<=100)
     points(p.line,32)
     check(!p.line.length||g.d===4&&p.line.length>=3)
   }
   check(Array.isArray(s.lots)&&s.lots.length<=12&&Array.isArray(s.roads)&&s.roads.length<=12)
   let vertices=0
   for(const [i,l] of s.lots.entries()){
-    check(l.id==='필지 '+(i+1))
+    check(Object.keys(l).length===2&&l.id==='필지 '+(i+1))
     validLot(g,l.polygons)
     vertices+=l.polygons.flat().reduce((n,r)=>n+r.length,0)
     check(vertices<=6000)
@@ -53,6 +54,6 @@ export function validate(g:Grid,s:Settings){
   for(const road of s.roads){
     points(road.line,1000)
     count+=road.line.length
-    check(g.d===4&&typeof road.ground==='boolean'&&road.line.length>=2&&count<=1000)
+    check(Object.keys(road).length===2&&g.d===4&&typeof road.ground==='boolean'&&road.line.length>=2&&count<=1000)
   }
 }

@@ -8,5 +8,6 @@ export type Inputs={
   enable:()=>Promise<void>
   close:()=>void
   status:()=>string
+  traffic:()=>string|undefined
 }
 export const siteInputs:InjectionKey<Inputs>=Symbol('부지 입력')

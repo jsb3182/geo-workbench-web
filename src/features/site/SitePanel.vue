@@ -135,7 +135,7 @@ function finish(){
     if(tool.value==='가상 건물'){
       const p=s.value.plan[active.value]
       design(rooftops(site.value.grid,site.value.blocks),pts,p.height)
-      p.line=pts
+      p.line=pts;remembered.value=true
     }else if(tool.value==='검토 필지'){
       if(pts.length<3)throw Error('세 점 이상을 찍으세요.')
       addLot([[pts.at(-1)!.every((n,k)=>n===pts[0][k])?pts:[...pts,pts[0]]]])
@@ -162,7 +162,7 @@ async function ask(){
   const n=active.value,p=s.value!.plan[n],id=epoch
   waiting.value=true;error.value=''
   try{
-    const a=await interpret(question.value,p.height,remembered.value&&!!p.line.length,services?.model())
+    const a=await interpret(question.value,p.height,remembered.value&&!!p.line.length,services?.model(),name.value)
     if(id!==epoch||active.value!==n)return
     if(a.rain!==undefined&&(a.rain>200||!near.value)||a.radius!==undefined&&!(a.radius>0&&a.radius<=2000))
       throw Error('강우는 근거리에서 0~200 mm/h, 반경은 0 초과 2,000 m 이내입니다.')
@@ -270,6 +270,7 @@ async function openFile(e:Event,replay=false){
               <span v-for="(n,i) in mapData.names" :key="n"><svg width="14" height="14" aria-hidden="true"><rect width="14" height="14" :fill="mapData.colors[i]"/></svg>{{n}}</span>
             </div>
             <p class="sub" v-else>{{waterTab&&!near?'강우와 경로 분석은 320 m 자료를 선택하세요.':'어두울수록 높은 지형입니다. 계산 후 주제별 분포가 표시됩니다.'}}</p>
+            <p v-if="near&&!study">4 m는 표시와 계산에 쓰는 칸 크기입니다. 원래 표고 간격은 약 30 m입니다.</p>
             <p id="readout" aria-live="polite">{{caption}}</p>
             <div v-if="editing" class="tools">
               <button :disabled="!line.length" @click="line.pop()"><Undo2/>한 점 취소</button>
@@ -310,6 +311,7 @@ async function openFile(e:Event,replay=false){
                 <p>종료 물수지 오차 {{num(current.water.residual)}} ㎥ · 침수 기준 수심 1 cm 이상</p>
                 <p v-if="current.road">최초 겹침 {{current.road.some(v=>v.wet>0)?current.road.findIndex(v=>v.wet>0)*2+'분':'미확인'}} · 현재 보류 {{num(current.road[frame].unknown)}} m</p>
                 <p>가상 강우 실험입니다. 실시간 교통과 관측 강우는 포함하지 않습니다.</p>
+                <p v-if="tab==='경로'&&services?.traffic()">별도 조회한 교통정보는 {{services.traffic()}} 자료입니다. 선택 경로와 일치하는지는 확인되지 않았습니다.</p>
               </template>
             </template>
           </div>
@@ -362,8 +364,9 @@ async function openFile(e:Event,replay=false){
             </details>
             <form @submit.prevent="ask">
               <label>{{name}}안에 질문<input aria-label="부지 질문" maxlength="150" v-model="question" placeholder="그 건물만 3 m 낮추면?"></label>
-              <div class="tools"><button :disabled="waiting||!question.trim()">{{waiting?'해석 중':'조건 반영'}}</button><button type="button" :disabled="waiting" @click="newQuestion">새 질문</button></div>
-              <button v-if="suggestion" type="button" @click="tab=suggestion;question='';info='도구를 선택했습니다. 조건을 확인하세요.'">기기 AI 제안 확인 ({{suggestion}})</button>
+              <div class="tools"><button :disabled="waiting||!question.trim()"><span v-if="waiting">해석 중</span><span v-else>조건 반영</span></button><button type="button" :disabled="waiting" @click="newQuestion">새 질문</button></div>
+              <p v-if="suggestion">기기 AI의 제안입니다. 질문과 맞는지 확인하세요.</p>
+              <button v-if="suggestion" type="button" @click="tab=suggestion;question='';info='도구를 선택했습니다. 조건을 확인하세요.'">{{suggestion}} 선택</button>
             </form>
             <details v-if="services">
               <summary>기기 AI · {{services.model()?'사용 중':'선택 사항'}}</summary>
@@ -374,6 +377,7 @@ async function openFile(e:Event,replay=false){
             </details>
             <button v-if="busy" class="go" @click="invalidate">계산 취소</button>
             <button v-else class="go" :disabled="!!line.length||waiting" @click="run()">두 안 계산</button>
+            <p v-if="study&&info">{{info}}</p>
             <p role="status">{{busy?'계산 중':study?'계산 완료':info}}</p>
             <p v-if="error" role="alert">{{error}}</p>
             <p class="sub">{{caveat}}</p>
@@ -385,7 +389,7 @@ async function openFile(e:Event,replay=false){
         </div>
         <div v-if="study" class="results">
           <h3>두 안 비교 · B안에서 A안을 뺀 값</h3>
-          <p>긴 가로선은 판단을 보류한 값입니다. 일조는 목표점 기준이며, 침수와 경로는 비가 시작된 뒤 {{frame*2}}분 기준입니다.</p>
+          <p>긴 가로선은 판단을 보류한 값입니다. 일조는 목표점 기준입니다. <span v-if="near">침수와 경로는 비가 시작된 뒤 {{frame*2}}분 기준입니다.</span><span v-else>광역 지형은 강우와 경로를 계산하지 않습니다.</span></p>
           <table>
             <thead><tr><th>지표</th><th>A안</th><th>B안</th><th>차이</th></tr></thead>
             <tbody><tr v-for="v in result" :key="v.title"><th scope="row">{{v.title}}</th><td>{{num(v.a)}}</td><td>{{num(v.b)}}</td><td>{{num(v.diff)}}</td></tr></tbody>

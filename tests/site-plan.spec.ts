@@ -97,6 +97,16 @@ test('79 길이 교차는 분석 영역 밖과 고도 불확실 구간을 제외
   expect(roadRisk(g,[{...roads[0],ground:false}],depth).unknown).toBeCloseTo(44)
 })
 
+test('77 비·빛·건물의 명확한 일상 표현과 모호한 후속 요청을 구분한다',async()=>{
+  const never=async()=>{throw Error('모델이 필요하지 않습니다.')}
+  for(const [text,tab] of [['비가 오면 물이 얼마나 고여','강우'],['건물이 산을 가리나','조망'],['한낮에 어두운 곳을 보고 싶어요','그림자'],['출근길에 물이 차나','경로'],['볕이 드는 시간','일조']])
+    expect((await interpret(text,18,true,never)).tab).toBe(tab)
+  await expect(interpret('A안 3m 낮춰',18,true,never,'B')).rejects.toThrow()
+  await expect(interpret('한 건물 3m 낮추고 또 3m 높여',18,true)).rejects.toThrow()
+  await expect(interpret('겨울에 그늘 보자',18,true)).rejects.toThrow()
+  await expect(interpret('10m 정도 높이지 말아줘',18,true)).rejects.toThrow()
+  expect((await interpret('보이는 쪽이 알고 싶어',18,true,async()=> '조망')).suggested).toBe(true)
+})
 function flat(n=9):Grid{
   return {n,d:4,z:new Float64Array(n*n).fill(20)}
 }

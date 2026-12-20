@@ -4,20 +4,23 @@ export const tabs=['조망','그림자','일조','강우','경로','비교'] as 
 export type Tab=typeof tabs[number]
 export type Action={tab:Tab,suggested?:boolean,height?:number,minute?:number,radius?:number,rain?:number}
 export function siteTopic(text:string):Tab|undefined{
-  if(/진입로|도로.*침수|침수.*(길|경로)/.test(text))return '경로'
-  if(/그림자|그늘/.test(text))return '그림자'
-  if(/일조|햇빛/.test(text))return '일조'
-  if(/조망|가시권|가시면적|시야/.test(text))return '조망'
-  if(/강우|침수/.test(text))return '강우'
-  if(/부지|개발안|두안|대안/.test(text))return '비교'
+  if(/진입로|(?:길|도로|경로).*(?:침수|잠기|물이차)|침수.*(길|경로)/.test(text))return '경로'
+  if(/그림자|그늘|어두운곳|해를가리|빛을막/.test(text))return '그림자'
+  if(/일조|햇빛|볕|해가잘?드는|양지/.test(text))return '일조'
+  if(/조망|가시권|가시면적|시야|내다보|내다볼|(?:건물|아파트).*(?:가리|막|보이|보나)|산이보이/.test(text))return '조망'
+  if(/강우|침수|비가(?:오|내|많이)|빗물|물이(?:차|고|얼마나고)|수심/.test(text))return '강우'
+  if(/부지|개발안|두안|대안|설계별/.test(text))return '비교'
 }
 type Model=(q:string)=>Promise<string>
-export async function interpret(query:string,height:number,selected:boolean,model?:Model):Promise<Action>{
+export async function interpret(query:string,height:number,selected:boolean,model?:Model,active?:string):Promise<Action>{
   const q=query.trim().replace(/\s+/g,'')
   if(!q||q.length>150||sensitive(query)||/저장|공유|삭제|전송|대피|안전|인허가|허가|통행가능|법적|정확한예측|내보내/.test(q))
     throw Error('이 창에서는 분석 조건만 바꿉니다. 자료 저장은 검토 후 직접 선택하세요.')
   if(/겨울|봄철|가을|여름|내일|오늘|어제|다음주|지난주|아침|저녁|주말|이번주/.test(q)||/오전|오후/.test(q)&&!/\d+시/.test(q))
     throw Error('분석 날짜와 한국 시각을 직접 지정한 뒤 질문해 주세요.')
+  const explicit=[...q.matchAll(/([AB])안/gi)].map(m=>m[1].toUpperCase())
+  if(explicit.some(n=>n!==active)||/(?:말아|않|금지|하지마|아니|말고|지마|취소)/.test(q))
+    throw Error('현재 안과 변경할 조건을 확인하세요. 변경은 선택한 안에만 적용됩니다.')
   const h=q.match(/(\d+(?:\.\d+)?)(?:m(?!m)|미터)(?:만|를|로|씩)?(낮|높|올|내|줄|상향|하향|변경|설정|해)/i)
   const t=q.match(/(오전|오후)?(\d{1,2})시(?:(\d{1,2})분)?/)
   const r=q.match(/반경(\d+)(?:m|미터)/i),rain=q.match(/(\d+(?:\.\d+)?)mm/i)
