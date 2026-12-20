@@ -69,6 +69,34 @@ test('76 같은 기준에서 비교 순서를 뒤집으면 차이 부호가 바�
   expect(delta(null,12)).toBeNull()
 })
 
+import {interpret} from '../src/features/site/ask'
+import {storm,roadRisk} from '../src/features/site/water'
+import {side} from '../src/features/flood/floodModel'
+test('77 기기 모델은 허용 도구만 골라야 하며 수치와 대상은 직접 검증한다',async()=>{
+  expect((await interpret('그 건물만 3 m 낮추면?',18,true)).height).toBe(15)
+  await expect(interpret('3m 낮춰',18,false)).rejects.toThrow()
+  await expect(interpret('그 건물 400m 올려',18,true)).rejects.toThrow()
+  expect((await interpret('오후 2시 그늘',12,true)).minute).toBe(840)
+  expect((await interpret('앞이 탁 트일까',12,true,async()=> '조망')).tab).toBe('조망')
+  await expect(interpret('무엇이든',12,true,async()=> '임의 코드')).rejects.toThrow()
+  await expect(interpret('보고서를 자동 저장해',12,true)).rejects.toThrow()
+})
+test('78 강우 실험 물수지와 동일 외곽 높이 불변성',()=>{
+  const field=flat(side),c={duration:30,loss:2,rain:60},g=rooftops(field,[block])
+  const a=storm(g,c,50),b=storm(rooftops(field,[{...block,height:32}]),c,50)
+  expect(Math.abs(a.residual)).toBeLessThan(.02)
+  expect(a.frames[15].depth).toEqual(b.frames[15].depth)
+  expect(storm(g,c,90).infiltration).toBeLessThan(a.infiltration)
+})
+test('79 길이 교차는 분석 영역 밖과 고도 불확실 구간을 제외한다',()=>{
+  const g=flat(),depth=new Float32Array(81).fill(.2)
+  const roads=[{line:[[-22,0],[22,0]] as XY[],ground:true}]
+  const r=roadRisk(g,roads,depth)
+  expect(r.wet).toBeCloseTo(36)
+  expect(r.unknown).toBeCloseTo(8)
+  expect(roadRisk(g,[{...roads[0],ground:false}],depth).unknown).toBeCloseTo(44)
+})
+
 function flat(n=9):Grid{
   return {n,d:4,z:new Float64Array(n*n).fill(20)}
 }
