@@ -1,3 +1,4 @@
+import {validate} from './validate'
 import type {Location,Settings,Option} from './siteSource'
 import {rooftops,design} from './blocks'
 import {views,sight} from './sight'
@@ -7,6 +8,7 @@ import {storm,roadRisk} from './water'
 
 export function calculateSite(site:Location,s:Settings){
   const {grid,blocks,at}=site
+  validate(grid,s)
   const base=rooftops(grid,blocks)
   const lots=s.lots.map(l=>parts(grid,l.polygons))
   const pos=sun(at,s.date,s.minute)

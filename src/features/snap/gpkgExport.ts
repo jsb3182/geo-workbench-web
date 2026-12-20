@@ -67,7 +67,7 @@ export function schema(db:import('sql.js').Database){
     for(const [id,s] of [[-1,'undefined'],[0,'undefined'],[4326,wgs],[5186,korea]] as const)
       db.run('INSERT INTO gpkg_spatial_ref_sys VALUES(?,?,?,?,?,NULL)',[String(id),id,id>0?'EPSG':'NONE',id,s])
 }
-export function geoPackage(SQL:SqlJsStatic,features:Feature[],epsg:number){
+export function geoPackage(SQL:SqlJsStatic,features:Feature[],epsg:number,modified?:string){
   if(!features.length||![4326,5186].includes(epsg))throw Error('내보낼 도형과 출력 좌표계를 확인하세요.')
   const types=new Set(features.map(f=>f.geometry.type))
   const family=types.size===1&&types.has('Point')?'POINT':types.has('MultiPolygon')?'MULTIPOLYGON':'POLYGON'
@@ -92,6 +92,7 @@ export function geoPackage(SQL:SqlJsStatic,features:Feature[],epsg:number){
       }
     }finally{stmt.free()}
     db.run("UPDATE gpkg_contents SET min_x=?,min_y=?,max_x=?,max_y=? WHERE table_name='result'",bounds)
+    if(modified)db.run('UPDATE gpkg_contents SET last_change=?',[modified])
     return db.export()
   }finally{db.close()}
 }

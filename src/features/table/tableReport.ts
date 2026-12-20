@@ -14,7 +14,7 @@ export function excel(rows:string[][],title:'검수'|'연계 결과'='연계 결
 }
 export type WorkbookSheet={
   title:'검수'|'연계 결과'|'영향권 필지'|'선별 기준'|'구간별 통계'|'필지별 비교'|'집계 기준'|'속성별 집계'|'선택 필지'|'선택 기준'|'그룹 비교'|'대조 오류'|'전후 요약'|'전후 오류'|'선택 요약'|'선택 오류'|'회차 요약'|'오류 이력'|'선택 회차 요약'|'선택 오류 이력'|'도형 없음'|'오류 상세'|'검수 차이'|'거리 비교'|'거리 변화'|'비교 기준'|'교차 검수 오류'|'검수 요약'
-    |'비교 요약'|'장소별 오류 변화'|'지도 번호 확인'|'변화표 내부 오류'
+    |'일조 구간'|'강우 경로'|'비교 요약'|'장소별 오류 변화'|'지도 번호 확인'|'변화표 내부 오류'
   rows:(string|number|{percent:number})[][]
   widths?:number[]
   filter?:boolean
@@ -83,10 +83,10 @@ function workbookParts(sheets:Pick<WorkbookSheet,'title'|'widths'>[]){
     'xl/_rels/workbook.xml.rels':links(parts)
   }
 }
-export function workbook(sheets:WorkbookSheet[]){
+export function workbook(sheets:WorkbookSheet[],mtime?:Date){
   const files:Record<string,Uint8Array>={}
   sheets.forEach((s,i)=>files['xl/worksheets/sheet'+(i+1)+'.xml']=worksheet(s))
-  return zipSync({...files,...workbookParts(sheets)})
+  return zipSync({...files,...workbookParts(sheets)},mtime?{mtime}:{})
 }
 
 // 항목 하나에 차이가 여러 개일 수 있다. 압축 전 시트 전체를 메모리에 쌓지 않는다.
