@@ -300,7 +300,7 @@ async function send(input=question.value,chosen?:Zone){
     return
   }
   const choose=answer.choose??(!checked&&plan.tool==='route'&&!plan.pair&&!/도로|자동차|차로|차량|최단|길\s*찾|가는\s*길|→|->/.test(query))
-  if(!chosen&&(checked||confirmFirst.value||choose||assembled)){
+  if(!chosen&&(checked||confirmFirst.value||choose||assembled||plan.tool==='theme'&&plan.opacity!==undefined)){
     review.value={query,plan,checked,choose}
     await nextTick()
     heading.value?.focus()

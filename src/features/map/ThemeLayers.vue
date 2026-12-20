@@ -8,6 +8,8 @@ import {themes,themeStack,themeFrame,themeImage,type Theme} from './themes'
 const props=defineProps<{view:MapView,token:string,active:boolean}>()
 const trigger=ref<HTMLButtonElement>()
 const open=ref(false),opacity=ref(90),selected=ref<string[]>([])
+const individual=ref<Record<string,number>>({})
+watch(opacity,()=>{individual.value={}})
 const frame=shallowRef<ReturnType<typeof themeFrame>>()
 const zoom=ref(props.view.getZoom()),tilted=ref(false)
 const failed=ref<string[]>([]),loaded=ref<string[]>([])
@@ -60,6 +62,7 @@ function finish(e:Event,t:Theme,ok:boolean){
 }
 function reset(){
   selected.value=[]
+  individual.value={}
   clear()
 }
 function applyTheme(cmd:ThemeCommand):string{
@@ -74,9 +77,13 @@ function applyTheme(cmd:ThemeCommand):string{
   const t=themes.find(row=>row.data===cmd.theme?.data)
   if(!t||!['on','off'].includes(cmd.action))throw Error('지적도·주제도에서 항목과 표시 방법을 확인하세요.')
   const on=cmd.action==='on'
+  if(cmd.opacity!==undefined){
+    if(!on||!Number.isInteger(cmd.opacity)||cmd.opacity<10||cmd.opacity>100||cmd.opacity%5)throw Error('불투명도를 확인하세요.')
+    individual.value[t.data]=cmd.opacity
+  }
   const changed=selected.value.includes(t.data)!==on
   if(changed)toggle(t)
-  const prefix=t.name+' · '
+  const prefix=t.name+' · '+(cmd.opacity===undefined?'':'불투명도 '+cmd.opacity+'% · ')
   if(!on)return prefix+(changed?'표시를 껐습니다.':'이미 꺼져 있습니다.')
   const status=prefix+(changed?'표시를 켰습니다.':'이미 켜져 있습니다.')
   if(tilted.value)return status+' 지적도·주제도에서 기울기 해제를 누르세요.'
@@ -107,7 +114,7 @@ onBeforeUnmount(()=>{
       <template v-for="t in visible" :key="t.data">
         <img v-if="!failed.includes(t.data)" referrerpolicy="origin" draggable="false" alt=""
           :width="frame.width" :height="frame.height" :src="themeImage(token,t,frame)"
-          :style="{transform:frame.transform,opacity:opacity/100,visibility:loaded.includes(t.data)?'visible':'hidden'}"
+          :style="{transform:frame.transform,opacity:(individual[t.data]??opacity)/100,visibility:loaded.includes(t.data)?'visible':'hidden'}"
           @load="finish($event,t,true)" @error="finish($event,t,false)">
       </template>
     </div>
@@ -136,9 +143,13 @@ onBeforeUnmount(()=>{
             <button v-if="tooSmall(t)" :aria-label="t.name+' 확대'" @click="expand(t)"><ZoomIn/>확대</button>
             <small v-else-if="failed.includes(t.data)">수신 실패</small>
             <small v-else-if="!tilted&&!loaded.includes(t.data)">불러오는 중</small>
+            <label class="opacity local-opacity">농도<input type="range" min="10" max="100" step="5" :aria-label="t.name+' 불투명도'"
+              :value="individual[t.data]??opacity" @input="individual[t.data]=($event.target as HTMLInputElement).valueAsNumber">
+              <span>{{individual[t.data]??opacity}}%</span></label>
           </template>
         </div>
-        <p>브이월드에 화면 범위를 보냅니다. 해당 경계가 없는 곳은 투명하게 보입니다.</p>
+        <p>브이월드에 화면 범위를 보냅니다. 해당 경계가 없는 곳은 투명하게 보입니다. 전체 불투명도를 바꾸면 개별 값도 맞춰집니다.</p>
+        <p>국토교통부 공간정보 오픈플랫폼 브이월드 WMS · <a href="https://www.data.go.kr/data/15058805/openapi.do" target="_blank" rel="noopener noreferrer">출처와 이용 조건</a></p>
       </div>
     </section>
   </div>

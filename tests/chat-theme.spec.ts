@@ -3,6 +3,40 @@ import {themeCommand} from '../src/features/chat/themeCommand'
 import {themes} from '../src/features/map/themes'
 import {button,fixture} from './placeFixture'
 
+test('87 확인한 주제도만 불투명도를 바꾸고 추가 WMS 조회나 키 전송이 없다',async({page})=>{
+  await page.setViewportSize({width:1440,height:900})
+  const {ask,last,terms,leaks}=await fixture(page)
+  const calls:string[]=[]
+  page.on('request',r=>{const u=new URL(r.url());if(u.pathname==='/req/wms')calls.push(u.searchParams.get('layers')||'')})
+  const review=page.getByRole('region',{name:'공간분석 조건 확인'})
+  await ask('지적도 불투명도 40%로 바꿔줘')
+  await expect(review).toContainText('연속지적도')
+  expect(calls).toHaveLength(0)
+  await review.getByRole('button',{name:'취소',exact:true}).click()
+  expect(calls).toHaveLength(0)
+  await ask('지적도 불투명도 40%로 바꿔줘')
+  await review.getByRole('button',{name:'분석 실행'}).click()
+  await expect(last).toContainText('40%')
+  await expect.poll(()=>calls.length).toBe(1)
+  await ask('건물 켜줘')
+  await expect.poll(()=>calls.length).toBe(2)
+  await ask('주제도 목록 열어줘')
+  const individual=page.getByRole('slider',{name:'연속지적도 불투명도',exact:true})
+  await expect(individual).toHaveValue('40')
+  await expect(page.getByRole('slider',{name:'건물 불투명도',exact:true})).toHaveValue('90')
+  await individual.press('ArrowRight')
+  await expect(individual).toHaveValue('45')
+  await expect(page.locator('.theme-overlay img[src*="lp_pa_cbnd"]')).toHaveCSS('opacity','0.45')
+  expect(calls).toHaveLength(2)
+  expect(terms).toEqual([])
+  expect(leaks).toEqual([])
+})
+test('87 공개용 주제도만 허용하고 다른 대상과 섞인 명령이나 비정상 수치는 거절한다',()=>{
+  expect(themeCommand('건물 불투명도 65%')).toMatchObject({opacity:65,action:'on',theme:{name:'건물'}})
+  for(const text of ['건물 불투명도 500%','지적도 불투명도 11%','지적도랑 건물 불투명도 55%','임의 레이어 불투명도 80%','건물 불투명도 60% 말고 50%'])
+    expect(()=>themeCommand(text)).toThrow()
+})
+
 test('지적도·주제도 명령은 수동 목록의 같은 레이어 하나만 사용한다',()=>{
   for(const theme of themes){
     expect(themeCommand(theme.name+'을 지도에 표시해 줘')).toMatchObject({tool:'theme',action:'on',theme})

@@ -4,7 +4,10 @@
 .theme-overlay img{max-width:none;transform-origin:0 0}
 .themes{position:absolute;top:16px;left:174px;max-height:calc(100% - 32px);display:flex;flex-direction:column;align-items:flex-start;gap:var(--space-2)}
 .themes:has(.theme-panel){z-index:2}
-.theme-switch{height:38px;flex:none}
+.theme-switch{min-height:44px;flex:none}
+.theme-panel .opacity input[type=range]{min-height:44px}
+.theme-panel .theme-head button,.theme-panel .theme-row button{min-width:44px;min-height:44px}
+.theme-panel :focus-visible{outline:3px solid var(--action);outline-offset:2px}
 .theme-switch[aria-expanded=true],.chosen{border-color:var(--action);color:var(--action);background:var(--selected)}
 .theme-switch b{min-width:20px;padding:0 4px;background:var(--action);color:var(--paper);font:600 12px/20px var(--number);border-radius:4px}
 .theme-switch small,.theme-row small,.theme-issue{font-size:var(--type-12);color:var(--ink)}
@@ -18,7 +21,10 @@
 .opacity{padding:10px 0;border-bottom:1px solid var(--edge);font-size:var(--type-13);white-space:nowrap}
 .opacity span{min-width:36px;text-align:right}
 .theme-panel input{padding:0;margin:0;accent-color:var(--action);cursor:pointer}
-.theme-row{min-height:38px}
+.theme-row{min-height:44px;flex-wrap:wrap;row-gap:0}
+.theme-row .local-opacity{flex:1 0 100%;padding-block:0 4px;font-weight:400}
+.theme-row .local-opacity input{width:auto;flex:1;min-width:44px;height:44px}
+.theme-scroll :is(button,input,a):focus-visible{outline:3px solid var(--action);outline-offset:2px}
 .theme-row.group{border-top:1px solid var(--edge)}
 .theme-row label{cursor:pointer;min-height:38px}
 .theme-row:hover,.theme-row:has(input:checked){color:var(--action)}
