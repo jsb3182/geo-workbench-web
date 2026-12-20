@@ -4,6 +4,7 @@ import type {Feature} from 'geojson'
 import {geoPackage} from '../snap/gpkgExport'
 import {workbook} from '../table/tableReport'
 import {changes} from './lots'
+import {visibilityNote} from './sight'
 import {delta} from './light'
 import {metrics,num,time,type Study} from './calculate'
 import {world,type Location,type Settings} from './siteSource'
@@ -42,6 +43,7 @@ export async function bundle(site:Location,s:Settings,r:Study,frame:number,SQL?:
     ['검토 기준','값'],['형식',schema],['자료',source],['표고 구축일',built],['버전',version],['격자 간격 m',grid.d],
     ['날짜 · 한국 시각',s.date+' '+time(s.minute)],['일조 간격 분',s.interval],['눈높이 m',s.eye],['목표 높이 m',s.target],
     ['반경 m',s.radius],['A 높이 m',plan[0][0]],['B 높이 m',plan[1][0]],['건물 수',site.blocks.length],
+    ['A안 조망',visibilityNote(r.a.visibility.area)],['B안 조망',visibilityNote(r.b.visibility.area)],
     ['분석 한계',caveat],['출처',credits],['경로',s.roads.length],['지상 확인',s.roads.filter(l=>l.ground).length],
     ...(r.a.water?[['강우 mm/h',s.rain],['지속 분',s.duration],['배수 mm/h',s.loss],['경과 분',frame*2],
       ['A 불투수 %',plan[0][1]],['B 불투수 %',plan[1][1]]]:[])

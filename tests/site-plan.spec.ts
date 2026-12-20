@@ -107,6 +107,12 @@ test('77 비·빛·건물의 명확한 일상 표현과 모호한 후속 요청�
   await expect(interpret('10m 정도 높이지 말아줘',18,true)).rejects.toThrow()
   expect((await interpret('보이는 쪽이 알고 싶어',18,true,async()=> '조망')).suggested).toBe(true)
 })
+test('70·71 유효 면적이 없을 때는 방향과 근거를 남기고 가시율을 보류한다',async()=>{
+  const {visibilityNote}=await import('../src/features/site/sight')
+  expect(visibilityNote([0,0,0,80368])).toContain('관찰점')
+  expect(visibilityNote([10,0,90,0])).toContain('0%')
+  expect(visibilityNote([0,10,10,80])).toContain('50%')
+})
 function flat(n=9):Grid{
   return {n,d:4,z:new Float64Array(n*n).fill(20)}
 }

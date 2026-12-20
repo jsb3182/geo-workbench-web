@@ -3,7 +3,7 @@ import {computed,inject,nextTick,onBeforeUnmount,onMounted,ref,shallowRef,watch,
 import {ArrowLeft,MapPin,Undo2,Download} from 'lucide-vue-next'
 import type {XY} from '../../core/geo'
 import {tabs,interpret,type Tab} from './ask'
-import {cell,center,labels} from './sight'
+import {cell,center,labels,visibilityNote} from './sight'
 import {changes} from './lots'
 import {rooftops,design} from './blocks'
 import {draw,paint,section,blockLabel} from './map'
@@ -282,6 +282,7 @@ async function openFile(e:Event,replay=false){
             <template v-if="current&&study">
               <h3>{{name}}안 · {{tab==='비교'?'A → B 조망 변화':tab}}</h3>
               <template v-if="tab==='조망'&&profile">
+                <p role="status">{{visibilityNote(current.visibility.area)}}</p>
                 <p>관찰점 → 목표점 {{num(current.line.distance)}} m · <b>{{labels[current.line.state]}}</b></p>
                 <p v-if="current.line.hit>=0">첫 차폐는 {{current.line.hit+1}}번 칸입니다. {{blockLabel(current.line.hit,site,current.g.owner)}}</p>
                 <svg class="profile" viewBox="0 0 400 120" role="img" aria-label="지면·지붕과 관찰자 시선 단면">

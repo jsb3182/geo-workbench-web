@@ -36,6 +36,11 @@ export function sight(g:Grid,v:Vision){
   const samples:{floor:number,top:number,ray:number,i:number}[]=[]
   return {...trace(g,v,v.to,samples),samples}
 }
+export function visibilityNote(area:number[]){
+  const valid=area[1]+area[2]
+  if(!valid)return '반경 안에 판정 가능한 칸이 없습니다. 관찰점이 지형 공백이나 높이가 불명확한 건물 안에 있는지 확인하고 건물 외곽 밖으로 옮겨 보세요.'
+  return '판정 가능한 면적 기준 가시율 '+(100*area[1]/valid).toLocaleString('ko-KR',{maximumFractionDigits:2})+'%. 반경 밖과 미확인 면적은 제외합니다.'
+}
 export function views(g:Grid,v:Vision){
   validate(g,v)
   const area=[0,0,0,0],cells=new Uint8Array(g.z.length)
