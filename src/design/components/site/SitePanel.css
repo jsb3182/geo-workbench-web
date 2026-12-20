@@ -51,6 +51,8 @@
 .site :is(td,th){padding:var(--space-2);text-align:right;border-bottom:1px solid var(--edge)}
 .site :is(td,th):first-child{text-align:left}
 .site thead{background:var(--selected)}
+.site .areas{display:flex;gap:var(--space-2) var(--space-4);flex-wrap:wrap;font-variant-numeric:tabular-nums}
+.site .areas span{display:inline-block}
 .site .site-scroll{max-height:320px;overflow:auto}
 .site .lots{min-width:800px}
 @media(max-width:800px){

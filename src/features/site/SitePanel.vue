@@ -4,6 +4,7 @@ import {ArrowLeft,MapPin,Undo2,Download} from 'lucide-vue-next'
 import type {XY} from '../../core/geo'
 import {tabs,interpret,type Tab,type Action} from './ask'
 import {available,localIntent} from './localIntent'
+import {changeNames,waterChange,firstContact,reasonText} from './water'
 import {cell,center,labels,visibilityNote} from './sight'
 import {changes} from './lots'
 import {rooftops,design} from './blocks'
@@ -28,9 +29,22 @@ const layers=computed(()=>services?.layers()??[])
 const paths=computed(()=>services?.routes().filter(f=>f.geometry?.type==='LineString')??[])
 const current=computed(()=>active.value?study.value?.b:study.value?.a)
 const near=computed(()=>site.value?.grid.d===4)
-const editing=computed(()=>!['관찰점','목표점'].includes(tool.value))
+const editing=computed(()=>!['관찰점','목표점','수심 확인'].includes(tool.value))
 const waterTab=computed(()=>tab.value==='강우'||tab.value==='경로')
-const mapData=computed(()=>study.value&&paint(tab.value,study.value,active.value,frame.value))
+const difference=ref(false)
+const rainDiff=computed(()=>{
+  const r=study.value,t=frame.value,a=r?.a.water,b=r?.b.water
+  if(!a||!b||!waterTab.value)return
+  const left=a.frames[t].depth,right=b.frames[t].depth
+  return {...waterChange(left,right,a.blocked,b.blocked),left,right}
+})
+const mapData=computed(()=>difference.value&&tab.value==='강우'&&rainDiff.value?
+  {values:rainDiff.value.values,colors:['#f4f5f6','#ab3926','#16745f','#164c8d','#697180'],names:changeNames}:
+  study.value&&paint(tab.value,study.value,active.value,frame.value))
+const routes=computed(()=>{
+  const road=current.value?.road
+  return road?.[frame.value]?.perRoad.map((part,k)=>({...part,first:firstContact(road.map(r=>r.perRoad[k]))}))
+})
 const result=computed(()=>study.value?comparison(study.value,frame.value):[])
 const profile=computed(()=>current.value&&section(current.value.line.samples))
 const owner=computed(()=>site.value&&rooftops(site.value.grid,site.value.blocks).owner)
@@ -99,6 +113,7 @@ function run(at?:number,original?:Uint8Array){
 function pick(i:number){
   if(!s.value||!site.value||i<0)return
   cursor.value=i;error.value=''
+  if(tool.value==='수심 확인')return
   if(tool.value==='관찰점')s.value.from=i
   else if(tool.value==='목표점')s.value.to=i
   else if(line.value.length>=32)error.value='꼭짓점은 최대 32개입니다.'
@@ -265,7 +280,7 @@ async function openFile(e:Event,replay=false){
               <label>지도에서 선택
                 <select v-model="tool" aria-label="지도에서 선택">
                   <option>관찰점</option><option>목표점</option><option v-if="near">가상 건물</option>
-                  <option>검토 필지</option><option v-if="near">경로</option>
+                  <option v-if="near">수심 확인</option><option>검토 필지</option><option v-if="near">경로</option>
                 </select>
               </label>
               <div class="site-toggle" role="group" aria-label="지도와 수정할 안">
@@ -318,7 +333,19 @@ async function openFile(e:Event,replay=false){
                 </label>
                 <p>강수 {{num(current.water.input)}}, 배수 {{num(current.water.removed)}}, 침투 {{num(current.water.infiltration)}}, 유출 {{num(current.water.outflow)}}, 잔류 {{num(current.water.retained)}} ㎥</p>
                 <p>종료 물수지 오차 {{num(current.water.residual)}} ㎥ · 침수 기준 수심 1 cm 이상</p>
-                <p v-if="current.road">최초 겹침 {{current.road.some(v=>v.wet>0)?current.road.findIndex(v=>v.wet>0)*2+'분':'미확인'}} · 현재 보류 {{num(current.road[frame].unknown)}} m</p>
+                <template v-if="rainDiff&&tab==='강우'">
+                  <label class="check"><input type="checkbox" v-model="difference">두 안의 침수 변화 지도</label>
+                  <p>같은 강우·배수 조건의 공통 지표를 비교합니다. 건물 자리와 결측은 제외합니다.</p>
+                  <p class="areas"><span v-for="(n,i) in changeNames" :key="n">{{n}} {{num(rainDiff.areas[i])}} ㎡</span></p>
+                  <button :aria-pressed="tool==='수심 확인'" @click="tool='수심 확인';canvas?.focus()">지도에서 수심 확인</button>
+                  <p role="status" v-if="rainDiff.values[cursor]!==4">선택 칸 수심 · A {{num(rainDiff.left[cursor]*100)}} cm · B {{num(rainDiff.right[cursor]*100)}} cm · B − A {{num((rainDiff.right[cursor]-rainDiff.left[cursor])*100)}} cm</p>
+                  <p role="status" v-else>선택 칸 수심 비교 제외 · 건물 또는 결측</p>
+                </template>
+                <template v-if="routes&&tab==='경로'">
+                  <h3>경로별 겹침 · {{name}}안</h3>
+                  <p>최초 겹침은 전체 모의 기간의 2분 간격 표본 중 첫 시각입니다.</p>
+                  <p v-for="(r,i) in routes" :key="i">경로 {{i+1}} · 최초 {{r.first}} · 겹침 {{r.wet+r.dry?num(r.wet)+' m':'보류'}} · 기준 미만 {{r.wet+r.dry?num(r.dry)+' m':'보류'}} · 보류 {{num(r.unknown)}} m<br>사유별 길이 · {{reasonText(r)}}</p>
+                </template>
                 <p>가상 강우 실험입니다. 실시간 교통과 관측 강우는 포함하지 않습니다.</p>
                 <p v-if="tab==='경로'&&services?.traffic()">별도 조회한 교통정보는 {{services.traffic()}} 자료입니다. 선택 경로와 일치하는지는 확인되지 않았습니다.</p>
               </template>

@@ -15,12 +15,35 @@ export function storm(g:Grid,c:Conditions,paved:number){
   for(const frame of frames.slice(0,-1))frame.depth.forEach((v,i)=>{if(v>=wetDepth)duration[i]+=2})
   return {frames,blocked,duration,input,outflow,removed,infiltration,retained,residual}
 }
+export const changeNames=['양쪽 미만','새 침수','침수 해소','양쪽 침수','비교 제외']
+// 건물이 생기거나 사라진 자리는 두 안의 공통 지표가 아니다.
+export function waterChange(a:Float32Array,b:Float32Array,maskA:Uint8Array,maskB:Uint8Array){
+  if(!a.length||[b,maskA,maskB].some(m=>m.length!==a.length))throw Error('강우 격자가 일치하지 않습니다.')
+  const areas=[0,0,0,0,0]
+  const values=Uint8Array.from(a,(h,i)=>{
+    const k=maskA[i]||maskB[i]||!Number.isFinite(h)||!Number.isFinite(b[i])?4:
+      (h>=wetDepth?2:0)+(b[i]>=wetDepth?1:0)
+    areas[k]+=16
+    return k
+  })
+  return {areas,values}
+}
+export type Crossing={wet:number,dry:number,unknown:number,reasons:Record<string,number>}
+export function firstContact(series:Crossing[]){
+  const at=series.findIndex(r=>r.wet>0)
+  return at>=0?at*2+'분':series.some(r=>r.unknown>0)?'보류 구간 있음':'겹침 없음'
+}
+export function reasonText(v:Crossing){
+  return Object.entries(v.reasons).map(([reason,len])=>reason+' '+Number(len.toFixed(2))+' m').join(' · ')||'없음'
+}
 export type Road={line:XY[],ground:boolean}
 // 격자선과 만나는 지점에서 선분을 잘라 각 부분의 실제 길이를 집계한다.
 export function roadRisk(g:Grid,roads:Road[],depth:Float32Array){
   let wet=0,unknown=0,dry=0
-  const sections:{a:XY,b:XY,state:number}[]=[]
-  for(const {line,ground} of roads)for(let k=1;k<line.length;k++){
+  if(depth.length!==g.z.length)throw Error('경로의 수심 격자를 확인하세요.')
+  const perRoad:Crossing[]=roads.map(()=>({wet:0,dry:0,unknown:0,reasons:{}}))
+  const sections:{a:XY,b:XY,state:number,road:number,dist:number,reason:string,depth:number|null}[]=[]
+  for(const [road,{line,ground}] of roads.entries())for(let k=1;k<line.length;k++){
     const [x,y]=line[k-1],dx=line[k][0]-x,dy=line[k][1]-y
     const length=Math.hypot(dx,dy)
     if(!Number.isFinite(length))throw Error('도로 좌표를 확인하세요.')
@@ -35,16 +58,21 @@ export function roadRisk(g:Grid,roads:Road[],depth:Float32Array){
     ts.sort((a,b)=>a-b)
     const at=(t:number):XY=>[x+t*dx,y+t*dy]
     for(let j=1;j<ts.length;j++){
-      const a=ts[j-1],b=ts[j],dist=(b-a)*length
+      const a=ts[j-1],b=ts[j],u=at(a),v=at(b),dist=Math.hypot(v[0]-u[0],v[1]-u[1])
       if(dist<1e-7)continue
       const i=cell(g,...at((a+b)/2))
-      const state=!ground||!Number.isFinite(g.z[i])||!Number.isFinite(depth[i])||(g.owner?.[i]??-1)!==-1?3:depth[i]>=wetDepth?2:1
-      if(state===3)unknown+=dist
-      else if(state===2)wet+=dist
-      else dry+=dist
-      sections.push({a:at(a),b:at(b),state})
+      const reason=!ground?'지상 미확인':i<0?'범위 밖':!Number.isFinite(g.z[i])?'표고 결측':
+        (g.owner?.[i]??-1)!==-1?'건물':!Number.isFinite(depth[i])?'수심 결측':''
+      const state=reason?3:depth[i]>=wetDepth?2:1
+      const part=perRoad[road]
+      if(reason){
+        unknown+=dist;part.unknown+=dist
+        part.reasons[reason]=(part.reasons[reason]??0)+dist
+      }else if(state===2){wet+=dist;part.wet+=dist}
+      else{dry+=dist;part.dry+=dist}
+      sections.push({a:u,b:v,road,dist,state,reason,depth:reason?null:depth[i]})
       if(sections.length>50000)throw Error('더 짧은 경로를 선택하세요.')
     }
   }
-  return {wet,unknown,dry,sections}
+  return {wet,unknown,dry,sections,perRoad}
 }

@@ -23,8 +23,8 @@ export function calculateSite(site:Location,s:Settings){
     let open=0,unknown=0
     for(const v of lights){if(v===2)open+=grid.d**2;if(v===3)unknown+=grid.d**2}
     const road=water&&s.roads.length?water.frames.map(f=>{
-      const {wet,dry,unknown}=roadRisk(g,s.roads,f.depth)
-      return {wet,dry,unknown}
+      const {wet,dry,unknown,perRoad}=roadRisk(g,s.roads,f.depth)
+      return {wet,dry,unknown,perRoad}
     }):null
     return {g,visibility,line,lights,day,coarse,water,road,shadow:pos.alt>0?open:null,unknown}
   }

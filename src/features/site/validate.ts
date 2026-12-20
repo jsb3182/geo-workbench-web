@@ -54,6 +54,7 @@ export function validate(g:Grid,s:Settings){
   for(const road of s.roads){
     points(road.line,1000)
     count+=road.line.length
-    check(Object.keys(road).length===2&&g.d===4&&typeof road.ground==='boolean'&&road.line.length>=2&&count<=1000)
+    check(Object.keys(road).length===2&&g.d===4&&typeof road.ground==='boolean'&&road.line.length>=2&&count<=1000&&
+      road.line.some(([x,y])=>x!==road.line[0][0]||y!==road.line[0][1]))
   }
 }
