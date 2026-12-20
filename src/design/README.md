@@ -1,5 +1,11 @@
 # 지도 작업실의 화면과 디자인
 
+행정안전부의 [범정부 UI/UX 디자인시스템(KRDS, 2024)](https://www.krds.go.kr/)을 참고해 작업실용 배치·색상·입력 요소를 조정했다. 디자인 자료는 [공공누리 제1유형 출처표시](https://www.krds.go.kr/html/site/utility/utility_06.html)를 따르며 사이트의 제작자와 출처에도 표시했다.
+
+[공식 개발자 안내](https://www.krds.go.kr/html/site/outline/outline_03.html)가 소개하는 [krds-vue 1.1.0 메타데이터](https://registry.npmjs.org/krds-vue/1.1.0)에는 ISC와 필수 Vue peer ^3.5.18이 표시된다. [패키지 README](https://www.npmjs.com/package/krds-vue/v/1.1.0)는 KRDS 약관과 위 저작권 안내를 별도로 연결한다. npm 코드 표기만으로 디자인 출처 표시 의무를 없애지 않는다. 이 저장소는 기존 Vue 3.5.47과 자체 CSS를 사용한다. krds-vue와 커뮤니티 @krds.ui/vue 모두 설치하거나 패키지 소스·CSS를 복사하지 않았다. 향후 도입 시 실제 배포물의 라이선스 파일과 README를 함께 확인하고 각 해당 저작권·허락 문구를 보존해야 한다.
+
+[버튼 지침](https://www.krds.go.kr/html/site/component/component_05_02.html)을 따라 주제도 표시, 부지 도구의 초점과 44px 터치 영역을 점검한다. 320px 폭에서는 긴 문구가 줄 바뀌고, 표는 독립 스크롤 영역에서 검토한다.
+
 기존 지도 작업실의 색상, 글꼴, 버튼 크기와 패널 배치를 유지한다. [KRDS 디자인 토큰 안내](https://www.krds.go.kr/html/site/style/style_07.html)를 참고해 공통값, 의미, 구성 요소의 값을 구분한다. `--gw-*`는 현재 작업실의 값을 나타내는 프로젝트 변수다. 정부 공식 서비스나 KRDS 인증을 뜻하지 않는다.
 
 | 바꿀 내용 | 파일 위치 |

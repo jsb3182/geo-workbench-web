@@ -17,7 +17,7 @@
 .site label{font-size:var(--type-14);font-weight:600}
 .site :is(button,select,input){font:inherit;font-size:var(--type-16);background:var(--paper);color:var(--ink);border:1px solid var(--field);border-radius:6px;padding:var(--space-2) var(--space-3);min-height:44px;max-width:100%}
 .site :is(button,select,summary){cursor:pointer}
-.site button{white-space:nowrap;font-weight:600;justify-content:center}
+.site button{min-width:44px;white-space:nowrap;font-weight:600;justify-content:center}
 .site button:hover:not(:disabled){background:var(--selected);color:var(--action)}
 .site :is(.go,[aria-pressed=true]){background:var(--action);color:var(--paper);border-color:var(--action)}
 .site .go{min-height:52px}
@@ -64,5 +64,5 @@
 }
 @media(max-width:370px){
   .site .fields{grid-template-columns:minmax(0,1fr)}
-  .site .tools button{flex:auto}
+  .site .tools button{flex:auto;white-space:normal}
 }
