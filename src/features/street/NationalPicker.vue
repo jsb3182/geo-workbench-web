@@ -8,6 +8,9 @@ import {overview} from './nationalTiles'
 
 const props=defineProps<{center:XY,terrainMode?:TerrainMode,busy:boolean,flood:boolean}>()
 const emit=defineEmits<{load:[point:XY,simulation:boolean,official:boolean]}>()
+import {tabs,type Tab} from '../site/ask'
+const isSite=(m:TerrainMode):m is Tab=>tabs.some(t=>m===t)
+const SitePanel=defineAsyncComponent(()=>import('../site/SitePanel.vue'))
 const TerrainPanel=defineAsyncComponent(()=>import('../terrain/TerrainPanel.vue'))
 const official=ref(false)
 const lon=ref<number|''>(props.center[0]),lat=ref<number|''>(props.center[1])
@@ -130,7 +133,8 @@ onMounted(async()=>{
 onBeforeUnmount(()=>{resize.disconnect();controller.abort()})
 </script>
 <template>
-  <TerrainPanel v-if="analysis&&point" :center="point" :mode="analysis" @back="analysis=undefined"/>
+  <SitePanel v-if="analysis&&point&&isSite(analysis)" :at="point" :initial="analysis" @back="analysis=undefined"/>
+  <TerrainPanel v-else-if="analysis&&point" :center="point" :mode="analysis" @back="analysis=undefined"/>
   <div v-show="!analysis" class="national-picker">
     <div class="atlas">
       <canvas ref="map" role="img" aria-label="전국 지형도" :class="{active:state==='ready'&&!busy}" @click="pick">
@@ -159,6 +163,7 @@ onBeforeUnmount(()=>{resize.disconnect();controller.abort()})
       <p v-if="!point" role="alert">경도는 124° 이상 132.5° 미만, 위도는 32° 이상 40° 미만으로 입력하세요.</p>
       <small v-else>WGS84 경위도 · 십진수 단위</small>
       <button class="terrain-open" :disabled="busy||!point" @click="analysis='elevation'"><ChartNoAxesCombined/>고도·경사·단면 분석</button>
+      <button class="terrain-open" :disabled="busy||!point" @click="analysis='조망'"><Building2/>부지 비교 분석</button>
       <div class="official-option">
         <label><input type="checkbox" :disabled="busy" v-model="official" aria-describedby="official-note">국토부 건물로 보완</label>
         <p id="official-note">선택하면 3D 거리·침수 실험을 시작할 때 주변 범위를 브이월드로 보내 통합건물·도로명주소 건물과 대조합니다. 연결이 안 되면 기본 자료를 사용합니다.</p>

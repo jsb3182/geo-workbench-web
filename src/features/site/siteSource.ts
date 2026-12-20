@@ -7,16 +7,6 @@ import {center,type Grid} from './sight'
 import type {Block} from './blocks'
 import type {Road} from './water'
 
-import type {InjectionKey} from 'vue'
-
-export type Inputs={
-  layers:()=>{name:string,features:Feature[]}[]
-  routes:()=>Feature[]
-  model:()=>((text:string)=>Promise<string>)|undefined
-  enable:()=>Promise<void>
-  status:()=>string
-}
-export const siteInputs:InjectionKey<Inputs>=Symbol('부지 입력')
 export type Kind='terrain'|'public'|'seoul'|'wide'
 export type Location={grid:Grid,blocks:Block[],at:XY,built:string,kind:Kind,source:string,version:string}
 export type Settings={from:number,to:number,eye:number,target:number,radius:number,date:string,minute:number,interval:number,

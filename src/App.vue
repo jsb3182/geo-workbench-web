@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import {computed,onBeforeUnmount,onMounted,ref,nextTick,watch,defineAsyncComponent,shallowRef} from 'vue'
+import {siteInputs} from './features/site/inputs'
+import {provide,computed,onBeforeUnmount,onMounted,ref,nextTick,watch,defineAsyncComponent,shallowRef} from 'vue'
 import {Layers3,MapPin,Scan,FileDown,Waypoints,Search,Download,ChevronRight,PanelLeft,Flag,Locate,Combine,X,FolderOpen,FileSpreadsheet} from 'lucide-vue-next'
 import WorkbenchHeader from './shell/WorkbenchHeader.vue'
 import StatusBar from './shell/StatusBar.vue'
@@ -133,6 +134,14 @@ const analysisSources=computed(()=>[
   ...(batchResult.value.length?[{name:'엑셀 연결 결과',features:batchResult.value}]:[]),
   ...batchSources.value
 ])
+provide(siteInputs,{
+  layers:()=>analysisSources.value.filter(l=>!l.name.includes('예제')),
+  routes:()=>mapRows.value,
+  model:()=>chat.value?.siteModel(),
+  enable:async()=>{await chat.value?.start()},
+  close:()=>chat.value?.close(),
+  status:()=>chat.value?.state??''
+})
 function batchMap(){
   return batchResult.value.map(f=>feature(f.geometry))
 }

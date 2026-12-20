@@ -2,7 +2,7 @@ import {sensitive} from '../chat/chatPlan'
 
 export const tabs=['조망','그림자','일조','강우','경로','비교'] as const
 export type Tab=typeof tabs[number]
-export type Action={tab:Tab,height?:number,minute?:number,radius?:number,rain?:number}
+export type Action={tab:Tab,suggested?:boolean,height?:number,minute?:number,radius?:number,rain?:number}
 export function siteTopic(text:string):Tab|undefined{
   if(/진입로|도로.*침수|침수.*(길|경로)/.test(text))return '경로'
   if(/그림자|그늘/.test(text))return '그림자'
@@ -16,6 +16,8 @@ export async function interpret(query:string,height:number,selected:boolean,mode
   const q=query.trim().replace(/\s+/g,'')
   if(!q||q.length>150||sensitive(query)||/저장|공유|삭제|전송|대피|안전|인허가|허가|통행가능|법적|정확한예측|내보내/.test(q))
     throw Error('이 창에서는 분석 조건만 바꿉니다. 자료 저장은 검토 후 직접 선택하세요.')
+  if(/겨울|봄철|가을|여름|내일|오늘|어제|다음주|지난주|아침|저녁|주말|이번주/.test(q)||/오전|오후/.test(q)&&!/\d+시/.test(q))
+    throw Error('분석 날짜와 한국 시각을 직접 지정한 뒤 질문해 주세요.')
   const h=q.match(/(\d+(?:\.\d+)?)(?:m(?!m)|미터)(?:만|를|로|씩)?(낮|높|올|내|줄|상향|하향|변경|설정|해)/i)
   const t=q.match(/(오전|오후)?(\d{1,2})시(?:(\d{1,2})분)?/)
   const r=q.match(/반경(\d+)(?:m|미터)/i),rain=q.match(/(\d+(?:\.\d+)?)mm/i)
@@ -42,6 +44,7 @@ export async function interpret(query:string,height:number,selected:boolean,mode
     const tab=tabs.find(a=>a===tool)
     if(!tab)throw Error('분석 도구를 특정할 수 없습니다. 조건을 더 알려주세요.')
     result.tab=tab
+    result.suggested=true
   }
   return result
 }

@@ -8,6 +8,8 @@ import {zones,type Zone,type Speeds} from '../../api/traffic'
 import type {createRoadClient} from '../roads/roadClient'
 import type {PlaceChoice,PlaceTrip} from '../map/placeChoice'
 import type {ThemeCommand} from './themeCommand'
+import {makePrompt} from './deviceDialogue'
+import {siteTopic,tabs} from '../site/ask'
 import {checkMcp} from './dialogue'
 import {freeQuestion} from './freeQuestion'
 import {analysisMemory} from './analysisMemory'
@@ -121,7 +123,25 @@ function reviewTrip({points:[start,end]}:PlaceTrip){
   review.value={query:'관심 장소 비교',plan:{tool:'route',a:a.title,b:b.title,pair:[a,b],comparison:true},checked:false,choose:true}
   nextTick(()=>heading.value?.focus())
 }
-defineExpose({canCompare,reviewTrip})
+function siteModel(){
+  const m=engine.value
+  if(!m)return
+  const choices=['visibility','shadow','sunshine','flooding','road','comparison','unsupported']
+  const grammar='root ::= '+choices.map(t=>JSON.stringify(t)).join(' | ')
+  const examples=[
+    {query:'창 너머 경치가 트여 보일까',text:'visibility'},
+    {query:'지금 빛을 가리는 부분은 어디야',text:'shadow'},
+    {query:'하루 중 양지인 건 몇 시간이야',text:'sunshine'},
+    {query:'빗물이 차오르는 구역을 알려 줘',text:'flooding'},
+    {query:'출근길 도로가 잠기는 구간',text:'road'},
+    {query:'두 설계 차이점',text:'comparison'}
+  ]
+  return async(q:string)=>{
+    const label=await m.complete(makePrompt(q,examples,choices),AbortSignal.timeout(60000),{maxTokens:14,grammar})
+    return tabs[choices.indexOf(label.trim())]??'거절'
+  }
+}
+defineExpose({canCompare,reviewTrip,siteModel,start,state,close})
 
 function reportError(e:unknown){return e instanceof Error?e.message:'질문을 처리할 수 없습니다.'}
 async function send(input=question.value,chosen?:Zone){
@@ -152,6 +172,13 @@ async function send(input=question.value,chosen?:Zone){
   }
   // 현재 지도 요청만 처리한다. 다른 지명을 지도 중심으로 임의 대체하지 않는다.
   if(!checked&&!chosen&&!draft.value){
+    const compact=original.replace(/\s/g,'')
+    const topic=siteTopic(compact)
+    if(topic&&/^(?:여기|이지점|현지도|지도중심|현재화면|이지역)?의?(?:부지|개발안|두안)?(?:조망|가시권|그림자|그늘|일조|강우|침수경로|가시면적|부지|대안)?(?:비교)?(?:분석|확인)?(?:해줘|보여줘|열어줘|알려줘|해볼래|보여주세요)?[?!.]*$/.test(compact)){
+      append({query:original,terrain:topic,text:'부지 비교 분석에서 현재 지도 중심을 확인하세요. 지형만으로 시작하며 건물과 두 안의 조건은 직접 선택합니다.'})
+      question.value=''
+      return
+    }
     const match=/^(?:여기|이지점|현지도|지도중심|현재화면|이지역)?(?:의)?(표고|고도|해발고도|경사도?|경사율|지형단면도?|단면도?|고도그래프|누적상승|누적하강|지형분석)(?:를|을|는|이|가)?(?:분석|확인)?(?:해줘|보여줘|알려줘|열어줘|그려줘|봐줘|보여주세요|얼마야|얼마나돼)?[?!.]*$/.exec(original.replace(/\s/g,''))
     if(match){
       const term=match[1]
@@ -343,7 +370,7 @@ async function execute(query:string,plan:Task,chosen?:Zone,checked=false){
           <button v-for="(example,name) in prompts" :key="name" :disabled="!!progress" @click="question=example;editor?.focus()">{{name}} 예문</button>
         </div>
         <div v-if="i===messages.length-1&&!deciding&&!draft&&!compare&&!progress&&(m.map||m.suggestions||m.terrain)" class="examples next-actions">
-          <button v-if="m.terrain" class="reveal" @click="emit('terrain',m.terrain)">지형 분석 열기</button>
+          <button v-if="m.terrain" class="reveal" @click="emit('terrain',m.terrain)">{{tabs.some(t=>t===m.terrain)?'부지 비교 분석 열기':'지형 분석 열기'}}</button>
           <button v-if="m.map" class="reveal" @click="reveal"><MapPin/>지도 보기</button>
           <button v-for="next in m.suggestions" :key="next" @click="send(next)">{{next}}</button>
         </div>
