@@ -3,6 +3,7 @@ import {defineAsyncComponent,onMounted,onBeforeUnmount,ref,watch,computed,shallo
 import maplibre from 'maplibre-gl'
 import DeviceLocation from './DeviceLocation.vue'
 import ThemeLayers from './ThemeLayers.vue'
+import type {TerrainMode} from '../terrain/terrain'
 import type {ThemeCommand} from '../chat/themeCommand'
 import {House,Plus,Minus,Compass,RotateCcw,RotateCw,Building2} from 'lucide-vue-next'
 import type {Feature,Geometry} from 'geojson'
@@ -44,7 +45,9 @@ function globeClick(p:XY){
 }
 const rainfall=ref(['#flood','#rain'].includes(window.location.hash))
 const standalone=ref(false)
-function national(flood=false){
+const terrainMode=ref<TerrainMode>()
+function national(flood=false,mode?:TerrainMode){
+  terrainMode.value=mode
   standalone.value=true
   openStreet(flood)
   if(!real())street.value=seoul
@@ -52,6 +55,7 @@ function national(flood=false){
 function closeStreet(){
   street.value=undefined
   standalone.value=false
+  terrainMode.value=undefined
 }
 function openStreet(flood=false){
   picked.value=undefined
@@ -365,7 +369,7 @@ onBeforeUnmount(()=>{animate=undefined;tagVisibility.disconnect();observer.disco
     </template>
   </div>
   <button v-if="pickingStreet" class="street-pick" @click="openStreet()">거리 중심을 지도에서 누르세요 · 선택 취소</button>
-  <StreetView v-if="(three||standalone)&&street" :standalone="standalone" :picked="picked" @pick="pickStreet" :center="street" :token="token" :real="active" :flood="rainfall" :terrain="sampleTerrain" :terrain-ready="ready&&!loading" @target="streetTarget" @original="originalStreet" @close="closeStreet"/>
+  <StreetView v-if="(three||standalone)&&street" :standalone="standalone" :terrain-mode="terrainMode" :picked="picked" @pick="pickStreet" :center="street" :token="token" :real="active" :flood="rainfall" :terrain="sampleTerrain" :terrain-ready="ready&&!loading" @target="streetTarget" @original="originalStreet" @close="closeStreet"/>
   <SceneClock ref="clock" v-show="!pickingStreet" v-if="three&&ready&&!loading" :key="String(active)" :real="active" :suspended="!!street||pickingStreet" @frame="frame" @locate="locate" @simulate="openStreet(true)"/>
   <div v-if="three" class="scene-tools" aria-label="3D 보기 설정">
     <select v-if="active" aria-label="전국 주요 시점" class="region" :disabled="loading" @change="region">
