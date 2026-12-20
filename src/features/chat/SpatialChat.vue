@@ -15,6 +15,7 @@ import {useDeviceChat,mayNeedModel} from './useDeviceChat'
 import {direction,sensitive,type Context,type Draft,type Layer,type Place,type Task,type Answer} from './chatPlan'
 import {analyze,distance,findPlace,namedPlace,names} from './chatAnalysis'
 import type {Intent} from './parcelAnalysis'
+import type {TerrainMode} from '../terrain/terrain'
 import ParcelReview from './ParcelReview.vue'
 
 const props=defineProps<{
@@ -22,8 +23,8 @@ const props=defineProps<{
   features:Feature[],parcelIncomplete?:boolean,box:number[],active:boolean,sources:{name:string,features:Feature[]}[],
   applyTheme:(cmd:ThemeCommand)=>string
 }>()
-const emit=defineEmits<{draw:[data:Feature[]],reveal:[],locate:[]}>()
-type Message={query:string,text:string,speeds?:Speeds,route?:boolean,map?:boolean,retry?:boolean,suggestions?:string[]}
+const emit=defineEmits<{draw:[data:Feature[]],reveal:[],locate:[],terrain:[mode:TerrainMode]}>()
+type Message={query:string,text:string,terrain?:TerrainMode,speeds?:Speeds,route?:boolean,map?:boolean,retry?:boolean,suggestions?:string[]}
 const question=ref(''),progress=ref(''),zone=ref<Zone>('seoul')
 const demoHost=location.hostname==='jsb3182.github.io'
 const messages=shallowRef<Message[]>([])
@@ -148,6 +149,18 @@ async function send(input=question.value,chosen?:Zone){
     cancel()
     append({query:'입력 보호',text:'인증키나 연락처 등 민감한 정보가 포함된 입력은 기록하거나 전송하지 않습니다. 해당 부분을 빼고 다시 입력하세요.'})
     return
+  }
+  // 현재 지도 요청만 처리한다. 다른 지명을 지도 중심으로 임의 대체하지 않는다.
+  if(!checked&&!chosen&&!draft.value){
+    const match=/^(?:여기|이지점|현지도|지도중심|현재화면|이지역)?(?:의)?(표고|고도|해발고도|경사도?|경사율|지형단면도?|단면도?|고도그래프|누적상승|누적하강|지형분석)(?:를|을|는|이|가)?(?:분석|확인)?(?:해줘|보여줘|알려줘|열어줘|그려줘|봐줘|보여주세요|얼마야|얼마나돼)?[?!.]*$/.exec(original.replace(/\s/g,''))
+    if(match){
+      const term=match[1]
+      const terrain=term.startsWith('경사')?'slope':term.startsWith('누적')?'climb':
+        /단면|그래프/.test(term)?'profile':'elevation'
+      question.value=''
+      append({query:original,terrain,text:'지형 분석을 열면 지도 중심 주변의 30 m 격자를 불러옵니다. 예제 지도는 서울시청에서 시작합니다. 원하는 지역은 위치 다시 선택에서 바꾸세요.'})
+      return
+    }
   }
   let answer:Answer|undefined
   proposal.value=false
@@ -329,7 +342,8 @@ async function execute(query:string,plan:Task,chosen?:Zone,checked=false){
           <button :disabled="!!progress" @click="question=m.query;editor?.focus()">질문 수정</button>
           <button v-for="(example,name) in prompts" :key="name" :disabled="!!progress" @click="question=example;editor?.focus()">{{name}} 예문</button>
         </div>
-        <div v-if="i===messages.length-1&&!deciding&&!draft&&!compare&&!progress&&(m.map||m.suggestions)" class="examples next-actions">
+        <div v-if="i===messages.length-1&&!deciding&&!draft&&!compare&&!progress&&(m.map||m.suggestions||m.terrain)" class="examples next-actions">
+          <button v-if="m.terrain" class="reveal" @click="emit('terrain',m.terrain)">지형 분석 열기</button>
           <button v-if="m.map" class="reveal" @click="reveal"><MapPin/>지도 보기</button>
           <button v-for="next in m.suggestions" :key="next" @click="send(next)">{{next}}</button>
         </div>

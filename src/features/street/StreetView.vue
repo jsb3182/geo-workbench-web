@@ -8,6 +8,7 @@ import {addressLookup,placeLookup,publicMapKey} from '../../api/vworld'
 import type {Building} from './streetData'
 import {streetBuildings} from './streetSources'
 import type {RouteState} from './schoolPath'
+import type {TerrainMode} from '../terrain/terrain'
 import StreetTools from './StreetTools.vue'
 import {streetScene,type View} from './streetScene'
 import {buildingPoint} from './streetGround'
@@ -16,7 +17,7 @@ import {basin,terrainPoints,type District,type Terrain} from '../flood/floodMode
 import FloodView from '../flood/FloodView.vue'
 import {practiceDistrict} from '../flood/floodPractice'
 
-const props=defineProps<{center:XY,standalone?:boolean,picked?:{automatic:boolean,dataset:string,overview?:boolean},token:string,real:boolean,flood:boolean,terrainReady:boolean,terrain:(points:XY[])=>Promise<Terrain>}>()
+const props=defineProps<{center:XY,terrainMode?:TerrainMode,standalone?:boolean,picked?:{automatic:boolean,dataset:string,overview?:boolean},token:string,real:boolean,flood:boolean,terrainReady:boolean,terrain:(points:XY[])=>Promise<Terrain>}>()
 const NationalPicker=defineAsyncComponent(()=>import('./NationalPicker.vue'))
 const IndoorView=defineAsyncComponent(()=>import('./IndoorView.vue'))
 const PanoramaView=defineAsyncComponent(()=>import('./PanoramaView.vue'))
@@ -311,7 +312,7 @@ onBeforeUnmount(()=>{closed=true;request?.abort();model?.dispose();dialog.value?
           <button v-if="real&&!standalone" :disabled="busy" @click="national=false;chooseAgain()">브이월드</button>
         </div>
         <p v-if="warning" role="alert">{{warning}}</p>
-        <NationalPicker :center="site" :busy="busy" :flood="flood" @load="openNational"/>
+        <NationalPicker :center="site" :terrain-mode="terrainMode" :busy="busy" :flood="flood" @load="openNational"/>
       </div>
       <div v-else class="street-head">
         <div class="back">

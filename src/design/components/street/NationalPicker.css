@@ -10,6 +10,7 @@ canvas{display:block;position:absolute;width:100%;height:100%;inset:0}
 .atlas-fields{margin:auto 0;padding:var(--space-8);min-width:0;font-size:var(--type-14)}
 h2{text-wrap:balance;display:flex;align-items:center;gap:var(--space-2);font-size:20px;margin:0}
 h2 svg{color:var(--action);width:22px;height:22px}
+.terrain-open{width:100%;min-height:44px;border-color:var(--action);color:var(--action);margin-top:var(--space-4)}
 .official-option{margin-top:var(--space-4)}
 .official-option label{display:flex;align-items:center;gap:var(--space-2);cursor:pointer}
 .official-option input{margin:0;min-height:18px;width:18px;height:18px;accent-color:var(--action)}
@@ -30,7 +31,7 @@ button:enabled:active{background:var(--selected);color:var(--action)}
 .atlas-fields [role=status]{color:var(--action)}
 .atlas-notes{border-top:1px solid var(--edge);margin-top:var(--space-6);padding-top:var(--space-4)}
 .atlas-fields .atlas-notes p{margin:0 0 var(--space-2)}
-a{color:var(--action);text-underline-offset:3px}
+a{color:var(--action);text-underline-offset:3px;white-space:nowrap}
 @media(max-width:1000px),(max-height:650px){
   .atlas-fields{padding:var(--space-5)}
   .actions,.coords{gap:var(--space-2)}

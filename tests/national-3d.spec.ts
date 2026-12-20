@@ -4,10 +4,10 @@ import {gzipSync} from 'node:zlib'
 
 const sha=(bytes:Buffer)=>createHash('sha256').update(bytes).digest('hex')
 const encode=(value:unknown)=>Buffer.from(JSON.stringify(value))
-async function maps(page:Page,problem='' as ''|'terrain'|'buildings'|'empty'|'enhanced'){
+async function maps(page:Page,problem='' as ''|'terrain'|'terrainOnly'|'sea'|'buildings'|'empty'|'enhanced'){
   const paths:string[]=[],calls:string[]=[]
   const grid=Buffer.alloc(901*901*2)
-  for(let i=0;i<901;i++)grid.writeInt16LE(50+Math.floor(i/5),i*901*2)
+  if(problem!=='sea')for(let i=0;i<901;i++)grid.writeInt16LE(50+Math.floor(i/5),i*901*2)
   const terrain=gzipSync(grid),overview=gzipSync(Buffer.alloc(850*800*2))
   const shape=[[127025250,37550100,127025470,37550100,127025470,37550200,127025250,37550200,127025250,37550100]]
   const buildings=gzipSync(encode(problem==='enhanced'?[[1,0,0,shape,1,12.5]]:[[1,0,2,shape]]))
@@ -18,6 +18,7 @@ async function maps(page:Page,problem='' as ''|'terrain'|'buildings'|'empty'|'en
   const data:Record<string,Buffer>={
     'index.json':encode({version:1,built:'2026-01-01',terrain:sha(dem),buildings:sha(osm),overview:sha(overview)}),
     'overview.bin':overview,'terrain/index.json':dem,'buildings/index.json':osm,
+    'terrain/507-150.bin':terrain,
     'terrain/508-150.bin':problem==='terrain'?Buffer.from('손상'):terrain,
     'buildings/1270-375.bin':problem==='buildings'?Buffer.from('손상'):buildings
   }
@@ -37,6 +38,139 @@ async function select(page:Page,simulation=true){
   await picker.getByLabel('위도',{exact:true}).fill('37.55')
   await picker.getByRole('button',{name:simulation?'침수 실험':'3D 거리 보기',exact:true}).click()
 }
+test('챗봇은 지도 중심의 경사도 질문을 외부로 보내지 않고 동의한 뒤 지형을 연다',async({page})=>{
+  const {calls,paths}=await maps(page,'terrainOnly')
+  await page.goto('./#chat')
+  const field=page.locator('#analysis-query')
+  await field.fill('여기 경사도 보여줘')
+  await field.press('Enter')
+  const open=page.getByRole('button',{name:'지형 분석 열기'})
+  await expect(open).toBeVisible()
+  expect(paths).toEqual([])
+  await open.click()
+  const panel=page.getByRole('region',{name:'지형 분석'})
+  await expect(panel.getByRole('button',{name:'경사도',exact:true})).toHaveAttribute('aria-pressed','true')
+  await expect(panel.getByRole('img',{name:'지형단면 그래프'})).toBeVisible()
+  expect(calls).toEqual([])
+  expect(paths.filter(k=>k.startsWith('terrain/')&&k.endsWith('.bin')).length).toBe(2)
+  expect(paths.some(k=>k.includes('buildings')||k.includes('?'))).toBe(false)
+  await panel.getByRole('button',{name:'위치 다시 선택'}).click()
+  await expect(page.getByLabel('전국 지형도')).toBeVisible()
+})
+
+test('지형도를 닫으면 지연된 타일이 다음 위치를 덮지 않는다',async({page})=>{
+  await maps(page,'terrainOnly')
+  let release!:()=>void
+  const wait=new Promise<void>(ok=>release=ok)
+  await page.route('**/terrain/508-150.bin',async route=>{
+    await wait
+    await route.fallback().catch(()=>{})
+  },{times:1})
+  await page.goto('./#terrain')
+  const picker=page.locator('.national-select')
+  await picker.getByLabel('경도',{exact:true}).fill('127.125')
+  await picker.getByLabel('위도',{exact:true}).fill('37.625')
+  const open=picker.getByRole('button',{name:'고도·경사·단면 분석'})
+  const waiting=page.waitForRequest('**/terrain/508-150.bin')
+  await open.click()
+  await waiting
+  await picker.getByRole('button',{name:'위치 다시 선택'}).click()
+  await picker.getByLabel('위도',{exact:true}).fill('37.65')
+  await open.click()
+  const panel=page.getByRole('region',{name:'지형 분석'})
+  await expect(panel).toContainText('122.0 m')
+  release()
+  await expect(panel).toContainText('37.650000')
+  await expect(panel.getByRole('alert')).toHaveCount(0)
+})
+
+test('전국 지형 분석은 건물과 브이월드 없이 고도·경사·경로 단면을 잇고 다시 선택할 수 있다',async({page})=>{
+  const {paths,calls}=await maps(page,'terrainOnly')
+  await page.goto('./#terrain')
+  const picker=page.locator('.national-select')
+  await picker.getByLabel('경도',{exact:true}).fill('127.125')
+  await picker.getByLabel('위도',{exact:true}).fill('37.625')
+  await picker.getByRole('button',{name:'고도·경사·단면 분석'}).click()
+  const panel=page.getByRole('region',{name:'지형 분석'})
+  await expect(panel).toContainText('140.0 m')
+  await expect(panel).toContainText('2026-01-01')
+  await expect(panel).toContainText('누적 상승')
+  await expect(panel.getByRole('img',{name:'지형단면 그래프'})).toBeVisible()
+  await panel.getByRole('button',{name:'경사도',exact:true}).click()
+  const atlas=panel.getByRole('application',{name:'상세 지형도'})
+  await atlas.focus()
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('Enter')
+  await expect(panel).toContainText('37.624')
+  await panel.getByRole('button',{name:'단면 그리기'}).click()
+  const add=async(x:number,y:number)=>{
+    const box=(await atlas.boundingBox())!
+    await atlas.click({position:{x:box.width*x,y:box.height*y}})
+  }
+  await add(.5,.2)
+  await expect(panel).toContainText('다음 지점')
+  await add(.5,.8)
+  await expect(panel).toContainText('3.60 km')
+  await add(.8,.8)
+  await expect(panel).toContainText('5.40 km')
+  await panel.getByRole('button',{name:'마지막 지점 취소'}).click()
+  await expect(panel).toContainText('3.60 km')
+  const slider=panel.getByRole('slider',{name:'단면 위치'})
+  await slider.press('Home')
+  await expect(slider).toHaveValue('0')
+  await slider.press('End')
+  await expect(slider).toHaveValue('120')
+  await panel.getByRole('button',{name:'기본 단면'}).click()
+  await panel.getByLabel('분석 폭').selectOption('200')
+  await expect(panel).toContainText('12.00 km')
+  for(const width of [320,390,1360]){
+    await page.setViewportSize({width,height:760})
+    await expect(panel).toBeVisible()
+    await expect(panel.getByText('45° 이상')).toBeVisible()
+    expect(await panel.evaluate(e=>e.scrollWidth-e.clientWidth)).toBeLessThanOrEqual(1)
+  }
+  await panel.getByRole('button',{name:'위치 다시 선택'}).click()
+  await expect(picker.getByLabel('경도',{exact:true})).toHaveValue('127.125')
+  expect(paths.filter(k=>k.endsWith('.bin')&&k!=='overview.bin')).toEqual(['terrain/508-150.bin'])
+  expect(paths.some(p=>p.includes('buildings')||p.includes('?'))).toBe(false)
+  expect(calls).toEqual([])
+})
+
+test('전국 지형도는 범위 밖과 바다에서 잘못된 표고와 단면을 보여주지 않는다',async({page})=>{
+  const {paths}=await maps(page,'sea')
+  await page.goto('./#terrain')
+  const picker=page.locator('.national-select')
+  const lon=picker.getByLabel('경도',{exact:true}),lat=picker.getByLabel('위도',{exact:true})
+  const open=picker.getByRole('button',{name:'고도·경사·단면 분석'})
+  await lon.fill('132.5')
+  await expect(open).toBeDisabled()
+  await lon.fill('127.125')
+  await lat.fill('40')
+  await expect(open).toBeDisabled()
+  expect(paths.some(k=>k.startsWith('terrain/'))).toBe(false)
+  await lat.fill('37.625')
+  await open.click()
+  const panel=page.getByRole('region',{name:'지형 분석'})
+  await expect(panel).toContainText('분석할 육지 자료가 없습니다')
+  await expect(panel).toContainText('경로에 육지 표본이 없습니다')
+  await expect(panel.getByRole('img',{name:'지형단면 그래프'})).toHaveCount(0)
+  await expect(panel).not.toContainText('NaN')
+})
+
+test('상세 타일의 해시가 다르면 지형 분석을 멈추고 잘못된 높이를 표시하지 않는다',async({page})=>{
+  await maps(page,'terrain')
+  await page.goto('./#terrain')
+  const picker=page.locator('.national-select')
+  await picker.getByLabel('경도',{exact:true}).fill('127.125')
+  await picker.getByLabel('위도',{exact:true}).fill('37.625')
+  await picker.getByRole('button',{name:'고도·경사·단면 분석'}).click()
+  const panel=page.getByRole('region',{name:'지형 분석'})
+  await expect(panel.getByRole('alert')).toContainText('지형')
+  await expect(panel.getByRole('slider')).toHaveCount(0)
+  await panel.getByRole('button',{name:'위치 다시 선택'}).click()
+  await expect(picker.getByLabel('전국 지형도')).toBeVisible()
+})
+
 test('전국 건물의 높이 근거와 외곽을 입체 보기와 침수 계산에서 공유한다',async({page})=>{
   const {calls}=await maps(page,'enhanced')
   await page.goto('./#terrain')

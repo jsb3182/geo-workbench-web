@@ -1,18 +1,21 @@
 <script setup lang="ts">
-import {computed,onBeforeUnmount,onMounted,ref,watch} from 'vue'
-import {Building2,CloudRain,MapPin,Minus,Plus} from 'lucide-vue-next'
+import {computed,defineAsyncComponent,onBeforeUnmount,onMounted,ref,watch} from 'vue'
+import {Building2,ChartNoAxesCombined,CloudRain,MapPin,Minus,Plus} from 'lucide-vue-next'
+import type {TerrainMode} from '../terrain/terrain'
 import type {XY} from '../../core/geo'
 import {streets} from '../scene/sceneTime'
 import {overview} from './nationalTiles'
 
-const props=defineProps<{center:XY,busy:boolean,flood:boolean}>()
+const props=defineProps<{center:XY,terrainMode?:TerrainMode,busy:boolean,flood:boolean}>()
 const emit=defineEmits<{load:[point:XY,simulation:boolean,official:boolean]}>()
+const TerrainPanel=defineAsyncComponent(()=>import('../terrain/TerrainPanel.vue'))
 const official=ref(false)
 const lon=ref<number|''>(props.center[0]),lat=ref<number|''>(props.center[1])
 const point=computed<XY|undefined>(()=>{
   const x=lon.value,y=lat.value
-  if(typeof x==='number'&&typeof y==='number'&&x>=124&&x<=132.5&&y>=32&&y<=40)return [x,y]
+  if(typeof x==='number'&&typeof y==='number'&&x>=124&&x<132.5&&y>=32&&y<40)return [x,y]
 })
+const analysis=ref(point.value?props.terrainMode:undefined)
 const names=Object.keys(streets) as (keyof typeof streets)[]
 const region=computed(()=>names.find(name=>streets[name][0]===lon.value&&streets[name][1]===lat.value)??'')
 function choose(event:Event){
@@ -67,7 +70,7 @@ function pick(event:MouseEvent){
   if(props.busy||!map.value||state.value!=='ready')return
   const {sx,sy,left,top}=viewport()
   const x=124+(event.offsetX-left)/sx,y=40-(event.offsetY-top)/sy
-  if(x>=124&&x<=132.5&&y>=32&&y<=40)select([+x.toFixed(6),+y.toFixed(6)])
+  if(x>=124&&x<132.5&&y>=32&&y<40)select([+x.toFixed(6),+y.toFixed(6)])
 }
 function draw(){
   const canvas=map.value,ctx=canvas?.getContext('2d')
@@ -127,7 +130,8 @@ onMounted(async()=>{
 onBeforeUnmount(()=>{resize.disconnect();controller.abort()})
 </script>
 <template>
-  <div class="national-picker">
+  <TerrainPanel v-if="analysis&&point" :center="point" :mode="analysis" @back="analysis=undefined"/>
+  <div v-show="!analysis" class="national-picker">
     <div class="atlas">
       <canvas ref="map" role="img" aria-label="전국 지형도" :class="{active:state==='ready'&&!busy}" @click="pick">
         지형도 대신 시도 및 섬을 선택하거나 경도와 위도를 입력할 수 있습니다.
@@ -141,7 +145,7 @@ onBeforeUnmount(()=>{resize.disconnect();controller.abort()})
     </div>
     <div class="atlas-fields">
       <h2><MapPin/>분석 위치</h2>
-      <p>지도를 누르거나 지역을 고르세요. 선택한 지점을 중심으로 가로·세로 320m를 분석합니다.</p>
+      <p>지도를 누르거나 지역을 고르세요. 고도와 경사는 최대 12 km 폭으로, 3D 거리와 침수는 320 m 폭으로 분석합니다.</p>
       <label>시도 및 섬 선택
         <select :value="region" :disabled="busy" @change="choose" aria-label="시도 및 섬 선택">
           <option disabled value="">지도 또는 좌표로 지정</option>
@@ -152,11 +156,12 @@ onBeforeUnmount(()=>{resize.disconnect();controller.abort()})
         <label>경도 <input v-model.number="lon" aria-label="경도" type="number" step="any" min="124" max="132.5" :disabled="busy" required></label>
         <label>위도 <input v-model.number="lat" aria-label="위도" type="number" step="any" min="32" max="40" :disabled="busy" required></label>
       </div>
-      <p v-if="!point" role="alert">경도 124~132.5°, 위도 32~40° 안에서 입력하세요.</p>
+      <p v-if="!point" role="alert">경도는 124° 이상 132.5° 미만, 위도는 32° 이상 40° 미만으로 입력하세요.</p>
       <small v-else>WGS84 경위도 · 십진수 단위</small>
+      <button class="terrain-open" :disabled="busy||!point" @click="analysis='elevation'"><ChartNoAxesCombined/>고도·경사·단면 분석</button>
       <div class="official-option">
         <label><input type="checkbox" :disabled="busy" v-model="official" aria-describedby="official-note">국토부 건물로 보완</label>
-        <p id="official-note">선택하면 분석을 시작할 때 주변 범위를 브이월드로 보내 통합건물·도로명주소 건물과 대조합니다. 연결이 안 되면 기본 자료를 사용합니다.</p>
+        <p id="official-note">선택하면 3D 거리·침수 실험을 시작할 때 주변 범위를 브이월드로 보내 통합건물·도로명주소 건물과 대조합니다. 연결이 안 되면 기본 자료를 사용합니다.</p>
       </div>
       <div class="actions">
         <button :class="{primary:!flood}" :disabled="busy||!point" @click="load(false)"><Building2/>3D 거리 보기</button>
@@ -166,7 +171,7 @@ onBeforeUnmount(()=>{resize.disconnect();controller.abort()})
       <div class="atlas-notes">
         <p>약 30m 간격의 지형을 보간해 표시합니다. 건물은 공개 외곽을 사용하며 높이가 없으면 층수 또는 위성 자료로 추정합니다. 창문과 지붕은 가상이며 일부 건물이 빠질 수 있습니다. 침수 실험은 재난 예보나 대피 판단에 쓰지 마세요.</p>
         <a v-if="state==='error'" href="https://geo-workbench-33r.pages.dev/#terrain" target="_blank" rel="noopener noreferrer">운영 사이트에서 열기 · </a>
-        <a href="guides/spatial-analysis/#national" target="_blank" rel="noopener noreferrer">이용 안내</a> ·
+        <a href="guides/spatial-analysis/#terrain-profile" target="_blank" rel="noopener noreferrer">이용 안내</a> ·
         <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" target="_blank" rel="noopener noreferrer">지형 Mapzen</a>
         · <a href="guides/spatial-analysis/#copernicus" target="_blank" rel="noopener noreferrer">Copernicus</a>
         · <a href="guides/spatial-analysis/#building-evidence" target="_blank" rel="noopener noreferrer">Overture · GBHM</a>

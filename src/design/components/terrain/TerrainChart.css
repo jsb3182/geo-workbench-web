@@ -1,0 +1,14 @@
+/* Hallmark · theme: KRDS · scope: app · idea: 거리별 표고와 선택 위치 · posture: restrained · surface: absolute */
+.profile{display:grid;grid-template-columns:auto minmax(0,1fr);gap:var(--space-1) var(--space-3);font:var(--type-12) var(--number);color:var(--secondary);margin:var(--space-3) 0}
+.axis,.distance{display:flex;justify-content:space-between}
+.axis{flex-direction:column;text-align:right}
+.distance,input{grid-column:2}
+input{width:100%;accent-color:var(--action);cursor:pointer;border:0;padding:0;margin:0;height:24px}
+.plot{position:relative;background:var(--paper)}
+.plot svg{width:100%;height:clamp(130px,20vh,212px);display:block;cursor:crosshair;touch-action:pan-y}
+.grid,polyline,line{vector-effect:non-scaling-stroke;fill:none;stroke:var(--edge)}
+.grid{stroke-dasharray:4 3}
+polyline{stroke:var(--action);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+line{stroke:var(--ink);stroke-dasharray:3 2}
+i{position:absolute;pointer-events:none;transform:translate(-50%,-50%);background:var(--action);border-radius:50%;border:2px solid var(--paper);width:12px;height:12px}
+@media(max-width:480px){.profile{gap:var(--space-1);font-size:11px}}
