@@ -1,4 +1,5 @@
 import type {XY} from '../../core/geo'
+import {createSurface,frame,limit} from '../terrain/terrain'
 import type {Building} from './streetData'
 import {nationalBuildings} from './nationalBuildings'
 
@@ -128,13 +129,16 @@ export async function overview(signal:AbortSignal):Promise<Int16Array>{
 }
 
 const key=([x,y]:XY)=>Math.floor(x*4)+'-'+Math.floor(y*4)
-function interpolate(tile:Int16Array,[x,y]:XY){
+function interpolate(tile:Int16Array,[x,y]:XY,landOnly=false){
   // 타일마다 남쪽·동쪽 경계가 한 줄씩 겹친다. 끝점은 마지막 칸의 가중치 1로 읽는다.
   const col=(x*4-Math.floor(x*4))*900,row=(Math.floor(y*4)+1-y*4)*900
   const i=Math.min(899,Math.floor(col)),j=Math.min(899,Math.floor(row))
   const u=col-i,v=row-j,k=j*901+i
   const a=tile[k],b=tile[k+1],c=tile[k+901],d=tile[k+902]
-  check(Math.min(a,b,c,d)>-32768&&Math.max(a,b,c,d)<=4000)
+  if(landOnly){
+    if(a<=0&&u<1&&v<1||b<=0&&u>0&&v<1||c<=0&&u<1&&v>0||d<=0&&u>0&&v>0)return NaN
+  }
+  check((landOnly||Math.min(a,b,c,d)>-32768)&&Math.max(a,b,c,d)<=4000)
   return Math.max(0,(a*(1-u)+b*u)*(1-v)+(c*(1-u)+d*u)*v)
 }
 
@@ -156,6 +160,34 @@ export async function publicBuildings(points:XY[],signal:AbortSignal,sha?:unknow
   return buildings
 }
 
+async function terrainTiles(points:XY[],sha:unknown,signal:AbortSignal){
+  const {tiles}=await index('terrain',sha,signal)
+  const keys=[...new Set(points.map(key))]
+  check(keys.length>0&&keys.length<=4)
+  return new Map(await Promise.all(keys.map(async k=>{
+    const raw=await file('terrain/'+k+'.bin',signal,2*MB,tiles[k],901*901*2)
+    return [k,heights(raw,true)] as const
+  })))
+}
+
+// 최대 폭 12km와 한 칸의 여백은 국내 모든 위도에서 타일 두 장의 폭보다 작다.
+export async function terrainSurface(center:XY,signal:AbortSignal){
+  const {point}=frame(center)
+  const r=limit+1,corners:XY[]=[]
+  for(const x of [-r,r])for(const y of [-r,r]){
+    const [lon,lat]=point(x,y)
+    corners.push([Math.max(124,Math.min(132.5-1e-8,lon)),Math.max(32,Math.min(40-1e-8,lat))])
+  }
+  const meta=await metadata(signal)
+  const loaded=await terrainTiles(corners,meta.terrain,signal)
+  signal.throwIfAborted()
+  const surface=createSurface(center,p=>{
+    const tile=loaded.get(key(p))
+    return tile?interpolate(tile,p,true):NaN
+  })
+  return {surface,built:meta.built}
+}
+
 export async function nationalTiles(points:XY[],signal:AbortSignal):Promise<National>{
   let built:string,buildingHash:unknown,ground:Float64Array
   try{
@@ -165,12 +197,7 @@ export async function nationalTiles(points:XY[],signal:AbortSignal):Promise<Nati
     const meta=await metadata(signal)
     built=meta.built
     buildingHash=meta.buildings
-    const {tiles}=await index('terrain',meta.terrain,signal)
-    const keys=[...new Set(points.map(key))]
-    const loaded=new Map(await Promise.all(keys.map(async k=>{
-      const raw=await file('terrain/'+k+'.bin',signal,2*MB,tiles[k],901*901*2)
-      return [k,heights(raw,true)] as const
-    })))
+    const loaded=await terrainTiles(points,meta.terrain,signal)
     ground=Float64Array.from(points,p=>interpolate(loaded.get(key(p))!,p))
   }catch{
     signal.throwIfAborted()
