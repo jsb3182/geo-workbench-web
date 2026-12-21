@@ -18,7 +18,8 @@ test('그은 선은 침수된 경로이고 길이와 면적을 혼동하지 않�
 
 test('대상을 생략하고 수정해 달라고 하면 장소 검색이나 추론보다 먼저 묻는다',async()=>{
   let calls=0
-  for(const q of [edit,'여기 그 지점만 고쳐 줘','저 부위는 살짝 손봐 볼까','이 부분은 조정해 줘','그 부분을 바꿔 주세요']){
+  for(const q of [edit,'여기 그 지점만 고쳐 줘','저 부위는 살짝 손봐 볼까','이 부분은 조정해 줘','그 부분을 바꿔 주세요',
+    '여기만 바꿀 수 있나요','저 구간을 조금 바꿀까요','그 지점만 옮길 수 있을까']){
     await expect(entry(q,{tab:'조망'}),q).rejects.toThrow(/어떤 대상/)
     await expect(interpret(q,18,true,async()=>{calls++;return '비교'}),q).rejects.toThrow(/어떤 대상/)
     expect(allowsModel(q),q).toBe(false)
@@ -29,7 +30,7 @@ test('대상을 생략하고 수정해 달라고 하면 장소 검색이나 추�
   expect(await interpret('가상 건물을 2미터만 낮춰',18,true)).toEqual({tab:'비교',height:16})
 })
 
-test('부지 대화 오답 두 건을 실제 입력해도 승인 전 분석·장소 조회는 없다',async({page})=>{
+test('침수 경로와 모호한 편집 요청은 방문자 확인 전에 분석·장소 조회를 시작하지 않는다',async({page})=>{
   const sent:string[]=[]
   await page.route('**/*',r=>{
     const req=r.request(),u=new URL(req.url())
@@ -43,10 +44,14 @@ test('부지 대화 오답 두 건을 실제 입력해도 승인 전 분석·장
   await editor.press('Enter')
   await expect(message).toContainText('경로 분석을 열 수 있습니다')
   await expect(message.getByRole('button',{name:'부지 비교 분석 열기'})).toBeVisible()
-  await editor.fill(edit)
-  await editor.press('Enter')
-  await expect(message).toContainText('어떤 대상')
-  await expect(message.getByRole('button',{name:'부지 비교 분석 열기'})).toHaveCount(0)
+  for(const request of [edit,'여기만 바꿀 수 있나요']){
+    const count=await page.locator('.conversation article').count()
+    await editor.fill(request)
+    await editor.press('Enter')
+    await expect(page.locator('.conversation article')).toHaveCount(count+1)
+    await expect(message).toContainText('어떤 대상')
+    await expect(message.getByRole('button',{name:'부지 비교 분석 열기'})).toHaveCount(0)
+  }
   await expect(page.getByRole('region',{name:'부지 비교 분석'})).toHaveCount(0)
   expect(sent).toEqual([])
 })
