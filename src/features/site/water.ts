@@ -38,11 +38,11 @@ export function reasonText(v:Crossing){
 }
 export type Road={line:XY[],ground:boolean}
 // 격자선과 만나는 지점에서 선분을 잘라 각 부분의 실제 길이를 집계한다.
-export function roadRisk(g:Grid,roads:Road[],depth:Float32Array){
-  let wet=0,unknown=0,dry=0
-  if(depth.length!==g.z.length)throw Error('경로의 수심 격자를 확인하세요.')
-  const perRoad:Crossing[]=roads.map(()=>({wet:0,dry:0,unknown:0,reasons:{}}))
-  const sections:{a:XY,b:XY,state:number,road:number,dist:number,reason:string,depth:number|null}[]=[]
+type Segment={a:XY,b:XY,road:number,dist:number,cellIndex:number,reason:string}
+type Section=Omit<Segment,'cellIndex'>&{state:number,depth:number|null}
+
+function splitRoads(g:Grid,roads:Road[]){
+  const segments:Segment[]=[]
   for(const [road,{line,ground}] of roads.entries())for(let k=1;k<line.length;k++){
     const [x,y]=line[k-1],dx=line[k][0]-x,dy=line[k][1]-y
     const length=Math.hypot(dx,dy)
@@ -62,17 +62,40 @@ export function roadRisk(g:Grid,roads:Road[],depth:Float32Array){
       if(dist<1e-7)continue
       const i=cell(g,...at((a+b)/2))
       const reason=!ground?'지상 미확인':i<0?'범위 밖':!Number.isFinite(g.z[i])?'표고 결측':
-        (g.owner?.[i]??-1)!==-1?'건물':!Number.isFinite(depth[i])?'수심 결측':''
-      const state=reason?3:depth[i]>=wetDepth?2:1
-      const part=perRoad[road]
-      if(reason){
-        unknown+=dist;part.unknown+=dist
-        part.reasons[reason]=(part.reasons[reason]??0)+dist
-      }else if(state===2){wet+=dist;part.wet+=dist}
-      else{dry+=dist;part.dry+=dist}
-      sections.push({a:u,b:v,road,dist,state,reason,depth:reason?null:depth[i]})
-      if(sections.length>50000)throw Error('더 짧은 경로를 선택하세요.')
+        (g.owner?.[i]??-1)!==-1?'건물':''
+      if(segments.length>=50000)throw Error('더 짧은 경로를 선택하세요.')
+      segments.push({a:u,b:v,road,dist,cellIndex:i,reason})
     }
   }
-  return {wet,unknown,dry,sections,perRoad}
+  return segments
+}
+
+// 도로와 칸의 교점은 한 안에서 고정된다. 수심과 결측 여부는 매 시각 다시 판독한다.
+function summarize(g:Grid,count:number,segments:Segment[],depth:Float32Array,details?:Section[]){
+  if(depth.length!==g.z.length)throw Error('경로의 수심 격자를 확인하세요.')
+  let wet=0,unknown=0,dry=0
+  const perRoad=Array.from({length:count},():Crossing=>({wet:0,dry:0,unknown:0,reasons:{}}))
+  for(const segment of segments){
+    const {cellIndex:i,road,dist}=segment
+    const reason=segment.reason||(!Number.isFinite(depth[i])?'수심 결측':'')
+    const state=reason?3:depth[i]>=wetDepth?2:1
+    const part=perRoad[road]
+    if(reason){
+      unknown+=dist;part.unknown+=dist
+      part.reasons[reason]=(part.reasons[reason]??0)+dist
+    }else if(state===2){wet+=dist;part.wet+=dist}
+    else{dry+=dist;part.dry+=dist}
+    if(details)details.push({a:segment.a,b:segment.b,road,dist,state,reason,depth:reason?null:depth[i]})
+  }
+  return {wet,unknown,dry,perRoad}
+}
+
+export function roadRisk(g:Grid,roads:Road[],depth:Float32Array){
+  const sections:Section[]=[]
+  return {...summarize(g,roads.length,splitRoads(g,roads),depth,sections),sections}
+}
+
+export function roadSeries(g:Grid,roads:Road[],frames:ReadonlyArray<{depth:Float32Array}>){
+  const segments=splitRoads(g,roads)
+  return frames.map(f=>summarize(g,roads.length,segments,f.depth))
 }

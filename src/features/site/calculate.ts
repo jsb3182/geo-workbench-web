@@ -4,7 +4,7 @@ import {rooftops,design} from './blocks'
 import {views,sight} from './sight'
 import {sun,shade,daylight} from './light'
 import {change,compareLots,parts} from './lots'
-import {storm,roadRisk} from './water'
+import {storm,roadSeries} from './water'
 
 export function calculateSite(site:Location,s:Settings){
   const {grid,blocks,at}=site
@@ -22,10 +22,7 @@ export function calculateSite(site:Location,s:Settings){
     const water=grid.d===4?storm(g,{rain:s.rain,duration:s.duration,loss:s.loss},p.paved):null
     let open=0,unknown=0
     for(const v of lights){if(v===2)open+=grid.d**2;if(v===3)unknown+=grid.d**2}
-    const road=water&&s.roads.length?water.frames.map(f=>{
-      const {wet,dry,unknown,perRoad}=roadRisk(g,s.roads,f.depth)
-      return {wet,dry,unknown,perRoad}
-    }):null
+    const road=water&&s.roads.length?roadSeries(g,s.roads,water.frames):null
     return {g,visibility,line,lights,day,coarse,water,road,shadow:pos.alt>0?open:null,unknown}
   }
   const a=evaluate(s.plan[0]),b=evaluate(s.plan[1])
