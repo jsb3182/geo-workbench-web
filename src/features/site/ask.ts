@@ -22,7 +22,13 @@ export async function interpret(query:string,height:number,selected:boolean,mode
   const explicit=[...q.matchAll(/([AB])안/gi)].map(m=>m[1].toUpperCase())
   if(cancelled(q)||explicit.some(n=>n!==active)&&(/\d/.test(q)||siteTopic(q)!=='비교'))
     throw Error('현재 안과 변경할 조건을 확인하세요. 변경은 선택한 안에만 적용됩니다.')
-  if(/[-−]\d|층|여러|모두바꿔/.test(q))throw Error('하나의 대상을 선택하고 양의 수와 단위를 사용하세요.')
+  if(/[-−]\d|여러|모두바꿔/.test(q))throw Error('하나의 대상을 선택하고 양의 수와 단위를 사용하세요.')
+  if(q.includes('층')){
+    // 조망을 묻는 건물 묘사만 허용한다. 층수를 높이로 바꾸거나 가상 건물을 수정하지 않는다.
+    const rest=q.replace(/(?:저|중|초?고)층(?=상가|건물|아파트|주택|빌딩|오피스텔)/g,'')
+    if(siteTopic(raw)!=='조망'||/층|\d|높이|높여|낮추|낮춰|올리|올려|내리|내려|변경|수정|조정|바꾸|바꿔/.test(rest))
+      throw Error('층수만으로 건물 높이를 정할 수 없습니다. 대상과 높이를 미터 단위로 알려 주세요.')
+  }
   const h=q.match(/(\d+(?:\.\d+)?)m(?!m)(만|를|로|씩|까지|으로)?(?:더)?(낮|높|올|내|줄|깎|키워|상향|하향|변경|설정|맞|해)/i)
   const t=q.match(/(오전|오후|낮|밤)?(\d{1,2})(?:시(?!간)(?:(\d{1,2})분)?|:(\d{2}))/)
   const r=q.match(/(?:반경|반지름)(\d+(?:\.\d+)?)m(?!m)/i),rain=q.match(/(\d+(?:\.\d+)?)mm/i)

@@ -16,6 +16,19 @@ test('그은 선은 침수된 경로이고 길이와 면적을 혼동하지 않�
   expect(await entry('그은 선으로 통행해도 안전한가').catch(e=>e.message)).toContain('지원하지')
 })
 
+test('조망 질문의 건물 묘사와 실제 층수 조건을 구별한다',async()=>{
+  for(const q of ['저층 상가 앞에서 바라보면 건너 산이 보일까','고층 아파트 너머로 바다가 보이나요',
+    '초고층 건물이 시야를 가릴까']){
+    expect(await entry(q),q).toEqual({tab:'조망'})
+    expect(await interpret(q,18,true),q).toEqual({tab:'조망'})
+  }
+  for(const q of ['저층 상가 3층에서 산이 보일까','고층 건물을 5m 더 높이면 조망은',
+    '한 층 높이면 시야가 좋아질까','저층 상가를 한 층 올리면 강이 보이나요',
+    '저층 상가를 올리면 시야는','15층에서 조망 확인','지하층 침수 깊이가 궁금해']){
+    await expect(interpret(q,18,true),q).rejects.toThrow(/대상|층수/)
+  }
+})
+
 test('대상을 생략하고 수정해 달라고 하면 장소 검색이나 추론보다 먼저 묻는다',async()=>{
   let calls=0
   for(const q of [edit,'여기 그 지점만 고쳐 줘','저 부위는 살짝 손봐 볼까','이 부분은 조정해 줘','그 부분을 바꿔 주세요',
