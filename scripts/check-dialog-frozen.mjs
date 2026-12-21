@@ -2,9 +2,10 @@
 import {strict as assert} from 'node:assert'
 import {execFileSync} from 'node:child_process'
 import {chromium} from 'playwright'
+const next=process.argv[2]==='next'
 const groups=JSON.parse(execFileSync('../geo-workbench-ai/build/cuda/Scripts/python.exe',
-  ['-B','../geo-workbench-ai/site_dialog_audit.py'],{encoding:'utf8'}))
-assert.equal(groups.flat().length,32)
+  ['-B',next?'../geo-workbench-ai/site_audit_next.py':'../geo-workbench-ai/site_dialog_audit.py'],{encoding:'utf8'}))
+assert.equal(groups.flat().length,next?36:32)
 const base='http://127.0.0.1:5179'
 const endpoint='http://127.0.0.1:18762/site-intent'
 const browser=await chromium.launch({channel:'chrome'})
