@@ -3,11 +3,17 @@ import {strict as assert} from 'node:assert'
 import {execFileSync} from 'node:child_process'
 import {chromium} from 'playwright'
 const group=process.argv[2]??'original'
-assert.ok(['original','next','unseen'].includes(group))
-const next=group!=='original'
+const suites=new Map([
+  ['original',['site_dialog_audit.py',32]],
+  ['next',['site_audit_next.py',36]],
+  ['unseen',['site_audit_next.py',24]],
+  ['release',['site_release_audit.py',30]]
+])
+assert.ok(suites.has(group))
+const [script,count]=suites.get(group)
 const groups=JSON.parse(execFileSync('../geo-workbench-ai/build/cuda/Scripts/python.exe',
-  ['-B',next?'../geo-workbench-ai/site_audit_next.py':'../geo-workbench-ai/site_dialog_audit.py',group],{encoding:'utf8'}))
-assert.equal(groups.flat().length,group==='unseen'?24:next?36:32)
+  ['-B','../geo-workbench-ai/'+script,group],{encoding:'utf8'}))
+assert.equal(groups.flat().length,count)
 const base='http://127.0.0.1:5179'
 const endpoint='http://127.0.0.1:18762/site-intent'
 const browser=await chromium.launch({channel:'chrome'})
