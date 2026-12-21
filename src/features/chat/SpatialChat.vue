@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import {computed,nextTick,onBeforeUnmount,ref,shallowRef,watch} from 'vue'
+import {computed,inject,nextTick,onBeforeUnmount,ref,shallowRef,watch} from 'vue'
 import {ArrowUp,MapPin,MessageSquarePlus} from 'lucide-vue-next'
 import type {Feature} from 'geojson'
 import type {XY} from '../../core/geo'
@@ -8,6 +8,10 @@ import {zones,type Zone,type Speeds} from '../../api/traffic'
 import type {createRoadClient} from '../roads/roadClient'
 import type {PlaceChoice,PlaceTrip} from '../map/placeChoice'
 import type {ThemeCommand} from './themeCommand'
+import {makePrompt} from './deviceDialogue'
+import {entry,allowsModel,tabs,type Action} from '../site/ask'
+import {siteInputs} from '../site/inputs'
+import {available,localIntent} from '../site/localIntent'
 import {checkMcp} from './dialogue'
 import {freeQuestion} from './freeQuestion'
 import {analysisMemory} from './analysisMemory'
@@ -29,8 +33,14 @@ const question=ref(''),progress=ref(''),zone=ref<Zone>('seoul')
 const demoHost=location.hostname==='jsb3182.github.io'
 const messages=shallowRef<Message[]>([])
 const memory=analysisMemory()
+const localAI=inject(siteInputs)?.localAI??ref(false)
 const {engine,offer,state,percent,loading,close,start,assist}=useDeviceChat()
 const thinking=ref(false),proposal=ref(false)
+const deviceLabel=computed(()=>engine.value?'기기 AI 끄기':'기기 AI 켜기')
+const cancelLabel=computed(()=>thinking.value?'AI 답변 취소':progress.value.startsWith('장소')?'장소 검색 취소':'분석 취소')
+function terrainLabel(mode:TerrainMode){
+  return typeof mode==='object'||tabs.some(t=>t===mode)?'부지 비교 분석 열기':'지형 분석 열기'
+}
 const latest=ref<HTMLElement>(),editor=ref<HTMLTextAreaElement>(),heading=ref<HTMLElement>()
 const pending=shallowRef<{query:string,plan:Intent,checked:boolean,layer?:Layer,anchor?:Place}>()
 const work=shallowRef<AbortController>()
@@ -74,6 +84,7 @@ function cancel(edit=false){
   nextTick(()=>{if(props.active)editor.value?.focus()})
 }
 function newChat(){
+  localAI.value=false
   work.value?.abort()
   work.value=undefined
   progress.value=''
@@ -121,8 +132,41 @@ function reviewTrip({points:[start,end]}:PlaceTrip){
   review.value={query:'관심 장소 비교',plan:{tool:'route',a:a.title,b:b.title,pair:[a,b],comparison:true},checked:false,choose:true}
   nextTick(()=>heading.value?.focus())
 }
-defineExpose({canCompare,reviewTrip})
+function siteModel(){
+  const m=engine.value
+  if(!m)return
+  const choices=['visibility','shadow','sunshine','flooding','road','comparison','unsupported']
+  const grammar='root ::= '+choices.map(t=>JSON.stringify(t)).join(' | ')
+  const examples=[
+    {query:'창 너머 경치가 트여 보일까',text:'visibility'},
+    {query:'지금 빛을 가리는 부분은 어디야',text:'shadow'},
+    {query:'하루 중 양지인 건 몇 시간이야',text:'sunshine'},
+    {query:'빗물이 차오르는 구역을 알려 줘',text:'flooding'},
+    {query:'출근길 도로가 잠기는 구간',text:'road'},
+    {query:'두 설계 차이점',text:'comparison'}
+  ]
+  return async(q:string)=>{
+    const label=await m.complete(makePrompt(q,examples,choices),AbortSignal.timeout(60000),{maxTokens:14,grammar})
+    return tabs[choices.indexOf(label.trim())]??'거절'
+  }
+}
+function recentTraffic(){
+  const speed=messages.value.slice().reverse().find(m=>m.speeds)?.speeds
+  if(speed)return speed.area+' 권역, '+batchTime(speed.at)+' 수집 (한국 시간)'+(speed.previous?' 이전 수집본':'')
+}
+defineExpose({canCompare,reviewTrip,siteModel,start,state,close,recentTraffic})
 
+function offerStudy(query:string,action:Action){
+  const settings=[]
+  if(action.minute!==undefined)settings.push(Math.floor(action.minute/60)+'시 '+action.minute%60+'분')
+  if(action.rain!==undefined)settings.push('시간당 '+action.rain+' mm')
+  if(action.radius!==undefined)settings.push('반경 '+action.radius+' m')
+  const detail=settings.length?' · '+settings.join(', '):''
+  const help=action.tab==='경로'?'경로를 그린 뒤 지상 구간을 확인하세요.':action.tab==='비교'?'A안과 B안의 조건을 정하세요.':'기존 건물은 분석 자료에서 선택하세요.'
+  append({query,terrain:action,text:(action.suggested?'내 PC AI 제안 · ':'')+action.tab+detail+
+    ' 분석을 열 수 있습니다. 지도 중심 위치를 확인하세요. '+help})
+  question.value=''
+}
 function reportError(e:unknown){return e instanceof Error?e.message:'질문을 처리할 수 없습니다.'}
 async function send(input=question.value,chosen?:Zone){
   const original=input.trim()
@@ -152,6 +196,15 @@ async function send(input=question.value,chosen?:Zone){
   }
   // 현재 지도 요청만 처리한다. 다른 지명을 지도 중심으로 임의 대체하지 않는다.
   if(!checked&&!chosen&&!draft.value){
+    const last=messages.value.at(-1)?.terrain
+    try{
+      const action=await entry(original,typeof last==='object'?last:undefined)
+      if(action){offerStudy(original,action);return}
+    }catch(e){
+      append({query:original,text:reportError(e),retry:true})
+      question.value=''
+      return
+    }
     const match=/^(?:여기|이지점|현지도|지도중심|현재화면|이지역)?(?:의)?(표고|고도|해발고도|경사도?|경사율|지형단면도?|단면도?|고도그래프|누적상승|누적하강|지형분석)(?:를|을|는|이|가)?(?:분석|확인)?(?:해줘|보여줘|알려줘|열어줘|그려줘|봐줘|보여주세요|얼마야|얼마나돼)?[?!.]*$/.exec(original.replace(/\s/g,''))
     if(match){
       const term=match[1]
@@ -171,6 +224,20 @@ async function send(input=question.value,chosen?:Zone){
     else{
       let problem:unknown
       try{answer=memory.recall(original)??freeQuestion(original,context)}catch(e){problem=e}
+      if(available&&localAI.value&&allowsModel(original)&&mayNeedModel(original,answer)){
+        const request=new AbortController()
+        work.value=request
+        progress.value='이 PC에서 부지 분석 종류를 확인하고 있습니다.'
+        try{
+          const label=await localIntent(original,request.signal)
+          if(work.value!==request||request.signal.aborted||!props.active||!localAI.value)return
+          const tab=tabs.find(t=>t===label)
+          if(tab){offerStudy(original,{tab,suggested:true});return}
+          if(!answer)problem=Error('보이는 범위, 일조시간, 강우 또는 배치 중 비교할 대상을 알려주세요.')
+        }finally{
+          if(work.value===request){work.value=undefined;progress.value=''}
+        }
+      }
       if(engine.value&&mayNeedModel(original,answer)){
         const request=new AbortController()
         work.value=request
@@ -233,7 +300,7 @@ async function send(input=question.value,chosen?:Zone){
     return
   }
   const choose=answer.choose??(!checked&&plan.tool==='route'&&!plan.pair&&!/도로|자동차|차로|차량|최단|길\s*찾|가는\s*길|→|->/.test(query))
-  if(!chosen&&(checked||confirmFirst.value||choose||assembled)){
+  if(!chosen&&(checked||confirmFirst.value||choose||assembled||plan.tool==='theme'&&plan.opacity!==undefined)){
     review.value={query,plan,checked,choose}
     await nextTick()
     heading.value?.focus()
@@ -294,9 +361,14 @@ async function execute(query:string,plan:Task,chosen?:Zone,checked=false){
   <section class="analyst" aria-label="공간분석 챗봇">
     <div class="chat-tools">
       <a href="./guides/chat/" target="_blank" rel="noopener">질문 예시</a>
-      <button v-if="!deciding&&!work&&!compare&&!draft&&!loading" type="button" :aria-expanded="offer" @click="engine?close():offer=!offer">{{engine?'기기 AI 끄기':'기기 AI 켜기'}}</button>
-      <button v-if="messages.length||draft||work||question||deciding||compare||engine||loading" type="button" @click="newChat" title="이 대화와 입력을 지웁니다. 지도 결과와 파일은 유지됩니다."><MessageSquarePlus/>새 대화</button>
+      <button v-if="!deciding&&!work&&!compare&&!draft&&!loading" type="button" :aria-expanded="offer" @click="engine?close():offer=!offer">{{deviceLabel}}</button>
+      <button v-if="messages.length||draft||work||question||deciding||compare||engine||loading||localAI" type="button" @click="newChat" title="이 대화와 입력을 지웁니다. 지도 결과와 파일은 유지됩니다."><MessageSquarePlus/>새 대화</button>
     </div>
+    <details v-if="available&&!compare&&!deciding&&!draft" class="site-option">
+      <summary>내 PC 부지 AI{{localAI?' · 사용 중':''}}</summary>
+      <label><input type="checkbox" v-model="localAI" :disabled="!!work">이 PC의 부지 모델 사용</label>
+      <small>기본 해석으로 부족한 문장만 이 PC의 추론 서버로 보냅니다. 추천을 확인한 뒤 분석을 여세요. 새 대화에서 꺼집니다.</small>
+    </details>
     <section v-if="!compare&&!deciding&&(offer||engine||loading||state)" class="device" aria-label="기기 AI">
       <strong v-if="engine">Qwen3 · 이 기기에서 실행 중</strong>
       <strong v-else-if="offer">기기 AI로 대화하기</strong>
@@ -343,13 +415,13 @@ async function execute(query:string,plan:Task,chosen?:Zone,checked=false){
           <button v-for="(example,name) in prompts" :key="name" :disabled="!!progress" @click="question=example;editor?.focus()">{{name}} 예문</button>
         </div>
         <div v-if="i===messages.length-1&&!deciding&&!draft&&!compare&&!progress&&(m.map||m.suggestions||m.terrain)" class="examples next-actions">
-          <button v-if="m.terrain" class="reveal" @click="emit('terrain',m.terrain)">지형 분석 열기</button>
+          <button v-if="m.terrain" class="reveal" @click="emit('terrain',m.terrain)">{{terrainLabel(m.terrain)}}</button>
           <button v-if="m.map" class="reveal" @click="reveal"><MapPin/>지도 보기</button>
           <button v-for="next in m.suggestions" :key="next" @click="send(next)">{{next}}</button>
         </div>
       </article>
       <p v-if="progress">{{progress}}</p>
-      <button v-if="work" @click="work.abort()">{{thinking?'AI 답변 취소':progress.startsWith('장소')?'장소 검색 취소':'분석 취소'}}</button>
+      <button v-if="work" @click="work.abort()">{{cancelLabel}}</button>
     </div>
     <ParcelReview v-if="pending" v-bind="pending" :box="box" :find="find" :sources="sources"
       @cancel="cancel()" @edit="cancel(true)" @done="finish"/>
@@ -369,7 +441,7 @@ async function execute(query:string,plan:Task,chosen?:Zone,checked=false){
       <small v-if="proposal">기기 AI 제안 · 대상과 범위를 확인하세요.</small>
       <p v-if="review.plan.tool==='theme'">2D 지도에서 선택한 레이어만 변경합니다. 표시는 브이월드에서 현재 화면 범위로 조회합니다.</p>
       <p v-else-if="review.plan.tool==='area'">지도 결과의 모든 면 · 중첩은 각각 계산</p>
-      <p v-else>{{review.plan.a||'지도 중심'}}<template v-if="review.plan.near"> · {{review.plan.near}}</template><template v-if="review.plan.b"> → {{review.plan.b}}</template><template v-if="review.plan.radius"> · 반경 {{distance(review.plan.radius)}}</template></p>
+      <p v-else>{{review.plan.a||'지도 중심'}}<template v-if="review.plan.near"> · {{review.plan.near}}</template><template v-if="review.plan.b"> → {{review.plan.b}}</template><span v-if="review.plan.radius" class="radius">반경 {{distance(review.plan.radius)}}</span></p>
       <small v-if="review.plan.tool!=='theme'&&review.plan.near">분석 실행을 누르면 검색 범위와 장소 종류를 브이월드로 보냅니다. 명칭 검색 결과 중 최대 1,000건을 직선거리로 비교합니다.</small>
       <small v-if="review.checked">OpenMausBot 조건 일치 · 원래 두 장소와 방향을 확인하세요.</small>
       <small v-if="review.plan.tool==='traffic'">가까운 도심의 저장 자료 · 지역 코드로 조회</small>

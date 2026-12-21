@@ -5,7 +5,7 @@ import {nationalBuildings} from './nationalBuildings'
 
 const MB=1024**2
 type Layer='terrain'|'buildings'
-type National={heights:Float64Array,built:string,buildings:Building[],buildError?:boolean}
+type National={version:string,heights:Float64Array,built:string,buildings:Building[],buildError?:boolean}
 
 function check(ok:unknown):asserts ok{
   if(!ok)throw Error('전국 지형 자료의 형식 또는 무결성을 확인할 수 없습니다.')
@@ -185,10 +185,11 @@ export async function terrainSurface(center:XY,signal:AbortSignal){
     const tile=loaded.get(key(p))
     return tile?interpolate(tile,p,true):NaN
   })
-  return {surface,built:meta.built}
+  return {surface,built:meta.built,version:String(meta.terrain)}
 }
 
-export async function nationalTiles(points:XY[],signal:AbortSignal):Promise<National>{
+export async function nationalTiles(points:XY[],signal:AbortSignal,mode?:'detail'|'bare'):Promise<National>{
+  let version=''
   let built:string,buildingHash:unknown,ground:Float64Array
   try{
     check(points.length===6561)
@@ -196,19 +197,20 @@ export async function nationalTiles(points:XY[],signal:AbortSignal):Promise<Nati
     check(points.every(([x,y])=>x>=124&&x<132.5&&y>=32&&y<40&&Math.abs(x-lon)<.004&&Math.abs(y-lat)<.004))
     const meta=await metadata(signal)
     built=meta.built
+    version=String(meta.terrain)+(mode==='detail'?' / '+String(meta.buildings):'')
     buildingHash=meta.buildings
     const loaded=await terrainTiles(points,meta.terrain,signal)
-    ground=Float64Array.from(points,p=>interpolate(loaded.get(key(p))!,p))
+    ground=Float64Array.from(points,p=>interpolate(loaded.get(key(p))!,p,!!mode))
   }catch{
     signal.throwIfAborted()
     throw Error('전국 지형을 불러올 수 없습니다. 위치와 네트워크 연결을 확인하세요.')
   }
   if(!ground.some(h=>h>0))throw Error('육지 높이가 확인되지 않습니다. 육지 쪽으로 위치를 옮기세요.')
   try{
-    const buildings=await publicBuildings(points,signal,buildingHash)
-    return {heights:ground,built,buildings}
+    const buildings=mode==='bare'?[]:await publicBuildings(points,signal,buildingHash)
+    return {version,heights:ground,built,buildings}
   }catch{
     signal.throwIfAborted()
-    return {heights:ground,built,buildings:[],buildError:true}
+    return {version,heights:ground,built,buildings:[],buildError:true}
   }
 }

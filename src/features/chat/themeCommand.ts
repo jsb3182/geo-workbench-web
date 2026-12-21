@@ -1,6 +1,6 @@
 import {themes,type Theme} from '../map/themes'
 
-export type ThemeCommand={tool:'theme',label:string,action:'on'|'off'|'clear'|'open',theme?:Theme}
+export type ThemeCommand={tool:'theme',label:string,action:'on'|'off'|'clear'|'open',theme?:Theme,opacity?:number}
 
 const help='지적도·주제도는 한 번에 한 항목씩 “지적도 켜줘” 또는 “건물 꺼줘”처럼 요청하세요. “주제도 목록 열어줘”로 항목을 확인할 수 있습니다.'
 const aliases=new Map([['지적도','연속지적도'],['지구단위계획구역','지구단위계획'],['그린벨트','개발제한구역']])
@@ -14,6 +14,14 @@ function mentionsLayer(q:string){
 
 export function themeCommand(input:string):ThemeCommand|undefined{
   const q=input.replace(/\s/g,'').replace(/[!?.？]+$/,'').replace(/·/g,'')
+  if(q.includes('불투명도')){
+    const m=input.length<=160&&!/[\x00-\x1f]/.test(input)&&q.match(/^([가-힣]+?)불투명도(?:를)?([1-9]\d|100)%(?:(?:로)?(?:맞춰|바꿔|설정해)(?:줘|주세요)?)?$/)
+    if(m){
+      const name=aliases.get(m[1])??m[1],theme=themes.find(t=>t.name===name),opacity=Number(m[2])
+      if(theme&&opacity%5===0)return {tool:'theme',action:'on',theme,opacity,label:name+' 켜기 · 불투명도 '+opacity+'%'}
+    }
+    throw Error('한 주제도의 불투명도를 10~100%에서 5% 단위로 지정하세요.')
+  }
   const request=input.length<=160&&!/[\x00-\x1f]/.test(input)&&
     q.match(/^(?:지도(?:에서|에))?(.+?)(?:레이어)?(?:을|를|은|는)?(?:지도에)?(?:좀)?(켜기|보기|끄기|숨기기|열기|표시|(?:켜|꺼|보여|띄워|표시해|숨겨|감춰|열어)(?:줘요?|줄래요?|주세요|주시겠어요)?)$/)
   if(request){

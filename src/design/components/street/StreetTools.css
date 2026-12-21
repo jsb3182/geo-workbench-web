@@ -1,19 +1,25 @@
 /* Hallmark · theme: KRDS · scope: app · idea: 공간정보 작업실 StreetTools · posture: restrained · surface: absolute */
-.tools{position:absolute;left:50%;bottom:max(16px,env(safe-area-inset-bottom));transform:translateX(-50%);width:min(496px,calc(100% - 16px));max-height:55%;overflow:auto;background:var(--paper);color:var(--ink);border:1px solid var(--edge);border-radius:8px;padding:var(--space-3) var(--space-4);box-shadow:0 4px 16px var(--scene-shadow);display:grid;gap:var(--space-2)}
+.tools{position:absolute;left:50%;--tool-inset:max(16px,env(safe-area-inset-bottom));bottom:var(--tool-inset);transform:translateX(-50%);width:min(496px,calc(100% - 16px));max-height:55%;overflow:auto;background:var(--paper);color:var(--ink);border:1px solid var(--edge);border-radius:8px;padding:var(--space-3) var(--space-4);box-shadow:0 4px 16px var(--scene-shadow);display:grid;gap:var(--space-2)}
+/* 안내 문구가 길어져도 지도의 위쪽 64%는 경로를 찍을 수 있도록 남겨 둔다. */
+.tools.path-drawing{max-height:calc(36% - var(--tool-inset));grid-template-columns:minmax(0,1fr);overscroll-behavior:contain}
 .line,.zone{display:flex;gap:var(--space-2);align-items:center}
 strong{font-size:var(--type-16);flex:1}
 b{font:600 16px var(--number);color:var(--action)}
 button,select{margin:0;padding:var(--space-2);gap:var(--space-1);font-size:var(--type-14)}
+.tools :is(button,select,input):focus-visible{outline:var(--focus-width) solid var(--action);outline-offset:1px;scroll-margin-block:var(--space-2)}
+.tools button:active:not(:disabled){background:var(--selected);color:var(--action);border-color:var(--action)}
+.tools button:disabled{background:var(--surface);border-color:var(--edge);color:var(--secondary);cursor:not-allowed}
 .path-buttons button{flex:1}
 .line span{white-space:nowrap;font-size:var(--type-13);font-variant-numeric:tabular-nums}
 input[type=range]{margin:0;accent-color:var(--action);min-height:24px}
 p,.zone{font-size:var(--type-13);color:var(--secondary);line-height:1.5;margin:0;overflow-wrap:anywhere}
 .instruction{color:var(--ink);font-size:var(--type-14)}
-.zone button{color:var(--action);font-size:var(--type-13)}
+.zone button{white-space:nowrap;color:var(--action);font-size:var(--type-13)}
 @media(max-width:550px),(max-height:620px){
-  .tools{padding:var(--space-2);gap:var(--space-1);bottom:8px}
+  .tools{padding:var(--space-2);gap:var(--space-1);--tool-inset:max(8px,env(safe-area-inset-bottom))}
   button,select,.instruction{font-size:var(--type-13);padding:var(--space-1);min-height:32px}
   .instruction{min-height:0;padding:0}
   .line{gap:var(--space-1)}
   p,.zone,.zone button{font-size:var(--type-12)}
 }
+@media(pointer:coarse){.tools button,.tools select{min-height:44px}.tools button{min-width:44px}}

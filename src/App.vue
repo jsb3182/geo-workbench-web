@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import {computed,onBeforeUnmount,onMounted,ref,nextTick,watch,defineAsyncComponent,shallowRef} from 'vue'
+import {siteInputs} from './features/site/inputs'
+import {provide,computed,onBeforeUnmount,onMounted,ref,nextTick,watch,defineAsyncComponent,shallowRef} from 'vue'
 import {Layers3,MapPin,Scan,FileDown,Waypoints,Search,Download,ChevronRight,PanelLeft,Flag,Locate,Combine,X,FolderOpen,FileSpreadsheet} from 'lucide-vue-next'
 import WorkbenchHeader from './shell/WorkbenchHeader.vue'
 import StatusBar from './shell/StatusBar.vue'
@@ -133,6 +134,16 @@ const analysisSources=computed(()=>[
   ...(batchResult.value.length?[{name:'엑셀 연결 결과',features:batchResult.value}]:[]),
   ...batchSources.value
 ])
+provide(siteInputs,{
+  localAI:ref(false),
+  layers:()=>analysisSources.value.filter(l=>!l.name.includes('예제')),
+  routes:()=>mapRows.value,
+  model:()=>chat.value?.siteModel(),
+  enable:async()=>{await chat.value?.start()},
+  close:()=>chat.value?.close(),
+  status:()=>chat.value?.state??'',
+  traffic:()=>chat.value?.recentTraffic()
+})
 function batchMap(){
   return batchResult.value.map(f=>feature(f.geometry))
 }
@@ -570,7 +581,7 @@ onMounted(async()=>{
         <template v-else>
           <div class="radios"><label><input type="radio" v-model="addressKind" value="ROAD">도로명주소</label><label><input type="radio" v-model="addressKind" value="PARCEL">지번주소</label><label v-if="real&&sub==='단건 조회'"><input type="radio" v-model="addressKind" value="PLACE">장소명</label></div>
           <template v-if="sub==='단건 조회'">
-            <form @submit.prevent="run(()=>locate())"><input :aria-label="type==='PLACE'?'장소':'주소'" v-model="input" :placeholder="type==='PLACE'?'예) 서울시청':offline&&!real?'수림동 4-1':'조회할 주소를 입력하세요'"><button class="primary"><Search/>{{type==='PLACE'?'장소 검색':'주소 검색'}}</button></form>
+            <form class="address-query" @submit.prevent="run(()=>locate())"><input :aria-label="type==='PLACE'?'장소':'주소'" v-model="input" :placeholder="type==='PLACE'?'예) 서울시청':offline&&!real?'수림동 4-1':'조회할 주소를 입력하세요'"><button class="primary"><Search/>{{type==='PLACE'?'장소 검색':'주소 검색'}}</button></form>
             <div class="place-tools">
               <button v-if="real&&type==='PLACE'" :disabled="busy||!chat?.canCompare" @click="run(()=>locate(undefined,true))"><Waypoints/>장소 비교</button>
               <button type="button" :disabled="busy" @click="reviewing=true"><FileSpreadsheet aria-hidden="true"/>거리표 엑셀 검수</button>

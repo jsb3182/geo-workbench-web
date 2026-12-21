@@ -2,7 +2,7 @@
 type LocalRequest=
   | {path:'/road-context',body:{topic:'flow'|'ice'|'fog',center?:readonly number[]}}
   | {path:'/road-network'|'/ktdb-info',signal:AbortSignal}
-  | {path:'/ktdb-route'|'/route-intent'|'/spatial-intent',body:{question:string},signal:AbortSignal}
+  | {path:'/ktdb-route'|'/route-intent'|'/spatial-intent'|'/site-intent',body:{question:string},signal:AbortSignal}
 
 const deadlines={
   '/road-network':240000,
@@ -10,7 +10,8 @@ const deadlines={
   '/road-context':14000,
   '/ktdb-route':30000,
   '/route-intent':30000,
-  '/spatial-intent':30000
+  '/spatial-intent':30000,
+  '/site-intent':12000
 }
 
 export function requestLocal(task:LocalRequest,http:typeof fetch=fetch){

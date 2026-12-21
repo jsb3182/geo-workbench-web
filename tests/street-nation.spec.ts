@@ -1,5 +1,6 @@
 import {expect,test,type Page} from '@playwright/test'
 import {createHash} from 'node:crypto'
+import {localAssetUrl} from './localAssetUrl'
 import {gzipSync} from 'node:zlib'
 import {places,regionView} from '../src/features/scene/sceneTime'
 import {streetBox} from '../src/features/street/streetData'
@@ -16,6 +17,17 @@ test('전국 대표 도시와 섬의 바로가기는 서로 다른 거리 조회
   expect(Object.keys(places).some(k=>k.includes('울릉'))).toBe(true)
 })
 
+// 다음 시험과 이전 페이지의 응답이 섞이지 않도록 모든 화면 검증 후에만 문서를 닫는다.
+// 새 요청이 멈춘 뒤 이미 시작한 응답을 기다리며 라우트 오류를 무시하지 않는다.
+async function finishRoutes(page:Page){
+  await page.goto('about:blank')
+  await page.unrouteAll({behavior:'wait'})
+  await page.context().unrouteAll({behavior:'wait'})
+}
+test.afterEach(async({page})=>{
+  if(!page.isClosed()&&page.url().startsWith('https://geo-workbench-33r.pages.dev/'))await finishRoutes(page)
+})
+
 async function streetFixture(page:Page,baseURL:string|undefined,start:string){
   test.setTimeout(65000)
   // 배경 타일과 선택 검사는 정지된 화면에서 실행한다. 보행 애니메이션은 별도 시험한다.
@@ -23,6 +35,7 @@ async function streetFixture(page:Page,baseURL:string|undefined,start:string){
   if(start==='street')await page.setViewportSize({width:880,height:560})
   const base='https://geo-workbench-33r.pages.dev'
   const key=crypto.randomUUID()
+  let forwarding=0
   await page.context().route('**/*',async route=>{
     const url=new URL(route.request().url())
     if(url.origin!==base)return route.abort()
@@ -46,8 +59,11 @@ async function streetFixture(page:Page,baseURL:string|undefined,start:string){
         sampleTerrain:async(p,l,pts)=>pts.map((_,i)=>({height:parent.missing?undefined:10+Math.hypot(i%81-40,(i/81|0)-40)*.1}))}
     </script>`})
     if(url.pathname.startsWith('/roads/'))return route.abort()
-    const res=await page.request.get(new URL(url.pathname,baseURL!).href)
-    await route.fulfill({response:res})
+    forwarding++
+    try{
+      const res=await page.request.get(localAssetUrl(url,baseURL!))
+      await route.fulfill({response:res})
+    }finally{forwarding--}
   })
   await page.addInitScript(()=>{
     const requests:string[]=[]
@@ -100,6 +116,8 @@ async function streetFixture(page:Page,baseURL:string|undefined,start:string){
     }})
   })
   await page.goto(base+'/#'+start,{waitUntil:'domcontentloaded'})
+  // 3D 복귀 시 공개 색인 요청이 이어질 수 있다. 미완료 라우트를 남기고 시험을 끝내지 않는다.
+  return ()=>expect.poll(()=>forwarding,{message:'로컬 자료 응답 완료'}).toBe(0)
 }
 
 test('3D는 위치 권한 없이 내 위치 한 점만 복원하고 지울 때 지도 선택은 유지한다',async({page,baseURL})=>{
@@ -263,7 +281,7 @@ test('지형 침수의 강우·감수 재생과 지역 전환, 지형 누락 시
 })
 
 test('거리 실제 지형과 위성·기본지도 전환, 건물 표시, 원본 3D 복귀와 영상 실패를 확인한다',async({page,baseURL})=>{
-  await streetFixture(page,baseURL,'street')
+  const drained=await streetFixture(page,baseURL,'street')
   const modal=page.getByRole('dialog',{name:'3D 거리 상세'})
   const btn=(name:string)=>modal.getByRole('button',{name,exact:true})
   await modal.getByLabel('건물 자료').selectOption('address')
@@ -315,6 +333,10 @@ test('거리 실제 지형과 위성·기본지도 전환, 건물 표시, 원본
   await btn('브이월드 원본 3D').click()
   await expect(modal).toHaveCount(0)
   await expect(page.locator('.map')).toHaveAttribute('data-view','브이월드 3D')
+  await expect(page.locator('.map')).toHaveAttribute('data-ready','true')
+  await drained()
+  await finishRoutes(page)
+  await drained()
 })
 
 test('원본 3D로 돌아가면 구역 중심 대신 선택한 건물 중심으로 이동한다',async({page,baseURL})=>{
@@ -633,4 +655,42 @@ test('지형이 다시 도착하면 원본 깊이를 한 번 더 확인하고 �
     w.changed(2);w.changed(0)
     return w.groups.size
   })).toBe(1)
+})
+
+test('통학로의 긴 외벽 안내 뒤에도 화면 아래쪽에 경로를 그릴 공간을 남긴다',async({page,baseURL})=>{
+  await streetFixture(page,baseURL,'street')
+  const modal=page.getByRole('dialog',{name:'3D 거리 상세'})
+  await modal.getByLabel('지역 바로가기').selectOption({label:'부산 해운대'})
+  await expect(modal.locator('.source')).toContainText('등록 높이 1개',{timeout:15000})
+  await modal.getByRole('button',{name:'통학로',exact:true}).click()
+  const path=modal.getByRole('region',{name:'통학로 거리'})
+  const canvas=modal.locator('.viewport canvas')
+  await canvas.click({position:{x:440,y:280}})
+  await expect(path).toContainText('외벽')
+  for(const [width,height] of [[880,560],[390,844],[320,568],[740,360]]){
+    await page.setViewportSize({width,height})
+    const panel=await path.evaluate(el=>({
+      top:el.getBoundingClientRect().top,
+      overflow:el.scrollWidth-el.clientWidth
+    }))
+    expect(panel.top).toBeGreaterThan(height*.62)
+    expect(panel.overflow).toBeLessThanOrEqual(1)
+    await expect(path.getByRole('button',{name:'그리기 완료'})).toBeVisible()
+    const zones=path.getByRole('button',{name:'초등 통학구역'})
+    await zones.focus()
+    await expect(zones).toBeInViewport()
+    await path.getByRole('button',{name:'통학로 닫기'}).focus()
+    await expect(path.getByRole('button',{name:'통학로 닫기'})).toBeInViewport()
+  }
+})
+
+test('로컬 지도 시험은 Vue 범위 스타일만 보존하고 검색어와 외부 출처는 전달하지 않는다',()=>{
+  const base='http://127.0.0.1:5179/'
+  const path='src/design/components/street/StreetTools.css'
+  const style='?vue&type=style&index=0&src=abc123&scoped=abc123&lang.css'
+  expect(localAssetUrl(new URL(path+style,'https://example.org'),base)).toBe(base+path+style)
+  for(const suffix of [style+'&query=hidden',style.replace('scoped=abc','scoped=def'),'?query=hidden']){
+    expect(localAssetUrl(new URL(path+suffix,'https://example.org'),base)).toBe(base+path)
+  }
+  expect(new URL(localAssetUrl(new URL('https://example.org//elsewhere.invalid/file.css'),base)).origin).toBe(new URL(base).origin)
 })

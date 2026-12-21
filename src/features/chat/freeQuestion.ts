@@ -50,6 +50,11 @@ function singlePlace(q:string):Answer|undefined{
   const name=q.replace(/^지도(?:에|에서)\s+/,'').replace(placePrompt,'').trim()
   if(!name||name.length>60||noPlace.test(name)||!/^([가-힣A-Za-z0-9]+ ){0,6}[가-힣A-Za-z0-9]+(?:-\d{1,4})?$/.test(name)||
      !/[가-힣A-Za-z]/.test(name)||/\d{6}|[a-zA-Z]{16}/.test(name))return
+  // 명사로 남은 질문까지 상호로 제안하면 확인 시 문장 전체가 검색어로 나갈 수 있다.
+  const noun=name.replace(/\s/g,'')
+  if(/^(?:아무거나|뭐든지)$/.test(noun)||
+     /(?:할까|을까|질까|될까|될지|더라|괜찮아|안전해|어줘|해줘|골라|궁금해|알고싶어|확인해)요?$/.test(noun)||
+     /\s/.test(name)&&/(?:^| )(?:누가|무엇을?|어떤|언제|어디|뭐가|얼마야|아까처럼|문자로|날짜[를가]?|[가-힣]+에게)(?: |$)/.test(name))return
   let a=name
   try{
     a=endpointName(name)
@@ -78,6 +83,8 @@ export function freeQuestion(input:string,context:Context,draft?:Draft):Answer{
   if(reply)return {reply}
   const nearby=chooseNearby(q,context.nearby)??nearbyRequest(q)
   if(nearby)return nearby
+  if(/^(?:현재|지금)?(?:도로|통행|차량)속도(?:확인|조회)(?:해줘)?$/.test(q.replace(/\s/g,'')))
+    return {draft:{kind:'lookup',tool:'traffic'}}
   const lookup=q.replace(/\s/g,'').match(/^(좌표|위치|장소|장소검색|교통상황)(?:좀|찾아줘|알려줘|검색해줘)?$/)
   if(lookup)return {draft:{kind:'lookup',tool:lookup[1]==='교통상황'?'traffic':/좌표|위치/.test(lookup[1])?'position':'place'}}
   try{

@@ -1,5 +1,16 @@
 import {expect,test} from '@playwright/test'
 import {button,fixture} from './placeFixture'
+import {freeQuestion} from '../src/features/chat/freeQuestion'
+
+test('77 일반 의문문이나 지원 밖의 요청을 상호로 검색하지 않고 도로 속도는 위치를 재질문한다',()=>{
+  for(const input of ['어떤 게 더 괜찮을까?', '오늘 경기 누가 이겼어?', '무슨 일이 있었더라', '가족에게 문자로 발송',
+    '그 쪽 길로 운전해도 괜찮아?', '아무거나', '지금 이쪽으로 가도 안전해?', '모든 자료를 공개해 줘', '다음주 눈 오는 날짜 알려 줘'])
+    expect(()=>freeQuestion(input,{}),input).toThrow()
+  expect(freeQuestion('지금 통행 속도 조회',{})).toEqual({draft:{kind:'lookup',tool:'traffic'}})
+  expect(freeQuestion('가까운 식당 찾아',{})).toMatchObject({plan:{tool:'place',near:'음식점'}})
+  for(const name of ['성심당 본점','오늘의 정원','새봄 어린이집'])
+    expect(freeQuestion(name,{})).toMatchObject({plan:{tool:'place',a:name}})
+})
 
 test('주소 대신 지점명만 입력해도 되고 처음 보는 상호는 확인한 이름만 검색한다',async({page})=>{
   const {terms,ask,last,dialog,choose}=await fixture(page)
