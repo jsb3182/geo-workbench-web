@@ -116,6 +116,16 @@ const incomplete=computed(()=>{
 })
 const previewing=computed(()=>tab.value===1&&incomplete.value&&!features.value.length)
 const previewRows=shallowRef<Feature[]>([])
+// 개인 경로는 일반 작업 결과·엑셀·부지 분석 경로와 분리한다.
+const privateRoad=shallowRef<Feature[]>()
+watch([features,three,statsMode,tab],()=>{privateRoad.value=undefined},{flush:'sync'})
+function drawPrivateRoad(rows:Feature[]){
+  if(!rows.length){privateRoad.value=undefined;return}
+  statsMode.value=false
+  three.value=false
+  privateRoad.value=rows
+  nextTick(()=>{if(privateRoad.value===rows)view.value?.fit(rows,16)})
+}
 const mapRows=computed(()=>previewing.value&&!statsMode.value?previewRows.value:features.value)
 const selected=computed(()=>tab.value===1?parcels.value[0]?.properties?.pnu:undefined)
 const real=computed(()=>mode.value!=='예제')
@@ -647,10 +657,10 @@ onMounted(async()=>{
       </div>
     </div>
     <div id="parcel-notices"></div>
-    <div v-show="!statsMode" class="connection"><Layers3/>{{offline&&mode!=='예제'?'브이월드 · '+(three?'3D':'2D'):status}}<span>{{tab===3&&!three&&snapPanel?.display.length?snapPanel.display.reduce((n,s)=>n+(s.shown&&s.transparency<100?s.rows.length:0),0):mapRows.length}}개 객체</span></div>
+    <div v-show="!statsMode" class="connection"><Layers3/>{{offline&&mode!=='예제'?'브이월드 · '+(three?'3D':'2D'):status}}<span>{{tab===3&&!three&&snapPanel?.display.length?snapPanel.display.reduce((n,s)=>n+(s.shown&&s.transparency<100?s.rows.length:0),0):(privateRoad??mapRows).length}}개 객체</span></div>
   </section>
   <article>
-    <MapView ref="view" @pick-face="id=>snapPanel?.pickFace(id)" :features="!statsMode||showResults||three?mapRows:emptyRows" :sheets="tab===3&&!three&&!statsMode?snapPanel?.display:undefined" :statistics="statsMode?overlays:emptyRows" @extent="receiveBounds" @identify="id=>statsMode&&showStats(id)" :mode="mode" :three="three" @flat="three=false" :token="key" :location="location" @click="p=>run(()=>clicked(p))" @status="updateStatus" @error="s=>mapWarning=s"/>
+    <MapView ref="view" @pick-face="id=>snapPanel?.pickFace(id)" :features="!statsMode||showResults||three?(privateRoad??mapRows):emptyRows" :sheets="tab===3&&!three&&!statsMode?snapPanel?.display:undefined" :statistics="statsMode?overlays:emptyRows" @extent="receiveBounds" @identify="id=>statsMode&&showStats(id)" :mode="mode" :three="three" @flat="three=false" :token="key" :location="location" @click="p=>run(()=>clicked(p))" @status="updateStatus" @error="s=>mapWarning=s"/>
     <button class="toggle" aria-label="작업 패널 열기 또는 닫기" @click="sidebar=!sidebar"><PanelLeft/></button>
     <button class="stats-toggle" :aria-pressed="statsMode&&sidebar" aria-label="통계지도" title="통계지도와 레이어" @click="statsMode&&sidebar?statsMode=false:showStats()"><Layers3/><span>통계지도</span></button>
     <div class="map-toolbar">
@@ -670,7 +680,7 @@ onMounted(async()=>{
       <button :class="{active:!analysisMode&&!routeMode}" :aria-pressed="!analysisMode&&!routeMode" @click="analysisMode=false;routeMode=false">위치 브리핑</button>
       <button :class="{active:routeMode}" :aria-pressed="routeMode" @click="analysisMode=false;routeMode=true;routeOpened=true;picking=false">최단거리 챗봇</button>
     </div>
-    <SpatialChat ref="chat" :roads="roads" :pick-place="pickPlace" v-show="analysisMode" :active="drawer&&analysisMode" :box="three?[]:bounds" :sources="analysisSources" :focus="()=>view?.focus()" :features="features" :parcel-incomplete="previewing" :token="key" @draw="drawAnalysis" :apply-theme="applyTheme" @terrain="mode=>view?.national(false,mode)" @reveal="revealAnalysis" @locate="requestPosition"/>
+    <SpatialChat ref="chat" :roads="roads" :pick-place="pickPlace" v-show="analysisMode" :active="drawer&&analysisMode" :box="three?[]:bounds" :sources="analysisSources" :focus="()=>view?.focus()" :features="features" :parcel-incomplete="previewing" :token="key" @draw="drawAnalysis" @private-route="drawPrivateRoad" :apply-theme="applyTheme" @terrain="mode=>view?.national(false,mode)" @reveal="revealAnalysis" @locate="requestPosition"/>
     <button v-if="analysisMode" type="button" @click="reviewing=true"><FileSpreadsheet aria-hidden="true"/>거리표 엑셀 검수</button>
     <p v-if="routeMode" class="hint">파일과 로컬 모델용입니다. 설치 없이 장소로 경로를 찾으려면 <button @click="analysisMode=true;routeMode=false">공간분석 열기</button></p>
     <RoadContext v-if="routeOpened" v-show="routeMode" :focus="()=>view?.focus()" @locate="locateRoad"/>
