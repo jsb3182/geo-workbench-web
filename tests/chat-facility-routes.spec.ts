@@ -90,3 +90,36 @@ for(const mode of ['denied','poor','slow','cancel','failed'])test('대피소 · 
   expect(terms).toEqual(mode==='failed'?['대피소']:[])
   expect(requests()).toBe(mode==='failed'?1:0)
 })
+
+test('두 시설 중 한 가지를 선택하면 위치 확인을 새로 묻고 오래된 위치는 재사용하지 않는다',async({page})=>{
+  const {ask,calls,terms,requests,last}=await setup(page)
+  await ask('내 위치 기준으로 가장 가까운 병원이나 대피소가 어디야?')
+  await expect(last).toContainText('어떤 종류')
+  await last.getByRole('button',{name:'내 위치 근처 대피소'}).click({timeout:3200})
+  expect(await calls()).toBe(0)
+  await button(page,'내 위치 확인').click()
+  await expect(button(page,'시설 조회 및 도로 비교')).toBeVisible()
+  await page.evaluate(()=>{const time=Date.now()+121000;Date.now=()=>time})
+  await button(page,'시설 조회 및 도로 비교').click()
+  await expect(page.getByRole('region',{name:'내 위치 도로 비교'})).toContainText('오래됐습니다')
+  expect(terms).toEqual([])
+  expect(requests()).toBe(0)
+  expect(await calls()).toBe(1)
+})
+
+test('재난 안전·진료 중·개인 요청·부정문은 위치를 쓰지 않으며 내 위치 주변 검색은 조건 변경 시 재확인한다',async({page})=>{
+  const {ask,calls,terms,requests}=await setup(page)
+  for(const s of ['내 위치에서 지진 대피소 어디가 안전해?','내 위치 근처 진료 중인 병원','내 위치 근처 병원에 입원한 사람 찾아줘','내 위치 근처 대피소 검색하지 마']){
+    await ask(s)
+    await expect(button(page,'내 위치 확인')).toHaveCount(0)
+    await expect(page.getByRole('region',{name:'공간분석 조건 확인'})).toHaveCount(0)
+  }
+  expect(await calls()).toBe(0)
+  await ask('내 위치 근처 병원')
+  await button(page,'내 위치 확인').click()
+  await expect(button(page,'시설 조회 및 도로 비교')).toBeVisible()
+  await page.getByLabel('시설 검색 반경').selectOption('500')
+  await expect(button(page,'시설 조회 및 도로 비교')).toHaveCount(0)
+  expect(terms).toEqual([])
+  expect(requests()).toBe(0)
+})
