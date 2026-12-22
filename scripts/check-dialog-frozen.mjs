@@ -7,24 +7,30 @@ const suites=new Map([
   ['original',['site_dialog_audit.py',32]],
   ['next',['site_audit_next.py',36]],
   ['unseen',['site_audit_next.py',24]],
-  ['release',['site_release_audit.py',30]]
+  ['release',['site_release_audit.py',30]],
+  ['previous',['site_clock_audit.py',140]],
+  ['clock',['site_clock_audit.py',30]]
 ])
 assert.ok(suites.has(group))
 const [script,count]=suites.get(group)
 const groups=JSON.parse(execFileSync('../geo-workbench-ai/build/cuda/Scripts/python.exe',
   ['-B','../geo-workbench-ai/'+script,group],{encoding:'utf8'}))
 assert.equal(groups.flat().length,count)
-const base='http://127.0.0.1:5179'
+const guest=process.argv.includes('--guest')
+const mobile=process.argv.includes('--mobile')
+const published=process.argv.includes('--published')
+assert.ok(!published||guest,'공개 사이트에서는 개인 PC 모델을 호출하지 않습니다.')
+const base=published?'https://geo-workbench-33r.pages.dev':'http://127.0.0.1:5179'
 const endpoint='http://127.0.0.1:18762/site-intent'
 const browser=await chromium.launch({channel:'chrome'})
 const rows=[],problems=[]
 try{
-  const page=await browser.newPage()
+  const page=await browser.newPage({serviceWorkers:'block',viewport:mobile?{width:390,height:844}:{width:1440,height:920}})
   const posts=[]
   await page.route('**/*',route=>{
     const r=route.request(),u=r.url()
     if(u===endpoint&&r.method()==='POST')posts.push(u)
-    if(u.startsWith(base+'/')||u===endpoint)return route.continue()
+    if(u.startsWith(base+'/')&&r.method()==='GET'||!guest&&u===endpoint)return route.continue()
     if(r.method()==='POST')problems.push('외부 POST')
     return route.abort()
   })
@@ -35,14 +41,16 @@ try{
   const editor=chat.locator('#analysis-query')
   const answers=chat.locator('.conversation article')
   for(const [group,turns] of groups.entries()){
-    if(!await toggle.isVisible())await chat.locator('.site-option summary').click()
-    await toggle.check()
+    if(!guest){
+      if(!await toggle.isVisible())await chat.locator('.site-option summary').click()
+      await toggle.check()
+    }
     for(const [turn,[expected,textGoal,q]] of turns.entries()){
-      const prediction=await page.evaluate(async({endpoint,q})=>{
+      const prediction=guest?null:await page.evaluate(async({endpoint,q})=>{
         const r=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question:q})})
         return r.ok?(await r.json()).intent:'HTTP '+r.status
       },{endpoint,q})
-      assert.match(prediction,/^(?:[ABCDEFX]|HTTP 400)$/)
+      if(!guest)assert.match(prediction,/^(?:[ABCDEFX]|HTTP 400)$/)
       const start=posts.length,n=await answers.count()
       await editor.fill(q)
       await editor.press('Enter')
@@ -62,5 +70,7 @@ try{
     await answers.first().waitFor({state:'detached'})
   }
   assert.deepEqual(problems,[])
+  if(guest)assert.equal(posts.length,0)
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false)
   for(const r of rows)console.log(JSON.stringify(r))
 }finally{await browser.close()}
