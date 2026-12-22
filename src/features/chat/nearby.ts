@@ -1,17 +1,35 @@
 import {nearbyPlaces,nearbyTerms} from '../../api/vworld'
 import {feature} from '../../core/geo'
 import {circle,endpointName,straight,understand} from './spatial'
-import type {Answer,Place} from './chatPlan'
+import type {Answer,Context,Place} from './chatPlan'
+import {nearWords} from './facilityIntent'
 
 export type Facility=typeof nearbyTerms[number]
 type Candidate=Place&{meters:number,detail?:string}
-export type Nearby={center:Place,items:Candidate[]}
+export type Nearby={center:Place,items:Candidate[],term?:Facility,radius?:number,siting?:boolean}
 const aliases:Record<string,Facility>={까페:'카페',커피숍:'카페',커피집:'카페',커피전문점:'카페',식당:'음식점',공중화장실:'화장실',정류장:'버스정류장'}
 const categories=new Map<string,Facility>([...nearbyTerms.map(t=>[t,t] as const),...Object.entries(aliases)])
 const names=[...categories.keys()].sort((a,b)=>b.length-a.length).join('|')
 const near=new RegExp('('+names+')(?:들)?(?:의)?(?:위치|어딘지)?(?:이|가|는|을|를|도)?(?:좀)?(?:어디(?:에)?(?:있(?:어|나|나요|니)|야)?|있(?:어|나요|니)|찾아|알려|찾아봐|보여|검색|표시|찍어|추천)?(?:해)?(?:줘|주세요|줄래|줄수있어|줄수있나요)?요?$')
 const marker=/근처|주변|인근|가까운|반경|이내|\d(?:km|미터|키로|킬로|m)$/i
 const missing='기준점과 종류 한 가지를 알려 주세요. 예를 들어 “서울역 주변 약국” 또는 “여기 반경 1km 카페”입니다.'
+
+
+export function nearbyFollowUp(input:string,context:Context):Answer|undefined{
+  const q=input.replace(/\s/g,'')
+  const term=categories.get(q.replace(/^(?:그럼|그러면|같은곳에서)/,'').replace(/(?:은|는|도|으로|로)(?:어때|바꿔줘)?$/,''))
+  const radius=q.match(/^(?:그럼|그러면)?(?:반경)?(\d+(?:\.\d+)?)(km|m|킬로미터|미터|키로)(?:로|으로|까지)(?:넓혀|확대해|바꿔|다시찾아|늘려|줄여)(?:줘)?$/i)
+  if(!radius&&!(term&&/^(?:그럼|그러면|같은곳에서)|(?:은|는|도)$/.test(q)))return
+  const last=context.nearby
+  if(radius&&!last?.term)return
+  if(!last?.term||!last.radius)return {reply:{text:'먼저 위치를 정해 주변 장소를 찾아 주세요.',suggestions:['지도 중심 주변 카페','지도 중심 주변 병원','지도 중심 주변 대피소']}}
+  if(radius&&last.siting)return {reply:{text:'입지 비교는 500m로 고정되어 있습니다. 같은 곳에서 카페를 찾은 뒤 검색 반경을 바꿀 수 있습니다.',suggestions:['그럼 카페는?']}}
+  const meters=radius?Number(radius[1])*(/^(?:m|미터)$/i.test(radius[2])?1:1000):last.radius
+  if(!Number.isInteger(meters)||meters<50||meters>5000)return {reply:{text:'주변 장소는 반경 50m부터 5km까지 찾을 수 있습니다.'}}
+  const selected=last.center
+  return {query:input,assembled:true,plan:{tool:'place',a:selected.title,selected,
+    near:term??last.term,radius:meters}}
+}
 
 // 두루뭉술한 질문에도 기준점을 그대로 살려 다음에 고를 수 있는 요청을 만든다.
 function nearbyHelp(input:string):Answer|undefined{
@@ -31,12 +49,13 @@ function nearbyHelp(input:string):Answer|undefined{
 export function nearbyRequest(input:string):Answer|undefined{
   const help=nearbyHelp(input)
   if(help)return help
-  const q=input.replace(/\s/g,'')
+  const q=nearWords(input)
     .replace(/커피(?:를)?마실(?:곳|데)(?:가)?(?:있어|있나|있나요|찾아줘)?요?$/,'카페')
     .replace(/(?:어디에?)?주차(?:를)?할(?:수있어|수있나|수있나요|곳|데)요?$/,'주차장')
   const match=q.match(near)
   if(!match)return
-  const prefix=q.slice(0,match.index)
+  let prefix=q.slice(0,match.index)
+  if(prefix.endsWith('에서')&&/가까|가깝/.test(input))prefix=prefix.slice(0,-2)+'주변'
   if(prefix&&!marker.test(prefix)&&!/^(?:여기|거기|그곳|이곳|지도중심)$/.test(prefix))return
   if(/\d\s+\d|[-+]\s*\d+\s*(?:m|km|미터|키로|킬로)/i.test(input))throw Error(missing)
   const term=categories.get(match[1])!
@@ -65,7 +84,8 @@ export function chooseNearby(input:string,last?:Nearby):Answer|undefined{
   return {query:input,choose,plan:{tool:m[2]?.startsWith('직선')?'line':'route',a:center.title,b:item.title,pair:[center,item]}}
 }
 
-export async function findNearby(token:string,term:Facility,center:Place,radius:number,signal:AbortSignal){
+export type LocalSearch={center:Place,found:Candidate[],partial:boolean}
+export async function scanNearby(token:string,term:Facility,center:Place,radius:number,signal:AbortSignal){
   // 원의 동서남북 꼭짓점을 조금 넓혀 조회하고 실제 구면거리로 최종 판정한다.
   const edge=circle(center.point,radius+1)
   const bounds:[number,number,number,number]=[edge[90][0],edge[60][1],edge[30][0],edge[0][1]]
@@ -73,18 +93,34 @@ export async function findNearby(token:string,term:Facility,center:Place,radius:
   signal.throwIfAborted()
   const found:Candidate[]=[]
   for(const row of page.rows){
+    // 명칭 검색에 섞이는 명백한 부대시설은 의료기관이나 대피소로 제시하지 않는다.
+    const title=row.address.replace(/\s/g,'')
+    if((term==='병원'||term==='대피소')&&/주차장|버스정류장|정류소|장례식장|매점|입구|약국$/.test(title))continue
+    if(term==='병원'&&/동물병원|동물의료|반려동물|수의과|동물메디컬/.test(title))continue
     const place:Place={point:[row.lon,row.lat],title:row.address}
     const meters=straight(center.point,place.point)
     if(meters<=radius)found.push({...place,meters,detail:row.road||row.parcel})
   }
   found.sort((a,b)=>a.meters-b.meters||a.title.localeCompare(b.title,'ko'))
+  return {center,found,partial:page.total>1000}
+}
+
+export async function findNearby(token:string,term:Facility,center:Place,radius:number,signal:AbortSignal){
+  const {found,partial}=await scanNearby(token,term,center,radius,signal)
   const items=found.slice(0,5)
   const rows=[feature({type:'Polygon',coordinates:[circle(center.point,radius)]}),
     feature({type:'Point',coordinates:center.point},{terminal:'start'}),
-    ...items.map(p=>feature({type:'Point',coordinates:p.point},{terminal:'end'}))]
+    ...items.map((p,i)=>feature({type:'Point',coordinates:p.point},{terminal:'end',순위:i+1,장소:p.title}))]
   const count=found.length
+  const first=found[0]
+  const tie=first&&found.filter(item=>Math.abs(item.meters-first.meters)<0.5).length
+  const top=first?((tie??0)>1?'최단 직선거리 약 '+Math.round(first.meters)+' m 부근에 '+tie+'곳이 있습니다.':
+    '검색 결과 중 가장 가까운 곳은 '+first.title+'입니다. 직선거리 약 '+Math.round(first.meters).toLocaleString('ko-KR')+' m입니다.'):''
   const text=center.title+' 반경 '+radius.toLocaleString('ko-KR')+' m · '+term+' 검색 결과 '+count+'곳\n'+
-    (count?'가까운 순서로 '+items.length+'곳을 표시했습니다. 번호를 누르면 기준점에서 직선 또는 도로 거리를 확인할 수 있습니다.':'반경을 넓히거나 다른 종류로 찾아보세요.')+
-    '\n브이월드 명칭 검색 · 직선거리 기준'+(page.total>1000?' · 처음 1,000건만 비교':'')
-  return {text,rows,context:{previous:center.point,nearby:{items,center}}}
+    (count?(partial?'처음 1,000건만 비교해 가장 가까운 장소를 확정할 수 없습니다.':top)+
+      '\n가까운 순서로 '+items.length+'곳을 표시했습니다. 번호를 누르면 직선 또는 도로 거리를 확인할 수 있습니다.':
+      (partial?'처음 1,000건 안에서 찾지 못했습니다.':'반경을 넓히거나 다른 종류로 찾아보세요.'))+
+    '\n브이월드 명칭 검색 · 직선거리 기준'
+  const suggestions=radius<5000?[Math.min(5,Math.max(1,Math.ceil(radius/500)))+'km로 넓혀줘']:undefined
+  return {text,rows,suggestions,source:term,context:{previous:center.point,nearby:{items,center,term,radius}}}
 }

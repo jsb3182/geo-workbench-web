@@ -10,7 +10,7 @@ import {themeCommand,type ThemeCommand} from './themeCommand'
 export type Place={point:XY,title:string}
 export type Pair=[Place,Place]
 export type Layer=WeakRef<Feature[]>|'sample'
-export type Action=Plan&{near?:Facility,selected?:Place,pair?:Pair,comparison?:boolean,zone?:Zone}
+export type Action=Plan&{near?:Facility,siting?:boolean,selected?:Place,pair?:Pair,comparison?:boolean,zone?:Zone}
 export type Task=Action|ThemeCommand
 export type Context={
   nearby?:Nearby,pair?:Pair,method?:'line'|'route',previous?:XY,
@@ -18,7 +18,7 @@ export type Context={
 }
 type Method='직선거리'|'도로 최단거리'|''
 export type Draft={kind:'lookup',tool:'position'|'place'|'traffic'}|{kind:'path',start?:string,end?:string,method:Method}|{kind:'radius',center:string}
-export type Answer={reply:{text:string,suggestions?:string[]}}|{query:string,plan:Task|Intent,continued?:boolean,assembled?:boolean,choose?:boolean}|{draft:Draft}|{help:true}|{locate:true}
+export type Answer={reply:{text:string,suggestions?:string[],source?:Facility|'응급실'}}|{query:string,plan:Task|Intent,continued?:boolean,assembled?:boolean,choose?:boolean}|{draft:Draft}|{help:true}|{locate:true}
 
 export function sensitive(text:string){
   const value=text.normalize('NFKC').replace(/[\s\u200b-\u200f\ufeff]/g,'')

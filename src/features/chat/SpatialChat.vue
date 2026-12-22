@@ -13,10 +13,13 @@ import {entry,allowsModel,tabs,type Action} from '../site/ask'
 import {siteInputs} from '../site/inputs'
 import {available,localIntent} from '../site/localIntent'
 import {checkMcp} from './dialogue'
+import {facilityLimit} from './facilityIntent'
 import {freeQuestion} from './freeQuestion'
 import {analysisMemory} from './analysisMemory'
 import {useDeviceChat,mayNeedModel} from './useDeviceChat'
 import {direction,sensitive,type Context,type Draft,type Layer,type Place,type Task,type Answer} from './chatPlan'
+import type {CafeStat} from './cafeSiting'
+import type {Facility} from './nearby'
 import {analyze,distance,findPlace,namedPlace,names} from './chatAnalysis'
 import type {Intent} from './parcelAnalysis'
 import type {TerrainMode} from '../terrain/terrain'
@@ -28,7 +31,7 @@ const props=defineProps<{
   applyTheme:(cmd:ThemeCommand)=>string
 }>()
 const emit=defineEmits<{draw:[data:Feature[]],reveal:[],locate:[],terrain:[mode:TerrainMode]}>()
-type Message={query:string,text:string,terrain?:TerrainMode,speeds?:Speeds,route?:boolean,map?:boolean,retry?:boolean,suggestions?:string[]}
+type Message={query:string,text:string,stats?:CafeStat[],source?:Facility|'응급실',terrain?:TerrainMode,speeds?:Speeds,route?:boolean,map?:boolean,retry?:boolean,suggestions?:string[]}
 const question=ref(''),progress=ref(''),zone=ref<Zone>('seoul')
 const demoHost=location.hostname==='jsb3182.github.io'
 const messages=shallowRef<Message[]>([])
@@ -196,6 +199,12 @@ async function send(input=question.value,chosen?:Zone){
   }
   // 현재 지도 요청만 처리한다. 다른 지명을 지도 중심으로 임의 대체하지 않는다.
   if(!checked&&!chosen&&!draft.value){
+    const limit=facilityLimit(original)
+    if(limit&&'reply' in limit){
+      question.value=''
+      append({query:original,...limit.reply})
+      return
+    }
     const last=messages.value.at(-1)?.terrain
     try{
       const action=await entry(original,typeof last==='object'?last:undefined)
@@ -339,10 +348,10 @@ async function execute(query:string,plan:Task,chosen?:Zone,checked=false){
     if(!retry)memory.remember(plan.tool==='traffic'||plan.tool==='area'?{}:context)
     if(output.zone)zone.value=output.zone
     if(rows)emit('draw',rows)
-    const replies=context.nearby?undefined:retry?['직선으로는?']:context.method?suggestions[context.method]:
+    const replies=output.stats||context.nearby?output.suggestions:retry?['직선으로는?']:context.method?suggestions[context.method]:
       plan.tool==='buffer'?suggestions.buffer:rows?suggestions.place:undefined
     append({query,text:text+(checked&&!retry?'\nOpenMausBot 조건 일치':''),route,speeds,
-      retry:retry&&!plan.comparison,map:!!rows,suggestions:replies},rows)
+      retry:retry&&!plan.comparison,map:!!rows,suggestions:replies,stats:output.stats,source:output.source},rows)
   }catch(e){
     if(work.value!==request)return
     if(request.signal.aborted||e instanceof DOMException&&e.name==='AbortError'){
@@ -390,12 +399,29 @@ async function execute(query:string,plan:Task,chosen?:Zone,checked=false){
       <small v-if="offer||engine"><a href="./licenses/chat-model.txt" target="_blank" rel="noopener">모델과 실행 도구의 출처·라이선스</a></small>
     </section>
     <p v-if="!messages.length&&!draft&&!deciding">장소 이름만 적어도 됩니다. “여기”는 지도 중심, “거기”는 직전에 찾은 위치입니다.</p>
+    <div v-if="!messages.length&&!draft&&!deciding&&!compare&&!progress" class="examples" aria-label="생활권 질문">
+      <button v-for="q in ['주변 커피숍','카페 입지 분석','가까운 병원','가까운 대피소']" :key="q" @click="send(q)">{{q}}</button>
+    </div>
     <div v-if="!messages.length&&!deciding&&!compare&&!draft" class="examples">
       <button v-for="s in ['서울역에서 용산역까지 최단거리','여기 반경 500m','지도 중심 좌표','서울역 근처 카페','주변 교통상황','전체 1,000㎡ 이상 필지 수','지적도 켜줘']" :key="s" :disabled="!!progress" @click="send(s)">{{s}}</button>
     </div>
     <div class="conversation" aria-live="polite">
       <article v-for="(m,i) in messages" :key="i">
         <strong>{{m.query}}</strong><p>{{m.text}}</p>
+        <table v-if="m.stats" class="cafe-stats">
+          <caption>카페 분포와 가장 가까운 직선거리</caption>
+          <thead><tr><th scope="col">비교 범위</th><th scope="col">카페</th><th scope="col">최단 직선</th></tr></thead>
+          <tbody><tr v-for="(s,n) in m.stats" :key="n">
+            <th scope="row">{{s.name}}</th><td>{{s.count}}곳</td><td>{{s.closest===undefined?'자료 없음':distance(s.closest)}}</td>
+          </tr></tbody>
+        </table>
+        <small v-if="m.source==='응급실'" class="facility-note"><a href="https://www.e-gen.or.kr/egen/search_emergency_room.do" target="_blank" rel="noopener noreferrer">응급의료포털 응급실 찾기 (새 창)</a></small>
+        <small v-if="m.source==='병원'" class="facility-note">진료·응급 수용 여부는 의료기관에 확인하세요. 긴급 상황은 119입니다.
+          <a href="https://www.e-gen.or.kr/egen/search_hospital.do" target="_blank" rel="noopener noreferrer">응급의료포털 병원 찾기 (새 창)</a>
+        </small>
+        <small v-if="m.source==='대피소'" class="facility-note">재난 유형별 적합성·개방 여부는 확인되지 않습니다. 현장 안내를 따르세요.
+          <a href="https://www.safekorea.go.kr/safekorea-kor/flsm/flsm/facilitiesSafteyMap.do" target="_blank" rel="noopener noreferrer">국민안전24 대피시설 (새 창)</a>
+        </small>
         <small v-if="m.route">회전 제한과 교통 상황을 제외한 도로망 분석용입니다. <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a></small>
         <template v-if="m.speeds">
           <div v-for="r in m.speeds.items" :key="r.link" class="speed">
@@ -436,12 +462,13 @@ async function execute(query:string,plan:Task,chosen?:Zone,checked=false){
       </div>
     </section>
     <section v-else-if="review" class="check" aria-label="공간분석 조건 확인">
-      <strong tabindex="-1" ref="heading">{{review.plan.tool==='theme'?review.plan.label:review.choose?'어떤 거리를 볼까요?':names[review.plan.tool]}}</strong>
+      <strong tabindex="-1" ref="heading">{{review.plan.tool==='theme'?review.plan.label:review.choose?'어떤 거리를 볼까요?':review.plan.siting?'카페 입지 비교':review.plan.near?'주변 장소 찾기':names[review.plan.tool]}}</strong>
       <p>{{review.query}}</p>
       <small v-if="proposal">기기 AI 제안 · 대상과 범위를 확인하세요.</small>
       <p v-if="review.plan.tool==='theme'">2D 지도에서 선택한 레이어만 변경합니다. 표시는 브이월드에서 현재 화면 범위로 조회합니다.</p>
       <p v-else-if="review.plan.tool==='area'">지도 결과의 모든 면 · 중첩은 각각 계산</p>
-      <p v-else>{{review.plan.a||'지도 중심'}}<template v-if="review.plan.near"> · {{review.plan.near}}</template><template v-if="review.plan.b"> → {{review.plan.b}}</template><span v-if="review.plan.radius" class="radius">반경 {{distance(review.plan.radius)}}</span></p>
+      <p v-else>{{review.plan.a||'지도 중심'}}<template v-if="review.plan.b">{{review.plan.siting?' 비교 ':' → '}}{{review.plan.b}}</template><template v-if="review.plan.near"> · {{review.plan.near}}</template><span v-if="review.plan.radius" class="radius">반경 {{distance(review.plan.radius)}}</span></p>
+      <small v-if="review.plan.tool!=='theme'&&review.plan.siting">{{review.plan.b?'두 기준점의 같은 반경을':'지도에서 네 방향으로 나눈 범위를'}} 카페 검색 건수로 비교합니다. 수익성을 예측하지 않습니다.</small>
       <small v-if="review.plan.tool!=='theme'&&review.plan.near">분석 실행을 누르면 검색 범위와 장소 종류를 브이월드로 보냅니다. 명칭 검색 결과 중 최대 1,000건을 직선거리로 비교합니다.</small>
       <small v-if="review.checked">OpenMausBot 조건 일치 · 원래 두 장소와 방향을 확인하세요.</small>
       <small v-if="review.plan.tool==='traffic'">가까운 도심의 저장 자료 · 지역 코드로 조회</small>
