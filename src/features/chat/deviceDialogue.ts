@@ -2,6 +2,7 @@ import {nearbyTerms} from '../../api/vworld'
 import {sensitive,type Context,type Answer} from './chatPlan'
 import {endpointName,understand} from './spatial'
 import {nearbyRequest,type Facility} from './nearby'
+import {facilityLimit,sitingRequest} from './facilityIntent'
 import {deviceLocation} from './dialogue'
 import {freeQuestion} from './freeQuestion'
 
@@ -32,7 +33,7 @@ const needs:[RegExp,Facility][]=[
   [/도서관|책을?빌|책을?읽|독서/,'도서관'],[/녹지|산책|공원|벤치/,'공원'],
   [/현금|은행|돈을?뽑|atm/i,'은행'],[/기름|휘발유|주유|경유차/,'주유소'],
   [/약국|약을?사|감기약/,'약국'],[/화장실|볼일볼/,'화장실'],
-  [/진료|병원/,'병원'],[/밥먹|식사|음식점|식당/,'음식점']
+  [/진료|병원/,'병원'],[/대피소|대피시설|몸을?피할|비상대피/,'대피소'],[/밥먹|식사|음식점|식당/,'음식점']
 ]
 const locationWord=/[가-힣A-Za-z0-9]{1,20}?(?:공항|터미널|시청|구청|대학교|도서관|역|광장|해수욕장|공원|궁|대교)(?=에서|부터|까지|근|주변|옆|으로|쪽|이랑|와|과|하고|을|를|은|는|에|이|의|랑|[\s?.!,]|$)/g
 function places(text:string){
@@ -67,6 +68,8 @@ export async function deviceAnswer(input:string,context:Context,history:Turn[],s
   const q=input.normalize('NFKC').replace(/\s/g,'')
   if(!q||input.length>160||sensitive(input)||disallowed.test(q)||/[\x00-\x1f]|\d\s+\d/.test(input))return
   try{if(deviceLocation(input))return}catch{return}
+  const facility=facilityLimit(input)??sitingRequest(input,context)
+  if(facility)return facility
   if(/실시간|기온|도착예정|응급|약복용|처방|치료|법률|투자|주식|영업|문열|도착시간|걸리|걸려|예상시간|분걸|최단시간|소요시간|날씨|가격|공시지가|[<>]|이상|이하|초과|미만|완전히|포함된|제곱|m2|헥타르/.test(q))return clarify
   const sizes=input.match(amount)??[]
   if(sizes.length>1||/\d+[,.]\d{1,2},/.test(q))return clarify

@@ -5,7 +5,8 @@ import type {PlaceChoice,PlaceTrip} from '../map/placeChoice'
 import {addressLookup,placePage,type PlaceResult} from '../../api/vworld'
 import {nearestZone,traffic,zones,type Zone,type Speeds} from '../../api/traffic'
 import {circle,straight,surface} from './spatial'
-import {findNearby} from './nearby'
+import {findNearby,scanNearby,type Facility} from './nearby'
+import {compareCafeSites,type CafeStat} from './cafeSiting'
 import {sensitive,type Action,type Context,type Place,type Pair} from './chatPlan'
 
 const landmarks:Record<string,XY>={'서울역':[126.9707,37.5547],'용산역':[126.9648,37.5298],'서울시청':[126.9784,37.5664],'강남역':[127.0276,37.4981],'부산역':[129.0414,35.115]}
@@ -18,6 +19,7 @@ type Environment={
   focus?:XY,features:Feature[],context:Context,progress:(s:string)=>void
 }
 export type Result={
+  stats?:CafeStat[],source?:Facility,suggestions?:string[]
   text:string,rows?:Feature[],context:Context,route?:boolean,zone?:Zone,speeds?:Speeds,retry?:boolean
 }
 
@@ -111,10 +113,26 @@ export async function analyze(env:Environment,plan:Action,signal:AbortSignal,che
   }
   if(plan.near&&plan.radius){
     if(!env.token)throw Error('주변 장소를 찾으려면 브이월드 지도를 연결해 주세요.')
-    const center=await findPlace(env,plan.a,signal,'주변 검색 기준점')
+    const center=plan.selected??await findPlace(env,plan.a,signal,'주변 검색 기준점')
+    if(plan.siting){
+      if(plan.near!=='카페')throw Error('입지 비교는 카페만 지원합니다.')
+      const other=plan.b?await findPlace(env,plan.b,signal,'두 번째 입지 후보'):undefined
+      if(other&&straight(center.point,other.point)<1)throw Error('같은 위치입니다. 서로 다른 두 후보를 선택하세요.')
+      const sites=[]
+      for(const point of other?[center,other]:[center]){
+        signal.throwIfAborted()
+        env.progress('입지 후보 주변의 카페를 집계하고 있습니다.')
+        sites.push(await scanNearby(env.token,'카페',point,plan.radius,signal))
+      }
+      signal.throwIfAborted()
+      const result=compareCafeSites(sites,plan.radius)
+      return other?{...result,context:{},suggestions:['지도 중심 주변 카페']}:
+        {...result,context:{previous:center.point,nearby:{items:[],center,term:'카페',radius:plan.radius,siting:true}},
+          suggestions:['그럼 카페는?','그럼 지하철역은?']}
+    }
     signal.throwIfAborted()
     env.progress('주변 장소를 거리순으로 정리하고 있습니다.')
-    return findNearby(env.token,plan.near,center,plan.radius,signal)
+    return findNearby(env.token,plan.near,center,plan.radius,signal,plan.oneOnly)
   }
   const two=plan.tool==='route'||plan.tool==='line'
   const allowTrip=!checked&&(two||plan.tool==='place'||plan.tool==='position')

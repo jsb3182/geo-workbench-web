@@ -2,7 +2,8 @@ import {casualRoute} from './casualRoute'
 import {chatAnswer} from './chatAnswers'
 import {interpret,sensitive,type Answer,type Context,type Draft} from './chatPlan'
 import {deviceLocation} from './dialogue'
-import {chooseNearby,nearbyRequest} from './nearby'
+import {facilityLimit,sitingRequest,personalFacility} from './facilityIntent'
+import {chooseNearby,nearbyRequest,nearbyFollowUp} from './nearby'
 import {endpointName} from './spatial'
 
 const one='한 번에 한 가지씩 물어보세요. 장소 이름만 적거나 “길찾기”로 시작해도 됩니다.'
@@ -68,6 +69,8 @@ function singlePlace(q:string):Answer|undefined{
 
 export function freeQuestion(input:string,context:Context,draft?:Draft):Answer{
   if(input.length>160||/[\x00-\x1f<>{}@;]/.test(input.replaceAll('->',''))||sensitive(input))throw Error(one)
+  const personal=draft?undefined:personalFacility(input)
+  if(personal)return personal
   if(deviceLocation(input))return interpret(input,context,draft)
   const compact=input.replace(/\s/g,'')
   if(/전송|공유|지워|삭제|입원한|살고있|거주하|근무하|일하는|다니는|사는곳|추적/.test(compact))
@@ -79,6 +82,8 @@ export function freeQuestion(input:string,context:Context,draft?:Draft):Answer{
   if(draft)return interpret(q,context,draft)
   if(/^(?:반경|반지름|버퍼)$/.test(q))return {draft:{kind:'radius',center:'여기'}}
   if(/^(?:도와줘|도와주세요|어떻게 시작해요?)$/.test(q))return {reply:chatAnswer('도움말')!}
+  const intent=facilityLimit(q)??sitingRequest(q,context)??nearbyFollowUp(q,context)
+  if(intent)return intent
   const reply=chatAnswer(input)??chatAnswer(q)
   if(reply)return {reply}
   const nearby=chooseNearby(q,context.nearby)??nearbyRequest(q)
@@ -98,6 +103,9 @@ export function freeQuestion(input:string,context:Context,draft?:Draft):Answer{
   }catch(error){
     const pair=casualRoute(q)
     if(pair)return {query:q,plan:{tool:pair.method==='line'?'line':'route',a:pair.a,b:pair.b},choose:pair.method==='ask',assembled:true}
+    // 거리 조건을 우선 해석한다. 실패한 요청 문장을 상호로 보내지 않는다.
+    if(/(?:\d|[일이삼사오육칠팔구십백천만반])(?:km|m|미터|키로|킬로)(?:안에|이내|내에)/i.test(compact))
+      return {reply:{text:'범위 안에서 찾으려는 장소 종류를 알려 주세요. 예를 들어 “1km 안에 대피소”처럼 물어보세요.'}}
     const alternative=correction(q,context)??singlePlace(q)
     if(alternative)return alternative
     throw error
