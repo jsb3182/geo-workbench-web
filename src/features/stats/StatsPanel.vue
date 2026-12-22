@@ -8,7 +8,7 @@ import {batchTime} from '../../api/snapshot'
 import {useTraffic,useBuildings} from './statSources'
 import ForecastLayer from './ForecastLayer.vue'
 
-const props=defineProps<{box:number[],rows:Feature[],three:boolean,token:string,picked:string}>()
+const props=defineProps<{box:number[],rows:Feature[],three:boolean,token:string,picked:string,requested?:{kind:Kind}}>()
 const emit=defineEmits<{close:[],hide:[],flat:[],wider:[],fit:[rows:Feature[]],draw:[rows:Feature[]],results:[visible:boolean],clear:[]}>()
 const initial=!!props.token&&!props.rows.length
 const on=reactive({result:true,building:false,accident:initial,work:initial,block:initial,other:false,safe:false,camera:false,forecast:false})
@@ -18,6 +18,13 @@ const groups:{label:string,keys:Kind[]}[]=[
   {label:'국가교통정보센터',keys:['accident','work','block','other','safe','camera','forecast']}
 ]
 const opacity=ref(65),grid=ref(true),radius=ref(500),mode=ref<Filter>('all')
+// 채팅에서 선택한 범주를 먼저 적용한다. 기본 레이어가 함께 조회되지 않도록 자료 구독 앞에서 실행한다.
+watch(()=>props.requested,request=>{
+  if(!request)return
+  for(const key of Object.keys(on) as Kind[])on[key]=key===request.kind
+  grid.value=true
+  mode.value='all'
+},{immediate:true})
 const forecasts=shallowRef<Entry[]>([])
 const range=computed(()=>Math.max(10,Math.min(Number(radius.value)||10,50000)))
 const {points,loading,time,errors,wide,retry,previous,missingSource}=useTraffic(()=>props.box,on,()=>props.three)
@@ -95,7 +102,7 @@ watch(()=>on.result&&mode.value==='all',visible=>emit('results',visible),{immedi
     </div>
     <div v-else class="stats-body" ref="scroller">
       <div class="overview">
-        <div class="tally"><Scan/>현재 화면 <strong data-total>{{stats.hits.length.toLocaleString('ko-KR')}}</strong>건
+        <div class="tally"><Scan/>현재 화면 <strong data-total>{{requested&&!stats.hits.length&&(busy||missing)?'–':stats.hits.length.toLocaleString('ko-KR')}}</strong>건
           <button @click="emit('wider')"><Expand/>넓게 보기</button>
         </div>
         <div v-if="busy||missing" role="status">{{busy?'레이어 조회 중 · 현재 집계':'일부 자료만 집계'}}</div>

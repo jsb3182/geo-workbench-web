@@ -18,6 +18,13 @@ form,.select{display:block;font-weight:600;margin:var(--space-4) 0 var(--space-2
 textarea{padding:var(--space-3) 52px var(--space-3) var(--space-3);margin:0;font-weight:400;line-height:1.6}
 .compose button{position:absolute;bottom:8px;right:8px;padding:var(--space-2)}
 .compose button:enabled{background:var(--action);color:var(--paper)}
+.road-results ol{list-style:none;padding:0;margin:var(--space-3) 0;display:grid;gap:var(--space-2);max-height:40vh;overflow:auto}
+.road-choice{display:grid;grid-template-columns:1fr auto;gap:var(--space-1);padding:var(--space-2);width:100%;white-space:normal;text-align:left;font-size:var(--type-13);overflow-wrap:anywhere}
+.road-choice small{grid-column:1/-1}
+.road-choice b{font-variant-numeric:tabular-nums}
+.road-choice[aria-pressed=true]{border-color:var(--action);box-shadow:inset 3px 0 var(--action);color:var(--action)}
+.road-choice:focus-visible{outline-offset:-3px}
+.road-results summary{cursor:pointer;padding-block:var(--space-2)}
 .cafe-stats{width:100%;margin:var(--space-3) 0;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:var(--type-13)}
 .cafe-stats caption{font-weight:700;text-align:left;margin-bottom:var(--space-2)}
 .cafe-stats th,.cafe-stats td{border-bottom:1px solid var(--edge);padding:var(--space-2);text-align:right;white-space:nowrap}

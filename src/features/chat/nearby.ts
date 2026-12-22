@@ -86,11 +86,16 @@ export function chooseNearby(input:string,last?:Nearby):Answer|undefined{
 }
 
 export type LocalSearch={center:Place,found:Candidate[],partial:boolean}
-export async function scanNearby(token:string,term:Facility,center:Place,radius:number,signal:AbortSignal){
+// 내 위치로 찾을 때는 각 경계를 0.01도 격자 밖으로 확장하고 실제 반경 판정은 기기에서만 한다.
+export function outwardBounds([w,s,e,n]:[number,number,number,number]):[number,number,number,number]{
+  return [Math.floor(w*100)/100,Math.floor(s*100)/100,Math.ceil(e*100)/100,Math.ceil(n*100)/100]
+}
+
+export async function scanNearby(token:string,term:Facility,center:Place,radius:number,signal:AbortSignal,coarse=false){
   // 원의 동서남북 꼭짓점을 조금 넓혀 조회하고 실제 구면거리로 최종 판정한다.
   const edge=circle(center.point,radius+1)
   const bounds:[number,number,number,number]=[edge[90][0],edge[60][1],edge[30][0],edge[0][1]]
-  const page=await nearbyPlaces(token,term,bounds,signal)
+  const page=await nearbyPlaces(token,term,coarse?outwardBounds(bounds):bounds,signal)
   signal.throwIfAborted()
   const found:Candidate[]=[]
   for(const row of page.rows){
