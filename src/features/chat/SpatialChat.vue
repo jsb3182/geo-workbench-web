@@ -14,6 +14,7 @@ import {siteInputs} from '../site/inputs'
 import {available,localIntent} from '../site/localIntent'
 import {checkMcp} from './dialogue'
 import {facilityLimit} from './facilityIntent'
+import {quickMap,type StatsRequest} from './quickMap'
 import FacilityRoadDialog from './FacilityRoadDialog.vue'
 import {roadQuestion,routeRows,type RoadComparison,type RoadQuestion} from './facilityRoads'
 import {freeQuestion} from './freeQuestion'
@@ -32,7 +33,7 @@ const props=defineProps<{
   features:Feature[],parcelIncomplete?:boolean,box:number[],active:boolean,sources:{name:string,features:Feature[]}[],
   applyTheme:(cmd:ThemeCommand)=>string
 }>()
-const emit=defineEmits<{draw:[data:Feature[]],privateRoute:[data:Feature[]],reveal:[],locate:[],terrain:[mode:TerrainMode]}>()
+const emit=defineEmits<{draw:[data:Feature[]],privateRoute:[data:Feature[]],stats:[request:StatsRequest],reveal:[],locate:[],terrain:[mode:TerrainMode]}>()
 type Message={query:string,text:string,roadComparison?:boolean,stats?:CafeStat[],source?:Facility|'응급실',terrain?:TerrainMode,speeds?:Speeds,route?:boolean,map?:boolean,retry?:boolean,suggestions?:string[]}
 const question=ref(''),progress=ref(''),zone=ref<Zone>('seoul')
 const demoHost=location.hostname==='jsb3182.github.io'
@@ -52,10 +53,19 @@ const work=shallowRef<AbortController>()
 const review=shallowRef<{query:string,plan:Task,checked:boolean,choose:boolean}>()
 const draft=shallowRef<Draft>(),clarify=ref('')
 const confirmFirst=ref(false),compare=ref(false),result=ref(''),warning=ref(''),locateQuery=ref('')
+const statsPending=shallowRef<StatsRequest>()
+function openStats(){
+  const task=statsPending.value
+  if(!task||!props.active)return
+  statsPending.value=undefined
+  clearRoad()
+  append({query:task.query,text:task.label+' · 통계지도에서 현재 화면 건수와 밀집도 격자를 확인하세요. 화면을 이동하면 다시 집계합니다.'})
+  emit('stats',task)
+}
 const roadPending=shallowRef<RoadQuestion>()
 const roadResult=shallowRef<RoadComparison>()
 const chosenRoad=ref(0)
-const deciding=computed(()=>!!(roadPending.value||locateQuery.value||pending.value||review.value))
+const deciding=computed(()=>!!(statsPending.value||roadPending.value||locateQuery.value||pending.value||review.value))
 const askMethod=computed(()=>review.value?.choose&&review.value.plan.tool!=='theme'&&!review.value.plan.comparison)
 const canCompare=computed(()=>!work.value&&!deciding.value&&!compare.value&&!draft.value)
 const prompts={거리:'서울역에서 용산역까지 최단거리',반경:'여기 반경 500m',필지:'현재 화면 필지 수',교통:'서울역 주변 교통상황',좌표:'지도 중심 좌표'}
@@ -108,7 +118,8 @@ function resetCheck(){
 }
 function cancel(edit=false){
   if(askMethod.value)question.value=''
-  if(edit)question.value=roadPending.value?.query??pending.value?.query??review.value?.query??locateQuery.value
+  if(edit)question.value=statsPending.value?.query??roadPending.value?.query??pending.value?.query??review.value?.query??locateQuery.value
+  statsPending.value=undefined
   roadPending.value=undefined
   locateQuery.value=''
   pending.value=undefined
@@ -243,6 +254,21 @@ async function send(input=question.value,chosen?:Zone){
     if(limit&&'reply' in limit){
       question.value=''
       append({query:original,...limit.reply})
+      return
+    }
+    const quick=quickMap(original)
+    if(quick){
+      proposal.value=false
+      question.value=''
+      if('help' in quick){
+        append({query:original,text:quick.help,suggestions:['사고 분포 보여줘','공사 통계','필지 평균은?']})
+        return
+      }
+      if('metric' in quick){pending.value={query:original,plan:quick.metric,checked:false};return}
+      if('theme' in quick)review.value={query:original,plan:quick.theme,checked:false,choose:false}
+      else statsPending.value=quick.stats
+      await nextTick()
+      heading.value?.focus()
       return
     }
     const last=messages.value.at(-1)?.terrain
@@ -443,7 +469,7 @@ async function execute(query:string,plan:Task,chosen?:Zone,checked=false){
       <button v-for="q in ['주변 커피숍','카페 입지 분석','가까운 병원','가까운 대피소']" :key="q" @click="send(q)">{{q}}</button>
     </div>
     <div v-if="!messages.length&&!deciding&&!compare&&!draft" class="examples">
-      <button v-for="s in ['내 위치 근처 병원','내 위치 근처 대피소','서울역에서 용산역까지 최단거리','여기 반경 500m','지도 중심 좌표','서울역 근처 카페','주변 교통상황','전체 1,000㎡ 이상 필지 수','지적도 켜줘']" :key="s" :disabled="!!progress" @click="send(s)">{{s}}</button>
+      <button v-for="s in ['내 위치 근처 병원','내 위치 근처 대피소','서울역에서 용산역까지 최단거리','여기 반경 500m','지도 중심 좌표','서울역 근처 카페','주변 교통상황','전체 1,000㎡ 이상 필지 수','지적도 켜줘','사고 분포 보여줘']" :key="s" :disabled="!!progress" @click="send(s)">{{s}}</button>
     </div>
     <div class="conversation" aria-live="polite">
       <article v-for="(m,i) in messages" :key="i">
@@ -506,6 +532,17 @@ async function execute(query:string,plan:Task,chosen?:Zone,checked=false){
     </div>
     <ParcelReview v-if="pending" v-bind="pending" :box="box" :find="find" :sources="sources"
       @cancel="cancel()" @edit="cancel(true)" @done="finish"/>
+    <section v-if="statsPending" class="check" aria-label="통계지도 조건 확인" @keydown.esc.stop.prevent="cancel()">
+      <strong tabindex="-1" ref="heading">{{statsPending.label}} · 현재 화면 통계</strong>
+      <p>2D 통계지도에서 이 항목만 켜고 화면 안의 건수와 8 × 8 밀집도 격자를 표시합니다. 이동하면 다시 집계합니다.</p>
+      <small v-if="statsPending.kind==='building'">{{token?'건물 조회 시 현재 화면 범위를 브이월드로 보냅니다.':'브이월드 지도를 먼저 연결하세요.'}}</small>
+      <small v-else-if="statsPending.kind==='result'">현재 작업 결과를 이 기기에서 계산합니다. 예제 지도에는 가상 자료가 포함될 수 있습니다.</small>
+      <small v-else>국가교통정보센터 수집본입니다. 수집 시각을 확인하세요. 실시간 정보는 제공하지 않습니다.</small>
+      <div class="examples">
+        <button class="primary" :disabled="statsPending.kind==='building'&&!token" @click="openStats">통계지도에서 분석</button>
+        <button @click="cancel(true)">질문 수정</button><button @click="cancel()">취소</button>
+      </div>
+    </section>
     <FacilityRoadDialog v-if="roadPending" :question="roadPending" :roads="roads" :token="token" @cancel="cancel" @done="completeRoad"/>
     <section v-if="locateQuery" class="check" aria-label="내 위치 조회 확인" @keydown.esc.stop.prevent="cancel()">
       <strong tabindex="-1" ref="heading">이 기기의 위치를 확인할까요?</strong>

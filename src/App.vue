@@ -7,6 +7,7 @@ import StatusBar from './shell/StatusBar.vue'
 import type {Feature} from 'geojson'
 import BatchPanel from './features/table/BatchPanel.vue'
 import SnapPanel from './features/snap/SnapPanel.vue'
+import type {StatsRequest} from './features/chat/quickMap'
 import SpatialChat from './features/chat/SpatialChat.vue'
 import type {ThemeCommand} from './features/chat/themeCommand'
 import RoadContext from './features/roads/RoadContext.vue'
@@ -35,6 +36,11 @@ const StatsPanel=defineAsyncComponent(()=>import('./features/stats/StatsPanel.vu
 const statsMode=ref(false),statsStarted=ref(false),showResults=ref(true),picked=ref('')
 const bounds=ref<number[]>([]),overlays=shallowRef<Feature[]>([])
 const emptyRows:Feature[]=[],emptyBounds:number[]=[]
+const requestedStats=shallowRef<Pick<StatsRequest,'kind'>>()
+function askForStats({kind}:StatsRequest){
+  requestedStats.value={kind}
+  showStats()
+}
 function showStats(id=''){
   if(id&&drawer.value)return
   picked.value=id
@@ -569,7 +575,7 @@ onMounted(async()=>{
   @settings="config?closeKey():config=true" @panel="panel"/>
 <main aria-label="공간정보 작업실" :aria-busy="busy" :class="{expanded:sidebar,statistics:statsMode}">
   <section v-show="sidebar" class="side">
-    <StatsPanel v-if="statsStarted" v-show="statsMode" :box="statsMode?bounds:emptyBounds" :rows="features" :three="three"
+    <StatsPanel v-if="statsStarted" :requested="requestedStats" v-show="statsMode" :box="statsMode?bounds:emptyBounds" :rows="features" :three="three"
       :token="real?key:''" :picked="picked" @close="statsMode=false" @hide="sidebar=false" @flat="three=false"
       @wider="view?.wider()" @fit="rows=>view?.fit(rows,16)" @draw="rows=>overlays=rows"
       @results="visible=>showResults=visible" @clear="picked=''"/>
@@ -680,7 +686,7 @@ onMounted(async()=>{
       <button :class="{active:!analysisMode&&!routeMode}" :aria-pressed="!analysisMode&&!routeMode" @click="analysisMode=false;routeMode=false">위치 브리핑</button>
       <button :class="{active:routeMode}" :aria-pressed="routeMode" @click="analysisMode=false;routeMode=true;routeOpened=true;picking=false">최단거리 챗봇</button>
     </div>
-    <SpatialChat ref="chat" :roads="roads" :pick-place="pickPlace" v-show="analysisMode" :active="drawer&&analysisMode" :box="three?[]:bounds" :sources="analysisSources" :focus="()=>view?.focus()" :features="features" :parcel-incomplete="previewing" :token="key" @draw="drawAnalysis" @private-route="drawPrivateRoad" :apply-theme="applyTheme" @terrain="mode=>view?.national(false,mode)" @reveal="revealAnalysis" @locate="requestPosition"/>
+    <SpatialChat ref="chat" :roads="roads" :pick-place="pickPlace" v-show="analysisMode" :active="drawer&&analysisMode" :box="three?[]:bounds" :sources="analysisSources" :focus="()=>view?.focus()" :features="features" :parcel-incomplete="previewing" :token="key" @draw="drawAnalysis" @private-route="drawPrivateRoad" @stats="askForStats" :apply-theme="applyTheme" @terrain="mode=>view?.national(false,mode)" @reveal="revealAnalysis" @locate="requestPosition"/>
     <button v-if="analysisMode" type="button" @click="reviewing=true"><FileSpreadsheet aria-hidden="true"/>거리표 엑셀 검수</button>
     <p v-if="routeMode" class="hint">파일과 로컬 모델용입니다. 설치 없이 장소로 경로를 찾으려면 <button @click="analysisMode=true;routeMode=false">공간분석 열기</button></p>
     <RoadContext v-if="routeOpened" v-show="routeMode" :focus="()=>view?.focus()" @locate="locateRoad"/>
