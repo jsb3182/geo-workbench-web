@@ -1,4 +1,5 @@
 import {sensitive} from '../chat/chatPlan'
+import {followClock} from './followClock'
 import {allowsModel,blocked,cancelled,clarify,compact,dateWords,forbidden,invalid,named,siteTopic,tabs,waterFollowup,type Action,type Tab} from './intent'
 export {allowsModel,siteTopic,tabs,type Action,type Tab} from './intent'
 
@@ -76,6 +77,8 @@ export async function entry(text:string,previous?:Action):Promise<Action|undefin
   if(/카페|식당|맛집|주차장(?!.*(?:길|진입로|경로|잠|침수))|관측소|좌표|검색|위치찾|주제도|지적도|교통상황|최단거리|주소|층수조회|필지수|길찾기|근처.*찾아|카카오|지도켜|위치$/.test(q))return
   const question=clarify(q)
   if(question)throw Error(question)
+  const shifted=followClock(q,previous)
+  if(shifted)return shifted
   const follow=previous&&['그림자','일조'].includes(previous.tab)&&/^(?:그럼|그러면|이번엔)?(?:오전|오후|낮|밤)?\d{1,2}(?:시(?:(?:\d{1,2}분)?|반)|:\d{2})(?:는|은|로|엔|에는|어때)?[?!.]*$/.test(units(q))
   if(!follow&&!waterFollowup(q,previous?.tab)&&!siteTopic(q))return
   const a=await interpret(text,0,false,undefined,undefined,previous?.tab)
