@@ -180,3 +180,31 @@ test('긴급·재난 유형 질문은 일반 장소 검색으로 대체하지 �
   await expect(last.locator('a[href*="search_emergency_room"]')).toHaveCount(1)
   expect(terms).toEqual([])
 })
+
+test('거리 단위와 의문형 어미를 지명에 붙이지 않고 장소·거리 조건을 보존한다',()=>{
+  for(const [q,a,near,radius] of [
+    ['가까운 데 병원 없나요?','','병원',500],
+    ['가까운 곳에 커피집 없을까요?','','카페',500],
+    ['1km 안에 있는 대피소 보여줘','','대피소',1000],
+    ['수원역에서 300미터 안에 약국 없어요?','수원역','약국',300],
+    ['일 킬로 이내에 카페 있나요?','','카페',1000]
+  ])expect(freeQuestion(String(q),{}),String(q)).toMatchObject({plan:{tool:'place',a,near,radius}})
+  expect(freeQuestion('서울역 1km 이내',{})).toMatchObject({plan:{tool:'buffer',a:'서울역',radius:1000}})
+  for(const q of ['1km 안에 있는 잘 모르는 시설 찾아줘','1km 안에 있는 병원 두 곳 제외하고','9km 안에 있는 대피소 보여줘','3km 안에 병원이나 카페 알려줘']){
+    let answer
+    try{answer=freeQuestion(q,{})}catch{continue}
+    expect(answer,q).not.toHaveProperty('plan')
+  }
+})
+
+test('한 곳만 요청하면 확인 후 검색한 전체 후보에서 가장 가까운 한 곳만 표시한다',async({page})=>{
+  const {terms,ask,last}=await fixture(page,true,()=>rows(fake))
+  expect(freeQuestion('용산역에서 가까운 카페 하나만 추천해 줘',{})).toMatchObject({plan:{near:'카페',a:'용산역',oneOnly:true}})
+  await ask('서울역 근처 카페 한 곳만 찾아줘')
+  await expect(page.getByRole('region',{name:'공간분석 조건 확인'})).toContainText('한 곳만')
+  expect(terms).toEqual([])
+  await button(page,'분석 실행').click()
+  await expect(last.locator('.near-place')).toHaveCount(1)
+  await expect(last.locator('.near-place')).toContainText('가상5')
+  expect(terms).toEqual(['카페'])
+})

@@ -132,7 +132,7 @@ export async function analyze(env:Environment,plan:Action,signal:AbortSignal,che
     }
     signal.throwIfAborted()
     env.progress('주변 장소를 거리순으로 정리하고 있습니다.')
-    return findNearby(env.token,plan.near,center,plan.radius,signal)
+    return findNearby(env.token,plan.near,center,plan.radius,signal,plan.oneOnly)
   }
   const two=plan.tool==='route'||plan.tool==='line'
   const allowTrip=!checked&&(two||plan.tool==='place'||plan.tool==='position')

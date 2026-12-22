@@ -103,6 +103,9 @@ export function freeQuestion(input:string,context:Context,draft?:Draft):Answer{
   }catch(error){
     const pair=casualRoute(q)
     if(pair)return {query:q,plan:{tool:pair.method==='line'?'line':'route',a:pair.a,b:pair.b},choose:pair.method==='ask',assembled:true}
+    // 거리 조건을 우선 해석한다. 실패한 요청 문장을 상호로 보내지 않는다.
+    if(/(?:\d|[일이삼사오육칠팔구십백천만반])(?:km|m|미터|키로|킬로)(?:안에|이내|내에)/i.test(compact))
+      return {reply:{text:'범위 안에서 찾으려는 장소 종류를 알려 주세요. 예를 들어 “1km 안에 대피소”처럼 물어보세요.'}}
     const alternative=correction(q,context)??singlePlace(q)
     if(alternative)return alternative
     throw error

@@ -10,8 +10,8 @@ export type Nearby={center:Place,items:Candidate[],term?:Facility,radius?:number
 const aliases:Record<string,Facility>={까페:'카페',커피숍:'카페',커피집:'카페',커피전문점:'카페',식당:'음식점',공중화장실:'화장실',정류장:'버스정류장'}
 const categories=new Map<string,Facility>([...nearbyTerms.map(t=>[t,t] as const),...Object.entries(aliases)])
 const names=[...categories.keys()].sort((a,b)=>b.length-a.length).join('|')
-const near=new RegExp('('+names+')(?:들)?(?:의)?(?:위치|어딘지)?(?:이|가|는|을|를|도)?(?:좀)?(?:어디(?:에)?(?:있(?:어|나|나요|니)|야)?|있(?:어|나요|니)|찾아|알려|찾아봐|보여|검색|표시|찍어|추천)?(?:해)?(?:줘|주세요|줄래|줄수있어|줄수있나요)?요?$')
-const marker=/근처|주변|인근|가까운|반경|이내|\d(?:km|미터|키로|킬로|m)$/i
+const near=new RegExp('('+names+')(?:들)?(?:의)?(?:위치|어딘지)?(?:이|가|는|을|를|도)?(?:하나만|한곳만)?(?:좀)?(?:어디(?:에)?(?:있(?:어|나|나요|니)|야)?|있(?:어|나요|니)|없(?:어|나요|니|을까)|찾아|알려|찾아봐|보여|검색|표시|찍어|추천)?(?:해)?(?:줘|주세요|줄래|줄수있어|줄수있나요)?요?$')
+const marker=/근처|주변|인근|가까운|반경|이내|(?:\d|[일이삼사오육칠팔구십백천만반])(?:km|미터|키로|킬로|m)(?:(?:안|내)(?:에)?(?:있는)?)?$/i
 const missing='기준점과 종류 한 가지를 알려 주세요. 예를 들어 “서울역 주변 약국” 또는 “여기 반경 1km 카페”입니다.'
 
 
@@ -70,7 +70,8 @@ export function nearbyRequest(input:string):Answer|undefined{
   if(amount&&!/^((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|[일이삼사오육칠팔구십백천만반]{1,9})$/.test(amount))throw Error(missing)
   const radius=amount?understand('여기 반경 '+amount+unit).radius!:500
   if(radius<50||radius>5000)throw Error('주변 장소는 반경 50m부터 5km까지 찾을 수 있습니다.')
-  return {query:input,plan:{tool:'place',a,radius,near:term},assembled:true}
+  const oneOnly=/(?:하나만|한곳만)/.test(match[0])
+  return {query:input,plan:{tool:'place',a,radius,near:term,oneOnly},assembled:true}
 }
 
 export function chooseNearby(input:string,last?:Nearby):Answer|undefined{
@@ -105,9 +106,9 @@ export async function scanNearby(token:string,term:Facility,center:Place,radius:
   return {center,found,partial:page.total>1000}
 }
 
-export async function findNearby(token:string,term:Facility,center:Place,radius:number,signal:AbortSignal){
+export async function findNearby(token:string,term:Facility,center:Place,radius:number,signal:AbortSignal,oneOnly=false){
   const {found,partial}=await scanNearby(token,term,center,radius,signal)
-  const items=found.slice(0,5)
+  const items=found.slice(0,oneOnly?1:5)
   const rows=[feature({type:'Polygon',coordinates:[circle(center.point,radius)]}),
     feature({type:'Point',coordinates:center.point},{terminal:'start'}),
     ...items.map((p,i)=>feature({type:'Point',coordinates:p.point},{terminal:'end',순위:i+1,장소:p.title}))]
