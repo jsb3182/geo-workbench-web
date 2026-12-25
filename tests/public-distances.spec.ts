@@ -17,6 +17,20 @@ function graph(ys:number[],links:[number,number,number][]){
 const g=graph([0,200,400,600,2000],[[0,1,2000],[0,2,9000],[1,2,2000],[2,3,2000]])
 const error=(message:string)=>({error:expect.stringContaining(message)})
 
+test('고립된 도로 옆의 공통 출발점은 묶음·순서와 무관하고 근거리의 1/4 제한을 지킨다',()=>{
+  const g=graph([0,-5,40,...Array.from({length:13},(_,i)=>200+i*40)],[
+    [0,1,60],...Array.from({length:13},(_,i):[number,number,number]=>[i+2,i+3,1800])
+  ])
+  const solve=prepareRoutes(g)
+  const targets=[at(200),at(680)]
+  const first=solve(at(0),targets,true)
+  expect(first).toEqual(targets.map(()=>expect.objectContaining({startGap:44,alternateStart:true})))
+  expect(solve(at(0),targets.slice().reverse(),true)).toEqual(first.slice().reverse())
+  expect(solve(at(0),[at(680)],true)).toEqual([first[1]])
+  expect(solve(at(0),[at(90)],true)).toEqual([error('연결된 자동차 경로')])
+  expect(solve(at(0),[at(-5)],false)[0]).toMatchObject({meters:6,startGap:0})
+})
+
 test('격자 경계 부근과 같은 거리의 노드에서도 색인과 전수 탐색이 일치한다',()=>{
   const ys=[-2800,-2510,-2500,-2490,-3,3,2498,2501,2503,2900]
   const roads=graph(ys,ys.slice(1).map((_,i)=>[i,i+1,120]))

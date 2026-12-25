@@ -36,6 +36,7 @@ export async function rankFacilities(found:Candidates,partial:boolean,paths:Sear
   signal.throwIfAborted()
   if(partial||found.length>90)throw Error('검색 상한을 넘거나 후보가 90곳보다 많습니다. 반경을 줄여 전체 후보를 다시 비교하세요.')
   const routes:FacilityRoute[]=[],unresolved:RoadComparison['unresolved']=[]
+  let origin:XY|undefined
   for(let i=0;i<found.length;i+=9){
     const batch=found.slice(i,i+9)
     const results=await paths(batch.map(item=>item.point))
@@ -45,7 +46,12 @@ export async function rankFacilities(found:Candidates,partial:boolean,paths:Sear
       const {title,detail,meters}=batch[j]
       if('error' in path)unresolved.push({title,reason:path.error})
       else if(Math.max(path.startGap,path.endGap)>150)unresolved.push({title,reason:'도로 연결점이 150 m보다 멉니다.'})
-      else routes.push({title,detail,straight:meters,path})
+      else{
+        origin??=path.line[0]
+        if(origin[0]!==path.line[0][0]||origin[1]!==path.line[0][1])
+          throw Error('비교 경로의 출발점이 달라 순위를 표시할 수 없습니다.')
+        routes.push({title,detail,straight:meters,path})
+      }
     })
   }
   routes.sort((a,b)=>a.path.meters-b.path.meters||a.title.localeCompare(b.title,'ko'))
@@ -54,7 +60,9 @@ export async function rankFacilities(found:Candidates,partial:boolean,paths:Sear
     !routes.length?'계산할 수 있는 경로가 없어 최단 판단을 보류합니다.':
     (unresolved.length?'일부 후보의 도로가 연결되지 않아 전체 최단 판단은 보류합니다. ':'')+
     (tied>1?'계산한 최단거리 동률 '+tied+'곳입니다.':(unresolved.length?'비교 가능한 후보 중 ':'검색 후보 중 ')+'도로 최단 · '+routes[0].title)
-  return {summary,unresolved,routes}
+  const offset=routes[0]?.path
+  const note=offset?.alternateStart?'\n가장 가까운 노드의 연결이 제한되어 '+offset.startGap+' m 떨어진 도로에서 모두 출발합니다. 그곳까지 이동 가능한지 확인하세요.':''
+  return {summary:summary+note,unresolved,routes}
 }
 
 // 지도에는 도로망의 연결점만 그린다. 기기의 원본 좌표나 미연결 구간을 경로에 덧붙이지 않는다.

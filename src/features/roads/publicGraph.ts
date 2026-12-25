@@ -1,7 +1,7 @@
 import TinyQueue from 'tinyqueue'
 import type {XY} from '../../core/geo'
 
-export type RoadPath={meters:number,line:XY[],startGap:number,endGap:number}
+export type RoadPath={meters:number,line:XY[],startGap:number,endGap:number,alternateStart?:boolean}
 export type RoadOutcome=RoadPath|{error:string}
 type Candidate={index:number,gap:number}
 type Target={slot:number,ends:Candidate[],startLimit:number}
@@ -122,6 +122,19 @@ function search(g:Uint32Array,{n,off,to,len}:ReturnType<typeof graphLayout>,a:XY
     return list
   }
 
+  // 목적지와 관계없이 인접 후보 크기(12개)를 넘는 방향 연결망까지 이어지는지 확인한다.
+  // 작은 도서 지역처럼 모든 후보가 고립돼 있으면 가장 가까운 원래 도로를 유지한다.
+  function connected({index,gap}:Candidate){
+    if(gap>150)return false
+    const seen=new Set([index])
+    for(const v of seen){
+      for(let j=g[off+v];j<g[off+v+1];j++){
+        seen.add(g[to+j])
+        if(seen.size>12)return true
+      }
+    }
+    return false
+  }
   const results:RoadOutcome[]=Array.from(targets,()=>({error:missing}))
   if(!targets.length)return results
   const starts=candidates(a)
@@ -140,7 +153,8 @@ function search(g:Uint32Array,{n,off,to,len}:ReturnType<typeof graphLayout>,a:XY
   if(!pending.length)return results
   const dist=new Uint32Array(n).fill(inf),prev=new Uint32Array(n)
   // 후보 간 비교에서는 같은 출발 노드에서 닿지 않는 목적지를 따로 보류한다.
-  for(const origin of fixedStart?starts.slice(0,1):starts){
+  const origins=fixedStart?[starts.find(connected)??starts[0]]:starts
+  for(const origin of origins){
     const start=origin.index
     if(origin!==starts[0])pending=pending.filter(t=>origin.gap<=t.startLimit)
     if(!pending.length)break
@@ -172,7 +186,8 @@ function search(g:Uint32Array,{n,off,to,len}:ReturnType<typeof graphLayout>,a:XY
       const line:XY[]=[]
       for(let v=dest.index;v!==start;v=prev[v])line.push(point(v))
       line.push(point(start))
-      results[slot]={meters:dist[dest.index]/10,line:line.reverse(),startGap:origin.gap,endGap:dest.gap}
+      results[slot]={meters:dist[dest.index]/10,line:line.reverse(),startGap:origin.gap,endGap:dest.gap,
+        ...(fixedStart&&origin!==starts[0]?{alternateStart:true}:{})}
     }
     pending=unresolved
   }
