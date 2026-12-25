@@ -212,7 +212,7 @@ export async function placeLookup(key:string,input:string,signal?:AbortSignal){
 }
 
 function checkPolygon(f:import('geojson').Feature){
-  if(!['Polygon','MultiPolygon'].includes(f?.geometry?.type))throw Error('조회한 레이어의 면 도형을 읽을 수 없습니다.')
+  if(!['Polygon','MultiPolygon'].includes(f?.geometry?.type))throw new IncompleteData()
 }
 
 export async function buildingWfs(key:string,box:string){
@@ -243,21 +243,49 @@ export async function lookupParcel(key:string,id:string,signal:AbortSignal):Prom
   return rows.length?rows[0]:null
 }
 
-export async function dataLookup(key:string,layer:string,filter:Record<string,string>,limit=1000,beforePage?:()=>void){
-  const features:import('geojson').Feature[]=[]
-  for(let page=1;features.length<limit;page++){
-    beforePage?.()
-    const r=await query('data',key,{request:'GetFeature',data:layer,size:String(limit),page:String(page),geometry:'true',attribute:'true',...filter})
-    const rows=r?.result?.featureCollection?.features
-    if(!r||!rows?.length)break
-    for(const f of rows){
-      checkPolygon(f)
-      features.push(f)
-      if(features.length===limit)break
-    }
-    if(features.length>=Number(r.record?.total||features.length))break
+export class IncompleteData extends Error {
+  constructor(){super('조회 응답이 불완전합니다. 범위를 확인한 뒤 다시 조회하세요.')}
+}
+
+// 전체 건수와 실제로 받은 행 수가 맞아야 조회 결과로 사용한다.
+export async function readDataPages(fetchPage:(n:number)=>Promise<unknown>,limit:number,schoolPoint=false){
+  const rows:import('geojson').Feature[]=[]
+  const seen=new Set<string>()
+  let expected:number|undefined
+  const number=(value:unknown)=>{
+    try{return count(value)}catch{throw new IncompleteData()}
   }
-  return features
+  if(!Number.isSafeInteger(limit)||limit<1||limit>1000)throw new IncompleteData()
+  for(let page=1;;page++){
+    const data=await fetchPage(page)
+    if(page===1&&data===null)return rows
+    if(!record(data)||!record(data.result)||!record(data.result.featureCollection))throw new IncompleteData()
+    const items=data.result.featureCollection.features
+    if(!Array.isArray(items)||items.length>limit)throw new IncompleteData()
+    // 단일 지점의 학교 안내에는 합계가 생략된 응답도 있다.
+    const total=schoolPoint&&page===1&&data.record===undefined&&items.length===1?1:
+      number(record(data.record)?data.record.total:undefined)
+    if(expected!==undefined&&expected!==total||rows.length+items.length>total||!items.length&&total>0)
+      throw new IncompleteData()
+    if(data.page!==undefined&&(!record(data.page)||number(data.page.current)!==page))throw new IncompleteData()
+    expected=total
+    for(const item of items){
+      checkPolygon(item)
+      const id=item.id==null?JSON.stringify([item.geometry,item.properties]):'id:'+item.id
+      if(seen.has(id))throw new IncompleteData()
+      seen.add(id)
+      rows.push(item)
+      if(rows.length===limit)return rows
+    }
+    if(rows.length===total)return rows
+  }
+}
+
+export async function dataLookup(key:string,layer:string,filter:Record<string,string>,limit=1000,beforePage?:()=>void){
+  return readDataPages(async page=>{
+    beforePage?.()
+    return query('data',key,{request:'GetFeature',data:layer,size:String(limit),page:String(page),geometry:'true',attribute:'true',...filter})
+  },limit,layer==='LT_C_DESCH'&&filter.geomFilter?.startsWith('POINT('))
 }
 
 export function polygonFilter(g:import('geojson').Geometry){

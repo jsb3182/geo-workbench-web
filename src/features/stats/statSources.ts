@@ -1,7 +1,7 @@
 import {computed,ref,shallowRef,watch} from 'vue'
 import type {Feature} from 'geojson'
 import {tiles,type Entry,type Kind} from './statistics'
-import {dataLookup,VWorldPause} from '../../api/vworld'
+import {dataLookup,IncompleteData,VWorldPause} from '../../api/vworld'
 import {readSnapshot,type Stamp} from '../../api/snapshot'
 
 type Batch=Stamp&{items:Entry[]}
@@ -85,7 +85,7 @@ export function useBuildings(box:()=>number[],token:()=>string,active:()=>boolea
         if(stale)return
         buildings.value=rows
         if(rows.length>=1000)buildingNote.value='건물은 최대 1,000건만 집계합니다. 더 확대하세요.'
-      }catch(error){if(!stale)buildingNote.value=error instanceof VWorldPause?error.message:'건물 조회 실패 · 브이월드 연결을 확인하세요.'}
+      }catch(error){if(!stale)buildingNote.value=error instanceof IncompleteData||error instanceof VWorldPause?error.message:'건물 조회 실패 · 브이월드 연결을 확인하세요.'}
       finally{if(!stale)waiting.value=false}
     },550)
     cleanup(()=>{stale=true;clearTimeout(timer)})
