@@ -3,6 +3,7 @@ import {computed,inject,nextTick,onBeforeUnmount,ref,shallowRef,watch} from 'vue
 import {ArrowUp,MapPin,MessageSquarePlus} from 'lucide-vue-next'
 import type {Feature} from 'geojson'
 import type {XY} from '../../core/geo'
+import {useBatchAge} from '../stats/useBatchAge'
 import {batchTime} from '../../api/snapshot'
 import {zones,type Zone,type Speeds} from '../../api/traffic'
 import type {createRoadClient} from '../roads/roadClient'
@@ -197,9 +198,10 @@ function siteModel(){
     return tabs[choices.indexOf(label.trim())]??'거절'
   }
 }
+const age=useBatchAge()
 function recentTraffic(){
   const speed=messages.value.slice().reverse().find(m=>m.speeds)?.speeds
-  if(speed)return speed.area+' 권역, '+batchTime(speed.at)+' 수집 (한국 시간)'+(speed.previous?' 이전 수집본':'')
+  if(speed)return speed.area+' 권역, '+batchTime(speed.at)+' 수집 (한국 시간)'+(speed.previous?' 이전 수집본':'')+' '+age(speed.at,'flow')
 }
 defineExpose({canCompare,reviewTrip,siteModel,start,state,close,recentTraffic})
 
@@ -509,7 +511,7 @@ async function execute(query:string,plan:Task,chosen?:Zone,checked=false){
             <b>{{r.road}}</b><b>{{r.speed}} km/h</b>
             <small>{{r.time}} 수집 / 링크 {{r.link}}</small>
           </div>
-          <small>국가교통정보센터<br>{{batchTime(m.speeds.at)}} 수집 (한국 시간) · {{m.speeds.previous?'이전 수집본':'저장된 자료'}}</small>
+          <small>국가교통정보센터<br>{{batchTime(m.speeds.at)}} 수집 (한국 시간) · {{m.speeds.previous?'이전 수집본':'저장된 자료'}} <strong v-if="age(m.speeds.at,'flow')">{{age(m.speeds.at,'flow')}}</strong></small>
         </template>
         <div v-if="m.map&&i===messages.length-1&&context.nearby?.items.length&&!deciding&&!compare&&!draft" class="near-list">
           <button v-for="(p,n) in context.nearby.items" :key="n" :disabled="!!progress" class="near-place" @click="send((n+1)+'번까지')">

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {forecastSections,type Section} from '../../api/forecast'
 import {ref,shallowRef,watch} from 'vue'
+import {useBatchAge} from './useBatchAge'
 import {readSnapshot,batchTime,type Prediction} from '../../api/snapshot'
 import type {Entry} from './statistics'
 import {placeLookup} from '../../api/vworld'
@@ -58,6 +59,7 @@ watch([selected,()=>props.token],async([id,key],_,cleanup)=>{
   }catch{if(!stale)note.value='교통예측을 조회하지 못했습니다.'}
   finally{if(!stale)busy.value=false}
 })
+const age=useBatchAge()
 function speed(value:number|null){return value===null?'자료 없음':value+' km/h'}
 function fit(){emit('fit',anchors.value.map(p=>feature({type:'Point',coordinates:[p.x,p.y]})))}
 </script>
@@ -67,7 +69,9 @@ function fit(){emit('fit',anchors.value.map(p=>feature({type:'Point',coordinates
       <option :value="0">예측 구간 선택</option>
       <option v-for="s in sections" :key="s.id" :value="s.id">{{s.name}} · {{s.start}} → {{s.end}}</option>
     </select>
-    <p v-if="speeds">{{batchTime(speeds.at)}} 수집 (한국)<br>{{speeds.date.slice(4,6)}}월 {{speeds.date.slice(6)}}일 {{speeds.hour}}시 예측 기록<br>본선 {{speed(speeds.main)}} · 우회 {{speed(speeds.detour)}}</p>
+    <p v-if="speeds">{{batchTime(speeds.at)}} 수집 (한국)<br>
+      <strong v-if="speeds.previous">이전 예측 자료 · </strong>
+      <strong v-if="age(speeds.at,'forecast')">{{age(speeds.at,'forecast')}}<br></strong>{{speeds.date.slice(4,6)}}월 {{speeds.date.slice(6)}}일 {{speeds.hour}}시 예측 기록<br>본선 {{speed(speeds.main)}} · 우회 {{speed(speeds.detour)}}</p>
     <p v-if="busy||note" role="status">{{busy?'예측 자료 조회 중…':note}}</p>
     <button v-if="!sections.length&&!busy" @click="catalog">다시 조회</button>
     <button v-if="anchors.length" @click="fit">예측 지점으로 이동</button>

@@ -4,12 +4,14 @@ import {ChevronLeft,Layers3,Expand,LocateFixed,X,ExternalLink,Scan} from 'lucide
 import type {Feature} from 'geojson'
 import {feature} from '../../core/geo'
 import {colors,palette,summarize,shade,ring,type Entry,type Filter,type Hit,type Kind} from './statistics'
+import {useBatchAge} from './useBatchAge'
 import {batchTime} from '../../api/snapshot'
 import {useTraffic,useBuildings} from './statSources'
 import ForecastLayer from './ForecastLayer.vue'
 
 const props=defineProps<{box:number[],rows:Feature[],three:boolean,token:string,picked:string,requested?:{kind:Kind}}>()
 const emit=defineEmits<{close:[],hide:[],flat:[],wider:[],fit:[rows:Feature[]],draw:[rows:Feature[]],results:[visible:boolean],clear:[]}>()
+const age=useBatchAge()
 const initial=!!props.token&&!props.rows.length
 const on=reactive({result:true,building:false,accident:initial,work:initial,block:initial,other:false,safe:false,camera:false,forecast:false})
 const labels:Record<Kind,string>={result:'작업 결과',building:'건물',accident:'사고',work:'공사',block:'통제',other:'기타 돌발',safe:'주의운전',camera:'CCTV',forecast:'교통예측'}
@@ -27,7 +29,7 @@ watch(()=>props.requested,request=>{
 },{immediate:true})
 const forecasts=shallowRef<Entry[]>([])
 const range=computed(()=>Math.max(10,Math.min(Number(radius.value)||10,50000)))
-const {points,loading,time,errors,wide,retry,previous,missingSource}=useTraffic(()=>props.box,on,()=>props.three)
+const {points,loading,time,errors,wide,outside,retry,previous,missingSource}=useTraffic(()=>props.box,on,()=>props.three)
 const {buildings,buildingNote,waiting}=useBuildings(()=>props.box,()=>props.token,()=>on.building&&!props.three)
 const stats=computed(()=>summarize(props.three?[]:props.box,on.result?props.rows:[],
   on.forecast&&props.token?[...points.value,...forecasts.value]:points.value,mode.value,range.value,buildings.value))
@@ -55,11 +57,27 @@ function reset(){
   mode.value='all'
   select('')
 }
-const missing=computed(()=>!!(errors.value.length||wide.value||buildingNote.value||stats.value.skipped))
-const busy=computed(()=>loading.value||waiting.value)
+const busy=computed(()=>loading.value||waiting.value||props.box.length!==4)
+const total=computed(()=>{
+  if(stats.value.hits.length)return stats.value.hits.length.toLocaleString('ko-KR')
+  if(notice.value)return '–'
+  return '0'
+})
+const notice=computed(()=>{
+  const partial=stats.value.hits.length?' · 일부 자료만 집계':''
+  if(busy.value)return '레이어 조회 중'+partial
+  if(errors.value.length)return errors.value.join(', ')+' 조회 실패'+partial
+  if(outside.value)return '교통 자료 제공 범위 밖입니다.'+partial
+  if(wide.value||buildingNote.value)return (buildingNote.value||'교통 자료는 지도를 더 확대하세요.')+partial
+  if(stats.value.skipped)return '일부 도형을 제외했습니다.'+partial
+  if(on.forecast&&!forecasts.value.length)return '예측 지점을 확인하세요.'+partial
+  if(!Object.values(on).some(Boolean))return '집계할 레이어를 켜세요.'
+  return ''
+})
 function countFor(k:Kind){
   if(!on[k]||props.three||k==='forecast'&&!forecasts.value.length)return '–'
   if(k==='building'&&waiting.value||k!=='building'&&k!=='result'&&k!=='forecast'&&loading.value)return '…'
+  if(outside.value&&k!=='building'&&k!=='result'&&k!=='forecast')return '–'
   if(k==='building'&&buildingNote.value&&!buildings.value.length||(k==='camera'||k==='safe')&&wide.value)return '–'
   const source=k==='safe'?'주의운전':k==='camera'?'CCTV':['accident','work','block','other'].includes(k)?'사고·공사·통제':''
   if(errors.value.includes(source)&&missingSource(source))return '–'
@@ -102,10 +120,13 @@ watch(()=>on.result&&mode.value==='all',visible=>emit('results',visible),{immedi
     </div>
     <div v-else class="stats-body" ref="scroller">
       <div class="overview">
-        <div class="tally"><Scan/>현재 화면 <strong data-total>{{requested&&!stats.hits.length&&(busy||missing)?'–':stats.hits.length.toLocaleString('ko-KR')}}</strong>건
+        <div class="tally"><Scan/>현재 화면 <strong data-total>{{total}}</strong>{{total==='–'?'':'건'}}
           <button @click="emit('wider')"><Expand/>넓게 보기</button>
         </div>
-        <div v-if="busy||missing" role="status">{{busy?'레이어 조회 중 · 현재 집계':'일부 자료만 집계'}}</div>
+        <div v-if="notice" role="status">{{notice}}</div>
+        <small v-if="time" class="stamp">교통 자료 기준 {{batchTime(time)}} (한국)</small>
+        <strong v-if="age(time,'map')" class="delay">{{age(time,'map')}}</strong>
+        <strong v-if="previous" class="delay">이전 자료 포함</strong>
         <details v-if="box.length===4" class="extent"><summary>화면 이동 시 다시 집계 · BBOX</summary>
           서 {{box[0].toFixed(5)}} · 남 {{box[1].toFixed(5)}}<br>동 {{box[2].toFixed(5)}} · 북 {{box[3].toFixed(5)}}<br>경위도 기준 · EPSG:4326
         </details>
@@ -133,7 +154,7 @@ watch(()=>on.result&&mode.value==='all',visible=>emit('results',visible),{immedi
           <template v-else>
             <p v-if="wide">주의운전과 CCTV는 4개 권역까지 조회합니다. 더 확대하세요.</p>
             <p v-if="errors.length" role="alert">{{errors.join(', ')}} 조회 실패{{previous?' · 이전 자료 유지':''}} <button @click="retry++">다시 조회</button></p>
-            <small v-if="time">ITS 수집본 · 가장 이른 시각 (한국)<br>{{batchTime(time)}} {{previous?'· 이전 자료 포함':''}} <button class="renew" @click="retry++">수집본 다시 읽기</button></small>
+            <small v-if="time">ITS 수집본 · 가장 이른 시각 (한국)<br>{{batchTime(time)}}<br>저장된 자료만 다시 읽습니다. <button class="renew" @click="retry++">수집본 다시 읽기</button></small>
             <small v-if="on.block">통제 문구가 있는 항목은 전체에서 한 번만 셉니다.</small>
             <ForecastLayer v-if="on.forecast" :token="token" @anchors="v=>forecasts=v" @fit="v=>emit('fit',v)"/>
           </template>
@@ -147,7 +168,7 @@ watch(()=>on.result&&mode.value==='all',visible=>emit('results',visible),{immedi
           <template v-if="stats.hits.length">
             <span>1건</span><div class="swatches" :style="{opacity:opacity/100}"><i v-for="c in peak===1?[palette[2]]:palette" :key="c" :style="{background:c}"></i></div><span>{{peak}}건</span>
           </template>
-          <small v-else>켜진 레이어에 결과가 없으면 지도를 넓혀 보세요.</small>
+          <small v-else-if="total==='0'">켜진 레이어에 결과가 없으면 지도를 넓혀 보세요.</small>
           <label>불투명도<input aria-label="격자 불투명도" type="range" min="10" max="100" step="5" v-model.number="opacity">{{opacity}}%</label>
         </div>
         <label>분석 범위<select v-model="mode" aria-label="분석 범위"><option value="all">화면 전체</option><option value="intersect">중심 반경과 교차</option><option value="within">중심 반경에 전체 포함</option></select></label>
