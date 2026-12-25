@@ -1,4 +1,5 @@
 import type {Answer,Context} from './chatPlan'
+import {compactQuestion} from './questionText'
 import {endpointName} from './spatial'
 
 const coffeeWord=/커피(?:숍|샵|집|전문점)?|카페|까페/
@@ -49,18 +50,22 @@ export function personalFacility(input:string):Answer|undefined{
   const limit=facilityLimit(q)
   if(limit)return limit
   const term=types[0]
+  if(term==='병원'||term==='대피소')
+    return {reply:{text:'반경은 100m부터 3km까지 지정할 수 있어요. “내 위치에서 500m 이내 '+term+' 찾아줘”처럼 한 가지 시설과 거리를 확인해 주세요.'}}
   return {reply:{text:'내 위치를 한 번 확인하고 지도가 이동한 뒤 “주변 '+term+'”으로 다시 물어보세요. 기기 위치를 쓰지 않고 현재 지도 중심에서 찾을 수도 있어요.',
     suggestions:['내 위치 조회','지도 중심 주변 '+term]}}
 }
 
 export function facilityLimit(input:string):Answer|undefined{
-  const q=input.replace(/\s/g,'')
+  const q=compactQuestion(input)
   if(/응급실|응급환자|긴급구조|구급차/.test(q))
     return {reply:{text:'긴급 상황이면 119에 연락하세요. 실시간 응급실 수용 여부는 확인할 수 없습니다.',source:'응급실'}}
   if(/병원|의원/.test(q)&&/진료중|지금진료|야간진료|영업|문열|열려|치료|처방|입원가능|수용가능/.test(q))
     return {reply:{text:'현재 진료·수용 여부는 확인할 수 없습니다. 의료기관에 확인하세요. 긴급 상황이면 119에 연락하세요.',source:'병원'}}
   if(/대피소|대피시설|대피장소/.test(q)&&/지진|화학|민방위|수해|홍수|폭우|침수|산불|공습|안전|개방|열려|문열|운영중|대피해도|가도돼|수용/.test(q))
     return {reply:{text:'재난 종류에 따라 대피시설이 달라요. 국민안전24의 대피시설과 현장 안내를 확인하세요. 개방 여부와 안전한 경로는 판단할 수 없습니다.',source:'대피소'}}
+  if(/병원|대피소/.test(q)&&/도보|걸어서|걸어가|보행|자전거|대중교통/.test(q))
+    return {reply:{text:'도보·자전거·대중교통 경로는 지원하지 않습니다. 자동차 도로망으로 비교하려면 이동 수단을 다시 확인하세요.'}}
   if(/(?:커피|카페|병원|대피소|약국)(?:숍|샵|집)?(?:이랑|하고|와|랑|과|또는|이나|나|,)(?:커피|카페|병원|대피소|약국)/.test(q))
     return {reply:{text:'어떤 종류부터 찾을까요? 한 번에 한 종류를 선택해 주세요.',
       suggestions:/^(?:지금|현재)?(?:내|제)(?:위치|근처|주변)(?:에서|기준으로|기준)?(?:가장|제일)?(?:가까운)?(?:병원(?:이나|과|이랑|또는)대피소|대피소(?:나|와|랑|또는)병원)(?:가|이|는|은)?(?:어디야|찾아줘|알려줘)?[?？!]*$/.test(q)?

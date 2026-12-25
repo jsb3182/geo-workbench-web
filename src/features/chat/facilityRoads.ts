@@ -2,6 +2,7 @@ import {feature,type XY} from '../../core/geo'
 import type {RoadOutcome,RoadPath} from '../roads/publicGraph'
 import type {LocalSearch} from './nearby'
 import {facilityLimit} from './facilityIntent'
+import {compactQuestion} from './questionText'
 import {sensitive} from './chatPlan'
 
 export type RoadQuestion={query:string,term:'병원'|'대피소',radius:number}
@@ -11,17 +12,18 @@ export type RoadComparison={summary:string,routes:FacilityRoute[],unresolved:{ti
 // 내 위치를 출발지로 명시한 단일 시설 요청만 허용한다. 익숙하지 않은 수식어는 버리지 않는다.
 export function roadQuestion(query:string):RoadQuestion|undefined{
   if(query.length>160||sensitive(query)||facilityLimit(query)||/[\x00-\x1f<>]|\d\s+\d/.test(query))return
-  const q=query.replace(/\s/g,'').replace(/[?？!。]+$/,'')
+  const q=compactQuestion(query)
+    .replace(/^(?:가장|제일|젤)?가까운(병원|대피소)(?:을|를)?((?:내|제)위치(?:에서|기준으로|기준))/,'$2가까운$1')
   const from=q.match(/^(?:혹시)?(?:지금|현재)?(?:내위치|제위치|내주변|제주변|내근처|제근처|내가있는곳|제가있는곳|현위치|현재위치)(?:를?기준(?:으로)?|에서|로부터|주변|근처|인근)?(?:에)?/)
   if(!from)return
   let rest=q.slice(from[0].length)
-  const amount=rest.match(/(?:반경)?(\d{1,4}(?:\.\d{1,2})?)(km|미터|m|킬로미터|키로|킬로)(?:안에|이내에?|내에)?/i)
-  const radius=amount?Number(amount[1])*(/^(m|미터)$/i.test(amount[2])?1:1000):1000
+  const amount=rest.match(/(?:반경)?(\d{1,4}(?:\.\d{1,2})?)(km|미터|m|킬로미터|키로|킬로)(?:안[에의]?|이내[에의]?|내[에의]?)?/i)
+  const radius=amount?(/^(m|미터)$/i.test(amount[2])?Number(amount[1]):Math.round(Number(amount[1])*1000)):1000
   if(radius<100||radius>3000||!Number.isInteger(radius))return
   if(amount)rest=rest.replace(amount[0],'')
   const term=rest.match(/병원|대피소/)?.[0]
   if(term!=='병원'&&term!=='대피소')return
-  rest=rest.replace(term,'').replace(/(?:도로최단거리|도로거리|자동차로|자동차|도로로|도로|차량으로|차로|가장|제일|젤|가까운|가까워요?|가깝나요|가까이|가까울까|근처|주변|인근|어디가|어디야|어디죠|어디인가요|어딘가요|어디에|어딘지|어디|위치|가는길|최단거리|최단|거리|경로|길찾기|지도에|지도|비교|찾아|알려|보여|가르쳐|표시|검색|추천|한곳|있는|곳|있나요|있어|주세요|줄래|쥐|줘|해|까지|중|좀|은|는|이|가|을|를|들|에|랑|로|요)/g,'')
+  rest=rest.replace(term,'').replace(/(?:도로최단거리|도로거리|자동차로|자동차|도로로|도로|차량으로|차로|가장|제일|젤|가까운|가까워요?|가깝나요|가까이|가까울까|근처|주변|인근|어디가|어디야|어디죠|어디인가요|어딘가요|어디에|어딘지|어디|위치|가는길|길(?=좀?(?:알려|찾아|보여))|최단거리|최단|거리|경로|길찾기|지도에|지도|비교|찾아|알려|보여|가르쳐|표시|검색|추천|한곳|있는|곳|있나요|있어|주실래|주시겠어요|주세요|줄래|쥐|줘|해|까지|중|좀|은|는|이|가|을|를|들|에|랑|으로|로|요)/g,'')
   if(rest)return
   return {term,radius,query}
 }
