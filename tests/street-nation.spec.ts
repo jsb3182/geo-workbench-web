@@ -231,6 +231,7 @@ test('WFS 실패는 통합자료로 복구하고 잘린 조회는 빈틈이 있�
   await page.evaluate(()=>{(window as any).wfsError=true})
   await modal.getByLabel('지역 바로가기').selectOption({label:'서울 시청'})
   await expect(modal.locator('.source')).toContainText('통합건물정보')
+  await expect(modal).toContainText('건물 총건수 미제공')
   expect(await page.evaluate(()=>(window as any).layers)).toEqual(['WFS','LT_C_BLDGINFO'])
   await modal.getByRole('button',{name:'다른 지역'}).click()
   await page.evaluate(()=>{(window as any).wfsError=false;(window as any).cutoff=true})

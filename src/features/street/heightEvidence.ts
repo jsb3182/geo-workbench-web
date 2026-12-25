@@ -15,7 +15,7 @@ export const heightLegend={
 } as const
 
 // 표고나 건물 식별자는 내보내지 않는다. 지도와 결과 파일에는 같은 분류와 건수만 전달한다.
-export function heightStats(rows:Building[],state:OfficialState='off'){
+export function heightStats(rows:Building[],state:OfficialState='off',uncounted=false){
   const counts={record:0,floors:0,satellite:0,assumed:0}
   let osm=0,added=0,corrected=0,extra=0,filled=0
   for(const b of rows){
@@ -26,11 +26,14 @@ export function heightStats(rows:Building[],state:OfficialState='off'){
     if(b.footprint==='integrated'||b.footprint==='address')added++
     else if(b.official)corrected++
   }
-  return {counts,other:rows.length-osm-added,added,corrected,state,extra,filled}
+  return {...(uncounted?{uncounted}:{}),counts,other:rows.length-osm-added,added,corrected,state,extra,filled}
 }
 export type Evidence=ReturnType<typeof heightStats>
 export const heightSummary=(report:Evidence)=>heightKeys.map(k=>heightLegend[k].title+' '+report.counts[k]+'개').join(' · ')
 export function officialNote(r:Evidence){
+  return (r.uncounted?'건물 총건수 미제공 · 수신 범위 기준 · ':'')+sourceNote(r)
+}
+function sourceNote(r:Evidence){
   if(r.state==='unavailable')return '공개 건물 대조 실패 · 브이월드 자료만 사용'
   if(r.state==='auto'||r.state==='publicOnly'){
     const note=r.state==='publicOnly'?'브이월드 미수신 · ':''

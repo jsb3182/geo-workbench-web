@@ -141,7 +141,7 @@ async function openNational(point:XY,simulation:boolean,official:boolean){
     const {nationalTiles}=await import('./nationalTiles')
     const data=await nationalTiles(points,controller.signal)
     if(closed)return
-    let state:OfficialState='off'
+    let state:OfficialState='off',uncounted=false
     // 사용자가 직접 선택할 때만 실행한다. 좌표와 공식 건물 응답은 브라우저 밖에 저장하지 않는다.
     if(official&&!data.buildError){
       try{
@@ -151,13 +151,14 @@ async function openNational(point:XY,simulation:boolean,official:boolean){
         const info=await streetBuildings(key,point,true)
         if(closed)return
         const {enrichBuildings}=await import('./officialBuildings')
+        uncounted=info.uncounted
         data.buildings=enrichBuildings(data.buildings,info.buildings,info.layer==='LT_C_BLDGINFO')
         state=data.buildings.some(row=>row.official)?'updated':'unchanged'
       }catch{state='failed'}
       if(closed)return
     }
     const terrain={heights:data.heights,level:0}
-    const report=heightStats(data.buildings,state)
+    const report=heightStats(data.buildings,state,uncounted)
     area.value={...data,source:'national',level:0,evidence:report,field:basin(data.heights,data.buildings,true)}
     const regionName=Object.entries(streets).find(([,p])=>p[0]===point[0]&&p[1]===point[1])?.[0]
     current.value={label:regionName||'선택 지점',point}

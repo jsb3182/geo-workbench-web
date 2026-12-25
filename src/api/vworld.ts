@@ -248,7 +248,7 @@ export class IncompleteData extends Error {
 }
 
 // 전체 건수와 실제로 받은 행 수가 맞아야 조회 결과로 사용한다.
-export async function readDataPages(fetchPage:(n:number)=>Promise<unknown>,limit:number,schoolPoint=false){
+export async function readDataPages(fetchPage:(n:number)=>Promise<unknown>,limit:number,preview?:'school'|(()=>void)){
   const rows:import('geojson').Feature[]=[]
   const seen=new Set<string>()
   let expected:number|undefined
@@ -262,9 +262,14 @@ export async function readDataPages(fetchPage:(n:number)=>Promise<unknown>,limit
     if(!record(data)||!record(data.result)||!record(data.result.featureCollection))throw new IncompleteData()
     const items=data.result.featureCollection.features
     if(!Array.isArray(items)||items.length>limit)throw new IncompleteData()
-    // 단일 지점의 학교 안내에는 합계가 생략된 응답도 있다.
-    const total=schoolPoint&&page===1&&data.record===undefined&&items.length===1?1:
-      number(record(data.record)?data.record.total:undefined)
+    // 학교 안내와 거리 장면만 페이지 정보 자체가 없는 이전 단건 응답을 받을 수 있다.
+    // 상한 도달·잘린 후속 페이지·합계 모순은 표시 전용 응답으로 바꾸지 않는다.
+    const fc=data.result.featureCollection
+    const uncounted=page===1&&data.record===undefined&&data.page===undefined&&
+      fc.totalFeatures===undefined&&fc.numberMatched===undefined&&fc.numberReturned===undefined
+    const display=uncounted&&(preview==='school'&&items.length===1||typeof preview==='function')
+    if(display&&typeof preview==='function')preview()
+    const total=display?items.length:number(record(data.record)?data.record.total:undefined)
     if(expected!==undefined&&expected!==total||rows.length+items.length>total||!items.length&&total>0)
       throw new IncompleteData()
     if(data.page!==undefined&&(!record(data.page)||number(data.page.current)!==page))throw new IncompleteData()
@@ -281,11 +286,12 @@ export async function readDataPages(fetchPage:(n:number)=>Promise<unknown>,limit
   }
 }
 
-export async function dataLookup(key:string,layer:string,filter:Record<string,string>,limit=1000,beforePage?:()=>void){
+export async function dataLookup(key:string,layer:string,filter:Record<string,string>,limit=1000,beforePage?:()=>void,onPreview?:()=>void){
   return readDataPages(async page=>{
     beforePage?.()
     return query('data',key,{request:'GetFeature',data:layer,size:String(limit),page:String(page),geometry:'true',attribute:'true',...filter})
-  },limit,layer==='LT_C_DESCH'&&filter.geomFilter?.startsWith('POINT('))
+  },limit,layer==='LT_C_DESCH'&&filter.geomFilter?.startsWith('POINT(')?'school':
+    layer==='LT_C_BLDGINFO'||layer==='LT_C_SPBD'?onPreview:undefined)
 }
 
 export function polygonFilter(g:import('geojson').Geometry){
