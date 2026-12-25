@@ -6,7 +6,8 @@ import {fixture,button} from './placeFixture'
 // 장소 A는 직선으로 가까우나 도로 우회 때문에 B보다 멀다. 방향 없는 가상 선은 쓰지 않는다.
 async function setup(page:Page,mode='ok'){
   let requests=0
-  const graph=new Uint32Array([4,3,12700000,12700000,12700000,12700000,3700000,3700100,3700200,3700300,
+  const graph=mode==='disconnected'?new Uint32Array([5,2,12700000,12700000,12700000,12700000,12700000,
+    3700000,3699960,3700100,3700200,3700300,0,1,2,2,2,2,2,3,4100,2700]):new Uint32Array([4,3,12700000,12700000,12700000,12700000,3700000,3700100,3700200,3700300,
     0,2,2,3,3,1,2,1,8700,2400,1900])
   const data=gzipSync(Buffer.from(graph.buffer))
   await page.route('**/roads/index.json',r=>{requests++
@@ -31,6 +32,16 @@ async function setup(page:Page,mode='ok'){
   const calls=()=>page.evaluate(()=>(window as any).calls)
   return {...state,calls,requests:()=>requests}
 }
+
+test('출발점이 바뀌어야 닿는 더 짧은 후보는 시설 비교와 지도에서 제외한다',async({page})=>{
+  const {ask,last}=await setup(page,'disconnected')
+  await ask('내 위치 근처 병원')
+  await button(page,'내 위치 확인').click()
+  await button(page,'시설 조회 및 도로 비교').click()
+  await expect(last.locator('.road-choice')).toHaveCount(1)
+  await expect(last.locator('.road-choice')).toContainText('가병원')
+  await expect(last).toContainText('전체 최단 판단은 보류')
+})
 
 test('내 위치를 한번 확인하고 외부 조회 승인 뒤 실제 워커의 최단거리로 순서를 바꾸고 경로를 표시한다',async({page})=>{
   await page.setViewportSize({width:390,height:844})

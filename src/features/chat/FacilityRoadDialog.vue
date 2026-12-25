@@ -73,7 +73,7 @@ async function calculate(){
     const result=await rankFacilities(found,partial,targets=>{
       n+=targets.length
       message('자동차 도로 최단거리 계산 중 · '+n+' / '+found.length+'곳')
-      return props.roads.paths(start.point,targets,signal,message)
+      return props.roads.paths(start.point,targets,signal,message,true)
     },signal)
     signal.throwIfAborted()
     emit('done',result,radius.value,start.accuracy)
@@ -97,7 +97,7 @@ async function calculate(){
       <p v-if="!fix">브라우저에서 위치를 한 번 확인합니다. 이 단계에서는 시설을 조회하지 않습니다.</p>
       <p v-else>위치 확인 완료 · 예상 오차 반경 {{fix.accuracy}} m</p>
       <small>시설 조회 시 0.01도 단위로 넓힌 검색 영역과 시설 종류를 브이월드로 보냅니다. 대략적인 위치를 알 수 있습니다. 원본 좌표는 서버로 보내지 않고 도로망 계산은 이 기기에서 합니다.</small>
-      <small>첫 비교 때 전국 도로망을 받습니다. 반경 안의 명칭 검색 후보를 최대 90곳까지 비교합니다.</small>
+      <small>첫 비교 때 전국 도로망을 받습니다. 같은 출발 도로에서 반경 안의 명칭 검색 후보를 최대 90곳까지 비교합니다.</small>
       <small>{{question.term==='병원'?'진료 가능 여부는 별도로 확인하세요. 긴급 상황은 119입니다.':'재난별 적합성과 개방 여부는 확인할 수 없습니다. 현장 안내를 따르세요.'}}</small>
     </template>
     <p v-if="warning" role="alert">{{warning}}</p>

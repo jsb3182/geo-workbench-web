@@ -24,12 +24,12 @@ export function createRoadClient(){
     if(abortActive)throw Error('다른 도로 분석이 진행 중입니다. 완료한 뒤 다시 시도하세요.')
   }
 
-  async function paths(a:XY,targets:XY[],signal:AbortSignal,onProgress:(v:string)=>void):Promise<RoadOutcome[]>{
+  async function paths(a:XY,targets:XY[],signal:AbortSignal,onProgress:(v:string)=>void,fixedStart=false):Promise<RoadOutcome[]>{
     available(signal)
     if(!validPoint(a)||!Array.isArray(targets)||targets.length<1||targets.length>9||![...targets].every(validPoint))
       throw Error('출발지 한 곳과 도착지 1~9곳을 확인하세요.')
     const count=targets.length
-    return request<RoadOutcome>({a:[a[0],a[1]],targets:targets.map(([x,y])=>[x,y])},signal,onProgress,
+    return request<RoadOutcome>({...(fixedStart?{fixedStart}:{}),a:[a[0],a[1]],targets:targets.map(([x,y])=>[x,y])},signal,onProgress,
       values=>values.length===count&&[...values].every(validOutcome))
   }
 
@@ -47,7 +47,7 @@ export function createRoadClient(){
     })
   }
 
-  function request<T>(input:{a:XY,targets:XY[]}|{center:XY},signal:AbortSignal,onProgress:(v:string)=>void,
+  function request<T>(input:{a:XY,targets:XY[],fixedStart?:boolean}|{center:XY},signal:AbortSignal,onProgress:(v:string)=>void,
                       valid:(values:T[])=>boolean):Promise<T[]>{
     const id=++sequence
     let engine:Worker

@@ -98,7 +98,7 @@ async function calculate(){
   try{
     const paths=await props.roads.paths(origin,targets.map(t=>point(t.place)),signal,message=>{
       if(!signal.aborted)loading.value=message
-    })
+    },true)
     if(signal.aborted)return
     results.value=paths
     select(props.selected,false)
