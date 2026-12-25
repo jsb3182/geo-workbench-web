@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {forecastSections,type Section} from '../../api/forecast'
 import {ref,shallowRef,watch} from 'vue'
+import {useVisibleRefresh} from './useVisibleRefresh'
 import {useBatchAge} from './useBatchAge'
 import {readSnapshot,batchTime,type Prediction} from '../../api/snapshot'
 import type {Entry} from './statistics'
@@ -41,6 +42,7 @@ watch([selected,()=>props.token],async([id,key],_,cleanup)=>{
   speeds.value=undefined
   anchors.value=[]
   emit('anchors',[])
+  busy.value=false
   if(!section)return
   let stale=false
   cleanup(()=>{stale=true})
@@ -59,6 +61,25 @@ watch([selected,()=>props.token],async([id,key],_,cleanup)=>{
   }catch{if(!stale)note.value='교통예측을 조회하지 못했습니다.'}
   finally{if(!stale)busy.value=false}
 })
+// 결과가 바뀌어도 구간 명칭을 다시 외부로 보내지 않는다.
+const updateFailed=useVisibleRefresh(async()=>{
+  const section=sections.value.find(s=>s.id===selected.value)
+  const before=speeds.value
+  if(!section||busy.value)return
+  const data=await readSnapshot<Speeds>('/map-layers?layer=forecast&section='+section.id)
+  if(selected.value!==section.id||busy.value||before!==speeds.value)return
+  if(data.at===before?.at&&data.previous===before?.previous)return
+  if(data.main===null&&data.detour===null){
+    speeds.value=undefined
+    note.value='해당 시간의 예측이 없습니다.'
+    emit('anchors',[])
+    return
+  }
+  speeds.value=data
+  anchors.value=anchors.value.map(r=>({...r,detail:section.name+' · '+section.start+' → '+section.end+' · 본선 평균 '+speed(data.main)}))
+  emit('anchors',anchors.value)
+  note.value=anchors.value.length===2?'':anchors.value.length?'이름이 유일하게 일치하는 지점만 표시합니다.':'지점을 다시 확인하려면 구간을 직접 선택하세요.'
+})
 const age=useBatchAge()
 function speed(value:number|null){return value===null?'자료 없음':value+' km/h'}
 function fit(){emit('fit',anchors.value.map(p=>feature({type:'Point',coordinates:[p.x,p.y]})))}
@@ -72,6 +93,7 @@ function fit(){emit('fit',anchors.value.map(p=>feature({type:'Point',coordinates
     <p v-if="speeds">{{batchTime(speeds.at)}} 수집 (한국)<br>
       <strong v-if="speeds.previous">이전 예측 자료 · </strong>
       <strong v-if="age(speeds.at,'forecast')">{{age(speeds.at,'forecast')}}<br></strong>{{speeds.date.slice(4,6)}}월 {{speeds.date.slice(6)}}일 {{speeds.hour}}시 예측 기록<br>본선 {{speed(speeds.main)}} · 우회 {{speed(speeds.detour)}}</p>
+    <small v-if="selected&&updateFailed" role="status">예측 자동 갱신 확인 실패</small>
     <p v-if="busy||note" role="status">{{busy?'예측 자료 조회 중…':note}}</p>
     <button v-if="!sections.length&&!busy" @click="catalog">다시 조회</button>
     <button v-if="anchors.length" @click="fit">예측 지점으로 이동</button>

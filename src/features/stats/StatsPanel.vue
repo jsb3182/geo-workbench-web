@@ -29,7 +29,7 @@ watch(()=>props.requested,request=>{
 },{immediate:true})
 const forecasts=shallowRef<Entry[]>([])
 const range=computed(()=>Math.max(10,Math.min(Number(radius.value)||10,50000)))
-const {points,loading,time,errors,wide,outside,retry,previous,missingSource}=useTraffic(()=>props.box,on,()=>props.three)
+const {points,loading,time,errors,wide,outside,retry,previous,missingSource,checkFailed,active}=useTraffic(()=>props.box,on,()=>props.three)
 const {buildings,buildingNote,waiting}=useBuildings(()=>props.box,()=>props.token,()=>on.building&&!props.three)
 const stats=computed(()=>summarize(props.three?[]:props.box,on.result?props.rows:[],
   on.forecast&&props.token?[...points.value,...forecasts.value]:points.value,mode.value,range.value,buildings.value))
@@ -154,7 +154,8 @@ watch(()=>on.result&&mode.value==='all',visible=>emit('results',visible),{immedi
           <template v-else>
             <p v-if="wide">주의운전과 CCTV는 4개 권역까지 조회합니다. 더 확대하세요.</p>
             <p v-if="errors.length" role="alert">{{errors.join(', ')}} 조회 실패{{previous?' · 이전 자료 유지':''}} <button @click="retry++">다시 조회</button></p>
-            <small v-if="time">ITS 수집본 · 가장 이른 시각 (한국)<br>{{batchTime(time)}}<br>저장된 자료만 다시 읽습니다. <button class="renew" @click="retry++">수집본 다시 읽기</button></small>
+            <small v-if="time">ITS 수집본 · 가장 이른 시각 (한국)<br>{{batchTime(time)}}<br>열린 지도에서 1분마다 변경을 확인합니다. <button class="renew" @click="retry++">수집본 다시 읽기</button></small>
+            <small v-if="checkFailed&&active.length" role="status">자동 갱신 확인 실패 · 마지막 조회 결과를 유지합니다.</small>
             <small v-if="on.block">통제 문구가 있는 항목은 전체에서 한 번만 셉니다.</small>
             <ForecastLayer v-if="on.forecast" :token="token" @anchors="v=>forecasts=v" @fit="v=>emit('fit',v)"/>
           </template>

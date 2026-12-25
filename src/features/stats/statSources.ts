@@ -2,6 +2,7 @@ import {computed,ref,shallowRef,watch} from 'vue'
 import type {Feature} from 'geojson'
 import {tiles,type Entry,type Kind} from './statistics'
 import {dataLookup,IncompleteData,VWorldPause} from '../../api/vworld'
+import {useVisibleRefresh,mapVersions} from './useVisibleRefresh'
 import {readSnapshot,type Stamp} from '../../api/snapshot'
 
 type Batch=Stamp&{items:Entry[]}
@@ -24,11 +25,25 @@ export function useTraffic(box:()=>number[],enabled:Record<Kind,boolean>,paused:
   const loading=ref(false)
   const active=computed(()=>query.value?query.value.split(','):[])
   const failed=ref<string[]>([])
-  watch([query,retry],([,attempt],old,cleanup)=>{
+  const refresh=ref<string[]>([])
+  const checkFailed=useVisibleRefresh(async()=>{
+    const current=query.value
+    if(!current||loading.value)return
+    const versions=await mapVersions()
+    if(current!==query.value||loading.value)return
+    const changed=active.value.filter(k=>{
+      const [at,old]=versions[k.split('&')[0]],last=batches.value.get(k)
+      if(last&&at<last.at)throw Error()
+      return !last||at>last.at||old!==!!last.previous||failed.value.includes(k)
+    })
+    if(changed.length)refresh.value=changed
+  })
+  watch([query,retry,refresh],([,attempt,changed],old,cleanup)=>{
     // 보이지 않는 권역은 해제하고 돌아올 때 수집본을 재검증한다.
     batches.value=new Map([...batches.value].filter(([k])=>active.value.includes(k)))
     const force=attempt!==old?.[1]&&attempt>0
-    const need=active.value.filter(k=>force||!batches.value.has(k)||failed.value.includes(k))
+    const auto=changed!==old?.[2]&&changed.length>0
+    const need=active.value.filter(k=>force||auto&&changed.includes(k)||!batches.value.has(k)||failed.value.includes(k))
     errors.value=[]
     loading.value=!!need.length
     if(!need.length)return
@@ -66,7 +81,7 @@ export function useTraffic(box:()=>number[],enabled:Record<Kind,boolean>,paused:
     }
     return items
   })
-  return {points,loading,errors,wide,outside,time,retry,previous,missingSource}
+  return {points,loading,errors,wide,outside,time,retry,previous,missingSource,checkFailed,active}
 }
 export function useBuildings(box:()=>number[],token:()=>string,active:()=>boolean){
   const buildings=shallowRef<Feature[]>([]),buildingNote=ref(''),waiting=ref(false)
