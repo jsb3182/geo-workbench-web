@@ -1,5 +1,6 @@
 import type {Kind} from '../stats/statistics'
 import type {Intent} from './parcelAnalysis'
+import {compactQuestion} from './questionText'
 import {themeCommand,type ThemeCommand} from './themeCommand'
 
 const kinds=[
@@ -20,12 +21,13 @@ const ask='어떤 자료를 볼까요? 현재 화면에서 한 종류씩 집계�
 // 기준 장소나 기간을 추측하지 않는다. 짧은 표현은 기존 분석기와 동일한 형식으로만 조립한다.
 export function quickMap(query:string):QuickMap|undefined{
   if(!query||query.length>160||/[<>@;\x00-\x1f]/.test(query))return
-  const raw=query.replace(/\s|·/g,'').replace(/[?？!.~]+$/,'')
-  const q=raw.replace(/^(?:혹시|지금)?(?:(?:지금|현재|내가)?(?:보고있는|보이는|보고있는이|이|현재)?(?:지도|화면)(?:안|위)?(?:에서|의|에|으로)?|여기서)?/,'')
+  const raw=compactQuestion(query).replaceAll('·','')
+  const q=raw.replace(/^(?:혹시|지금)?(?:(?:지금|현재|내가)?(?:보고있는|보이는|보고있는이|이|현재)?(?:지도|화면)(?:안|위)?(?:에서|의|에|으로)?(?:있는)?|여기서)?/,'')
+    .replace(/(?:총|모두)(?=몇)/,'')
     .replace(/(?:좀)?(?:보고싶어|보고싶다|볼래|알고싶어|궁금해|(?:표시해|분석해|보여|알려|세|띄워|열어|그려)(?:줘|쥐|주세요|줄래|주라))요?$/,'')
     .replace(/(?:좀|를|을)$/,'')
   if(/^(?:공간)?통계(?:분석|지도)?$/.test(q))return {help:ask}
-  const target=q.match(/^(.+?)(?:이|가|은|는|의|를|을)?(?:몇(?:건|곳|개|채)(?:이나|이야|이죠|있어|있나|있나요|야|인가요|인지)?|얼마나있어|통계(?:지도|분석)?|(?:밀집도|분포|밀도)(?:지도|도)?|건수|개수|몇군데)(?:가|는|은|를|을|야|요)?$/)
+  const target=q.match(/^(.+?)(?:이|가|은|는|의|를|을)?(?:몇(?:건|곳|개|채|군데)(?:이나|이야|이죠|있어|있나|있나요|야|인가요|인지)?|얼마나있어|통계(?:지도|분석)?|(?:밀집도|분포|밀도)(?:지도|도)?|건수|개수)(?:가|는|은|를|을|야|요)?$/)
   if(target){
     const layer=kinds.find(([, ,re])=>re.test(target[1]))
     if(layer)return {stats:{kind:layer[0],label:layer[1],query}}

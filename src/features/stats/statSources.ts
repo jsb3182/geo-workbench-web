@@ -1,7 +1,7 @@
 import {computed,ref,shallowRef,watch} from 'vue'
 import type {Feature} from 'geojson'
 import {tiles,type Entry,type Kind} from './statistics'
-import {dataLookup,VWorldPause} from '../../api/vworld'
+import {dataLookup,IncompleteData,VWorldPause} from '../../api/vworld'
 import {readSnapshot,type Stamp} from '../../api/snapshot'
 
 type Batch=Stamp&{items:Entry[]}
@@ -9,6 +9,8 @@ const names:Record<string,string>={event:'사고·공사·통제',safe:'주의�
 export function useTraffic(box:()=>number[],enabled:Record<Kind,boolean>,paused:()=>boolean){
   const batches=shallowRef(new Map<string,Batch>()),errors=ref<string[]>([]),retry=ref(0)
   const zones=computed(()=>tiles(box()))
+  const outside=computed(()=>box().length===4&&!zones.value.length&&
+    (enabled.accident||enabled.work||enabled.block||enabled.other||enabled.camera||enabled.safe))
   const wide=computed(()=>(enabled.camera||enabled.safe)&&zones.value.length>4)
   const query=computed(()=>{
     if(paused()||!zones.value.length)return ''
@@ -64,7 +66,7 @@ export function useTraffic(box:()=>number[],enabled:Record<Kind,boolean>,paused:
     }
     return items
   })
-  return {points,loading,errors,wide,time,retry,previous,missingSource}
+  return {points,loading,errors,wide,outside,time,retry,previous,missingSource}
 }
 export function useBuildings(box:()=>number[],token:()=>string,active:()=>boolean){
   const buildings=shallowRef<Feature[]>([]),buildingNote=ref(''),waiting=ref(false)
@@ -85,7 +87,7 @@ export function useBuildings(box:()=>number[],token:()=>string,active:()=>boolea
         if(stale)return
         buildings.value=rows
         if(rows.length>=1000)buildingNote.value='건물은 최대 1,000건만 집계합니다. 더 확대하세요.'
-      }catch(error){if(!stale)buildingNote.value=error instanceof VWorldPause?error.message:'건물 조회 실패 · 브이월드 연결을 확인하세요.'}
+      }catch(error){if(!stale)buildingNote.value=error instanceof IncompleteData||error instanceof VWorldPause?error.message:'건물 조회 실패 · 브이월드 연결을 확인하세요.'}
       finally{if(!stale)waiting.value=false}
     },550)
     cleanup(()=>{stale=true;clearTimeout(timer)})

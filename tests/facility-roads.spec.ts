@@ -38,6 +38,14 @@ test('직선거리 열 번째 후보도 비교하고 경로 불명과 동일 최
  expect(tie.summary).toContain('동률')
  expect(tie.summary).not.toContain('단독')
 })
+test('9곳씩 나눠 응답한 출발점이 다르면 두 묶음을 합쳐 순위를 제시하지 않는다',async()=>{
+  let batch=0
+  await expect(rankFacilities(sites(10),false,async targets=>{
+    const x=127+batch++*.001
+    return targets.map(()=>({meters:90,startGap:5,endGap:2,line:[[x,37],[127,37.01]]}))
+  },new AbortController().signal)).rejects.toThrow(/출발/)
+})
+
 test('잘린 검색·과다 후보는 임의 선별하지 않고 늦은 결과는 버린다',async()=>{
  let count=0
  const run=async()=>{count++;return [path(300)]}

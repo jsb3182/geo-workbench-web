@@ -98,7 +98,7 @@ async function calculate(){
   try{
     const paths=await props.roads.paths(origin,targets.map(t=>point(t.place)),signal,message=>{
       if(!signal.aborted)loading.value=message
-    })
+    },true)
     if(signal.aborted)return
     results.value=paths
     select(props.selected,false)
@@ -170,7 +170,7 @@ onBeforeUnmount(stop)
       </table>
       <p v-if="!visible.length" class="no-match" role="status">해당하는 목적지가 없습니다. 다른 변화 유형을 선택하세요.</p>
     </div>
-    <p role="status" v-if="chosen?.path">{{chosen.index+1}}번 · 도로 연결 간격 제외 (출발 {{chosen.path.startGap}} m, 도착 {{chosen.path.endGap}} m)</p>
+    <p role="status" v-if="chosen?.path">{{chosen.index+1}}번 · {{chosen.path.alternateStart?'인근의 연결된 공통 출발점 사용 · ':''}}도로 연결 간격 제외 (출발 {{chosen.path.startGap}} m, 도착 {{chosen.path.endGap}} m)</p>
   </div>
 </template>
 

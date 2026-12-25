@@ -23,7 +23,7 @@ export async function compareStreet(token:string,point:XY,integrated:boolean,poi
   const buildings:Building[]=merged.map(b=>b.heightSource?b:{
     ...b,heightSource:b.registered?'record':b.floors?'floors':'assumed',height:b.height??6
   })
-  const report=heightStats(buildings,state)
+  const report=heightStats(buildings,state,official?.uncounted)
   const title=!official?'브이월드 미수신':official.layer==='LT_C_BLDGINFO'?
     (official.viaWfs?'통합건물 WFS':'통합건물정보')+' · 등록 높이 '+rows.filter(b=>b.registered).length+'개':
     (official.fallback?'통합정보 미수신 · ':'')+'도로명주소 건물'

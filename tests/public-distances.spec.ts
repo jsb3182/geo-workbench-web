@@ -2,7 +2,7 @@ import {expect,test} from '@playwright/test'
 import {mock} from 'node:test'
 import TinyQueue from 'tinyqueue'
 import type {XY} from '../src/core/geo'
-import {pathBetween,pathsFrom,type RoadOutcome} from '../src/features/roads/publicGraph'
+import {pathBetween,pathsFrom,prepareRoutes,type RoadOutcome} from '../src/features/roads/publicGraph'
 
 // 위도 1/100000도 간격의 가상 노드와 방향별 길이(0.1m)로 공개 도로망 형식을 만든다.
 const at=(y:number):XY=>[127,(3700000+y)/1e5]
@@ -16,6 +16,39 @@ function graph(ys:number[],links:[number,number,number][]){
 }
 const g=graph([0,200,400,600,2000],[[0,1,2000],[0,2,9000],[1,2,2000],[2,3,2000]])
 const error=(message:string)=>({error:expect.stringContaining(message)})
+
+test('고립된 도로 옆의 공통 출발점은 묶음·순서와 무관하고 근거리의 1/4 제한을 지킨다',()=>{
+  const g=graph([0,-5,40,...Array.from({length:13},(_,i)=>200+i*40)],[
+    [0,1,60],...Array.from({length:13},(_,i):[number,number,number]=>[i+2,i+3,1800])
+  ])
+  const solve=prepareRoutes(g)
+  const targets=[at(200),at(680)]
+  const first=solve(at(0),targets,true)
+  expect(first).toEqual(targets.map(()=>expect.objectContaining({startGap:44,alternateStart:true})))
+  expect(solve(at(0),targets.slice().reverse(),true)).toEqual(first.slice().reverse())
+  expect(solve(at(0),[at(680)],true)).toEqual([first[1]])
+  expect(solve(at(0),[at(90)],true)).toEqual([error('연결된 자동차 경로')])
+  expect(solve(at(0),[at(-5)],false)[0]).toMatchObject({meters:6,startGap:0})
+})
+
+test('격자 경계 부근과 같은 거리의 노드에서도 색인과 전수 탐색이 일치한다',()=>{
+  const ys=[-2800,-2510,-2500,-2490,-3,3,2498,2501,2503,2900]
+  const roads=graph(ys,ys.slice(1).map((_,i)=>[i,i+1,120]))
+  const indexed=prepareRoutes(roads)
+  for(const y of [-2501,-2500,-2499,0,2499,2500,2501]){
+    const targets=[at(-2800),at(0),at(2502),at(2900),at(11000)]
+    for(const fixed of [true,false])expect(indexed(at(y),targets,fixed)).toEqual(pathsFrom(roads,at(y),targets,fixed))
+  }
+})
+test('후보 비교는 첫 출발점에 연결되지 않은 도로를 더 짧은 경로로 제시하지 않는다',()=>{
+  const disconnected=graph([0,-90,500,-540],[[0,2,5560],[1,3,5000]])
+  const targets=[at(500),at(-540)]
+  const compare=pathsFrom(disconnected,at(0),targets,true)
+  expect(compare).toEqual([{meters:556,line:[at(0),at(500)],startGap:0,endGap:0},error('연결된 자동차 경로')])
+  expect(pathsFrom(disconnected,at(0),[at(-540)],true)).toEqual([compare[1]])
+  expect(pathBetween(disconnected,at(0),at(-540))).toMatchObject({startGap:100,meters:500})
+})
+
 
 test('방향·우회 경로·입력 순서를 지키고 연결 실패는 목적지별로 구분한다',()=>{
   const targets=[600,0,2000,200,8000,400,600].map(at)

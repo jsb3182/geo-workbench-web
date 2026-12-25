@@ -1,7 +1,7 @@
 import TinyQueue from 'tinyqueue'
 import type {XY} from '../../core/geo'
 
-export type RoadPath={meters:number,line:XY[],startGap:number,endGap:number}
+export type RoadPath={meters:number,line:XY[],startGap:number,endGap:number,alternateStart?:boolean}
 export type RoadOutcome=RoadPath|{error:string}
 type Candidate={index:number,gap:number}
 type Target={slot:number,ends:Candidate[],startLimit:number}
@@ -73,30 +73,68 @@ export function nearbySegments(g:Uint32Array,center:XY):RoadSegment[]{
   return lines
 }
 
-export function pathsFrom(g:Uint32Array,a:XY,targets:XY[]):RoadOutcome[]{
+// 워커가 소유한 읽기 전용 도로망을 한 번만 검증하고 0.025도 격자로 색인한다.
+export function prepareRoutes(g:Uint32Array){
+  const layout=graphLayout(g)
+  const {n}=layout
+  const heads=new Map<number,number>(),next=new Uint32Array(n)
+  for(let i=n-1;i>=0;i--){
+    const cell=Math.floor(g[2+i]/2500)+7201*Math.floor(g[2+n+i]/2500)
+    next[i]=heads.get(cell)??0
+    heads.set(cell,i+1)
+  }
+  return (a:XY,targets:XY[],fixedStart=false)=>search(g,layout,a,targets,fixedStart,{heads,next})
+}
+
+export function pathsFrom(g:Uint32Array,a:XY,targets:XY[],fixedStart=false):RoadOutcome[]{
+  return search(g,graphLayout(g),a,targets,fixedStart)
+}
+
+function search(g:Uint32Array,{n,off,to,len}:ReturnType<typeof graphLayout>,a:XY,targets:XY[],fixedStart:boolean,
+  grid?:{heads:Map<number,number>,next:Uint32Array}):RoadOutcome[]{
   if(!Array.isArray(targets)||targets.length>9)throw Error('목적지는 최대 9곳까지 지정하세요.')
-  const {n,off,to,len}=graphLayout(g)
   function point(i:number):XY{return [g[2+i]/1e5,g[2+n+i]/1e5]}
   function candidates(p:XY){
     const list:Candidate[]=[]
     if(!Array.isArray(p)||p.length!==2||!Number.isFinite(p[0])||!Number.isFinite(p[1]))return list
     const [x,y]=p,cos=Math.cos(y*Math.PI/180)
-    for(let i=0;i<n;i++){
+    function visit(i:number){
       const dx=(g[2+i]/1e5-x)*cos,dy=g[2+n+i]/1e5-y
       const d=dx*dx+dy*dy
-      if(d>(1500/111195)**2)continue
+      if(d>(1500/111195)**2)return
       // 가까운 12개만 보관한다. 반올림한 거리가 같으면 기존 노드 순서를 유지한다.
       const gap=Math.round(Math.sqrt(d)*111195)
       let pos=list.length
-      while(pos&&list[pos-1].gap>gap)pos--
+      while(pos&&(list[pos-1].gap>gap||list[pos-1].gap===gap&&list[pos-1].index>i))pos--
       if(pos<12){
         list.splice(pos,0,{index:i,gap})
         if(list.length>12)list.pop()
       }
     }
+    // 국내 위도에서 1.5km는 각 축으로 한 칸 이내다. 경계와 동률도 전수 탐색과 동일하게 처리한다.
+    if(grid&&x>=124&&x<=132.5&&y>=32&&y<=40){
+      const center=Math.floor(x*40)+7201*Math.floor(y*40)
+      for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){
+        let link=grid.heads.get(center+dy*7201+dx)??0
+        while(link){visit(link-1);link=grid.next[link-1]}
+      }
+    }else for(let i=0;i<n;i++)visit(i)
     return list
   }
 
+  // 목적지와 관계없이 인접 후보 크기(12개)를 넘는 방향 연결망까지 이어지는지 확인한다.
+  // 작은 도서 지역처럼 모든 후보가 고립돼 있으면 가장 가까운 원래 도로를 유지한다.
+  function connected({index,gap}:Candidate){
+    if(gap>150)return false
+    const seen=new Set([index])
+    for(const v of seen){
+      for(let j=g[off+v];j<g[off+v+1];j++){
+        seen.add(g[to+j])
+        if(seen.size>12)return true
+      }
+    }
+    return false
+  }
   const results:RoadOutcome[]=Array.from(targets,()=>({error:missing}))
   if(!targets.length)return results
   const starts=candidates(a)
@@ -114,7 +152,9 @@ export function pathsFrom(g:Uint32Array,a:XY,targets:XY[]):RoadOutcome[]{
   }
   if(!pending.length)return results
   const dist=new Uint32Array(n).fill(inf),prev=new Uint32Array(n)
-  for(const origin of starts){
+  // 후보 간 비교에서는 같은 출발 노드에서 닿지 않는 목적지를 따로 보류한다.
+  const origins=fixedStart?[starts.find(connected)??starts[0]]:starts
+  for(const origin of origins){
     const start=origin.index
     if(origin!==starts[0])pending=pending.filter(t=>origin.gap<=t.startLimit)
     if(!pending.length)break
@@ -146,7 +186,8 @@ export function pathsFrom(g:Uint32Array,a:XY,targets:XY[]):RoadOutcome[]{
       const line:XY[]=[]
       for(let v=dest.index;v!==start;v=prev[v])line.push(point(v))
       line.push(point(start))
-      results[slot]={meters:dist[dest.index]/10,line:line.reverse(),startGap:origin.gap,endGap:dest.gap}
+      results[slot]={meters:dist[dest.index]/10,line:line.reverse(),startGap:origin.gap,endGap:dest.gap,
+        ...(fixedStart&&origin!==starts[0]?{alternateStart:true}:{})}
     }
     pending=unresolved
   }

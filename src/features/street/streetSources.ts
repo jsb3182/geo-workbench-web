@@ -1,11 +1,11 @@
 import type {Feature} from 'geojson'
 import {xy,type XY} from '../../core/geo'
 import {streetBox,toBuildings} from './streetData'
-import {VWorldPause,buildingWfs,dataLookup} from '../../api/vworld'
+import {IncompleteData,VWorldPause,buildingWfs,dataLookup} from '../../api/vworld'
 
 function fallback<T>(value:T){
   return (error:unknown)=>{
-    if(error instanceof VWorldPause)throw error
+    if(error instanceof VWorldPause||error instanceof IncompleteData)throw error
     return value
   }
 }
@@ -19,13 +19,15 @@ export async function streetBuildings(token:string,center:XY,integrated:boolean,
   if(wfs?.limited)throw Error(limit)
   let rows=wfs?.features??[]
   const viaWfs=rows.length>0
-  if(integrated&&!viaWfs)rows=await lookup(token,layer,filter,1000).catch(fallback([]))
+  let uncounted=false
+  const preview=()=>lookup(token,layer,filter,1000,undefined,()=>{uncounted=true})
+  if(integrated&&!viaWfs)rows=await preview().catch(fallback([]))
   if(!rows.length){
     layer='LT_C_SPBD'
-    rows=await lookup(token,layer,filter,1000)
+    rows=await preview()
   }
   if(rows.length>=1000)throw Error(limit)
-  return {buildings:rows.length?toBuildings(rows,center,layer,'online'):[],layer,viaWfs,fallback:integrated&&layer==='LT_C_SPBD'}
+  return {buildings:rows.length?toBuildings(rows,center,layer,'online'):[],layer,viaWfs,uncounted,fallback:integrated&&layer==='LT_C_SPBD'}
 }
 
 export function streetPoint(center:XY,[x,z]:XY){

@@ -23,7 +23,10 @@ async function enter(page:Page,baseURL?:string){
         (code==='offline'?null:{status:'ERROR',error:{code,text:'외부응답원문'}}):
         key.includes('미등록')?{status:'NOT_FOUND'}:key.includes('거절')?{status:'ERROR'}:
         address?{status:'OK',refined:{text:key,structure:{level4LC:pnu}},result:{point:{x:127,y:38}}}:
-        {status:'OK',record:{total:pnu.endsWith('0020')?2:1},result:{featureCollection:{features:[f]}}}
+        pnu.endsWith('0023')?{status:'NOT_FOUND'}:
+        {status:'OK',record:{total:/002[0124]$/.test(pnu)?2:1},result:{featureCollection:{features:
+          pnu.endsWith('0021')||pnu.endsWith('0022')&&url.searchParams.get('page')==='2'?[]:
+          pnu.endsWith('0024')?[{...f,id:1},{...f,id:2}]:[f]}}}
       const wait=key.includes('지연')||key==='pnu:=:9900010100100040002'?'window.onmessage=()=>':''
       d.set!.call(this,'<script>'+wait+'parent.postMessage('+JSON.stringify({response})+',"*")<\/script>')
     }})
@@ -45,6 +48,20 @@ async function enter(page:Page,baseURL?:string){
   await page.getByLabel('인증키',{exact:true}).fill(crypto.randomUUID())
   await click(page,'적용')
 }
+test('필지 총 2건 중 첫 페이지나 뒷부분이 비면 결합을 보류하고 정상 결과만 엑셀에 쓴다',async({page})=>{
+  await enter(page)
+  const ids=['0001','0021','0022','0023','0024'].map(n=>'990001010010004'+n)
+  await put(page,'PNU\n'+ids.join('\n'))
+  await page.getByLabel('브이월드 전송 동의').check()
+  await click(page,'PNU 필지 조회')
+  const stats=page.getByRole('group',{name:'처리 상태'})
+  for(const text of ['성공 1','실패 2','미일치 1','중복 1'])await expect(stats).toContainText(text)
+  await expect(page.locator('.connection')).toContainText('1개 객체')
+  const [download]=await Promise.all([page.waitForEvent('download'),click(page,'Excel 결과')])
+  const table=await readTable('검수.xlsx',await readFile(await download.path()))
+  expect(JSON.stringify(table)).toContain('응답이 불완전')
+})
+
 const calls=(page:Page)=>page.evaluate(()=>(window as any).queries)
 const put=(page:Page,text:string)=>page.getByLabel('주소 파일').setInputFiles({name:'표.csv',mimeType:'text/csv',buffer:Buffer.from(text)})
 test('외부 조회는 명시적으로 허용한 주소만 한 번씩 요청하고 원본 열과 수식은 보내지 않는다',async({page})=>{

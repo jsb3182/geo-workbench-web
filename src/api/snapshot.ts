@@ -3,6 +3,13 @@ import {zones} from './trafficZones'
 export type Stamp={at:number,previous?:boolean}
 export type Prediction=Stamp&{date:string,hour:string,main:number|null,detour:number|null}
 
+const periods={map:6,flow:24,forecast:144}
+export function batchDelay(at:number,kind:keyof typeof periods,now=Date.now()){
+  const hours=Math.floor((now-at)/3600000)
+  if(!at||hours<periods[kind])return ''
+  return '갱신 지연 · '+(hours>=24?Math.floor(hours/24)+'일':hours+'시간')+' 전 수집'
+}
+
 export function batchTime(at:number){
   return new Date(at+9*3600000).toISOString().slice(0,16).replace('T',' ')
 }
