@@ -264,7 +264,7 @@ async function send(input=question.value,chosen?:Zone){
       proposal.value=false
       question.value=''
       if('help' in quick){
-        append({query:original,text:quick.help,suggestions:['사고 분포 보여줘','공사 통계','필지 평균은?']})
+        append({query:original,text:quick.help,suggestions:quick.suggestions??['사고 분포 보여줘','공사 통계','필지 평균은?']})
         return
       }
       if('metric' in quick){pending.value={query:original,plan:quick.metric,checked:false};return}

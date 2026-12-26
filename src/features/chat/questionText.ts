@@ -13,7 +13,7 @@ export function spokenRequest(input:string){
 
 // 정확한 지시어만 없애고, 지명이나 기간이 붙으면 화면 통계로 바꾸지 않는다.
 export function screenSubject(input:string){
-  return compactQuestion(spokenRequest(input)).replace(/^(?:혹시)?(?:지금|현재)?(?:(?:내가)?(?:보고있는|보이는|보는)?(?:이|현재|현)?(?:지도(?!중심)|화면)(?:안|위)?(?:에서|의|에|으로)?(?:있는|보이는|나오는)?|여기서?)?/,'')
+  return compactQuestion(spokenRequest(input)).replace(/^(?:혹시)?(?:지금|현재)?(?:(?:내가)?(?:보고있는|보이는|보는)?(?:이|현재|현)?(?:지도(?!중심)|화면)(?:안|위)?(?:에서|의|에|으로)?(?:있는|보이는|나오는|표시된)?|여기서?)?/,'')
 }
 
 export function terrainQuestion(input:string){
