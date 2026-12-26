@@ -91,7 +91,7 @@ export function roadRanking(input:string,last?:Nearby):{plan:Action}|{device:Roa
     return {device:{query:input,term:facility,radius:meters}}
   }
   if(/내위치|제위치|현위치|현재위치|내가있는|제가있는|우리집|내집|내주변|내근처|제근처|제주변/.test(prefix))return {help}
-  const scope=prefix.replace(/^(?:지금|현재)?지도중심(?:에서)?/,'여기').replace(/에서$/,'주변')
+  const scope=prefix.replace(/^(?:지금|현재)?(?:지도중심|여기서?|이곳)(?:에서)?/,'여기').replace(/에서$/,'주변')
   if(!marker.test(scope)&&!/^(?:거기서?|그곳|여기서?|이곳)$/.test(scope))return {help}
   try{
     const request=nearbyRequest(scope+facility)
