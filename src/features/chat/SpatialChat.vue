@@ -450,7 +450,19 @@ async function execute(query:string,plan:Task,chosen?:Zone,checked=false){
     if(rows){clearRoad();emit('draw',rows)}
     const replies=output.stats||context.nearby?output.suggestions:retry?['직선으로는?']:context.method?suggestions[context.method]:
       plan.tool==='buffer'?suggestions.buffer:rows?suggestions.place:undefined
-    append({query,text:text+(checked&&!retry?'\nOpenMausBot 조건 일치':''),route,speeds,
+    let next=''
+    if(plan.nextDistance){
+      const list=context.nearby,first=list?.items[0]
+      if(!list||!first)next='\n후보를 찾을 수 없어 거리 계산을 중단했습니다.'
+      else if(!list.uniqueNearest)next='\n가장 가까운 한 곳을 확정할 수 없습니다. 목록에서 후보를 직접 선택하세요.'
+      else{
+        const {center}=list
+        review.value={query:'2단계 · 직선거리 순으로 가장 가까운 후보',checked:false,choose:false,
+          plan:{tool:plan.nextDistance,a:center.title,b:first.title,pair:[center,first]}}
+        nextTick(()=>heading.value?.focus())
+      }
+    }
+    append({query,text:text+next+(checked&&!retry?'\nOpenMausBot 조건 일치':''),route,speeds,
       retry:retry&&!plan.comparison,map:!!rows,suggestions:replies,stats:output.stats,source:output.source},rows)
   }catch(e){
     if(work.value!==request)return
@@ -596,6 +608,7 @@ async function execute(query:string,plan:Task,chosen?:Zone,checked=false){
       <p v-else-if="review.plan.tool==='area'">지도 결과의 모든 면 · 중첩은 각각 계산</p>
       <p v-else>{{review.plan.a||'지도 중심'}}<template v-if="review.plan.b">{{review.plan.siting?' 비교 ':' → '}}{{review.plan.b}}</template><template v-if="review.plan.near"> · {{review.plan.near}}{{review.plan.oneOnly?' 한 곳만':''}}</template><span v-if="review.plan.radius" class="radius">반경 {{distance(review.plan.radius)}}</span></p>
       <small v-if="review.plan.tool!=='theme'&&review.plan.siting">{{review.plan.b?'두 기준점의 같은 반경을':'지도에서 네 방향으로 나눈 범위를'}} 카페 검색 건수로 비교합니다. 수익성을 예측하지 않습니다.</small>
+      <small v-if="review.plan.tool!=='theme'&&review.plan.nextDistance">1단계 · 주변 검색 후 직선거리로 가장 가까운 한 곳을 확인합니다. 2단계 · {{names[review.plan.nextDistance]}} 계산 전에 다시 확인합니다.</small>
       <small v-if="review.plan.tool!=='theme'&&review.plan.near">분석 실행을 누르면 검색 범위와 장소 종류를 브이월드로 보냅니다. 명칭 검색 결과 중 최대 1,000건을 직선거리로 비교합니다.</small>
       <small v-if="review.checked">OpenMausBot 조건 일치 · 원래 두 장소와 방향을 확인하세요.</small>
       <small v-if="review.plan.tool==='traffic'">가까운 도심의 저장 자료 · 지역 코드로 조회</small>

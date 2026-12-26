@@ -4,7 +4,7 @@ import {chatAnswer} from './chatAnswers'
 import {interpret,sensitive,type Answer,type Context,type Draft} from './chatPlan'
 import {deviceLocation} from './dialogue'
 import {facilityLimit,sitingRequest,personalFacility} from './facilityIntent'
-import {chooseNearby,nearbyRequest,nearbyFollowUp} from './nearby'
+import {chooseNearby,nearbyRequest,nearbyFollowUp,nearbySequence} from './nearby'
 import {endpointName} from './spatial'
 
 const one='한 번에 한 가지씩 물어보세요. 장소 이름만 적거나 “길찾기”로 시작해도 됩니다.'
@@ -80,7 +80,7 @@ export function freeQuestion(input:string,context:Context,draft?:Draft):Answer{
   if(draft)return interpret(q,context,draft)
   if(/^(?:반경|반지름|버퍼)$/.test(q))return {draft:{kind:'radius',center:'여기'}}
   if(/^(?:도와줘|도와주세요|어떻게 시작해요?)$/.test(q))return {reply:chatAnswer('도움말')!}
-  const intent=facilityLimit(q)??sitingRequest(q,context)??nearbyFollowUp(q,context)
+  const intent=facilityLimit(q)??sitingRequest(q,context)??nearbySequence(q)??nearbyFollowUp(q,context)
   if(intent)return intent
   const reply=chatAnswer(input)??chatAnswer(q)
   if(reply)return {reply}

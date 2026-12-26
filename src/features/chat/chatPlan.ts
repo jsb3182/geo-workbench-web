@@ -10,7 +10,7 @@ import {themeCommand,type ThemeCommand} from './themeCommand'
 export type Place={point:XY,title:string}
 export type Pair=[Place,Place]
 export type Layer=WeakRef<Feature[]>|'sample'
-export type Action=Plan&{near?:Facility,oneOnly?:boolean,siting?:boolean,selected?:Place,pair?:Pair,comparison?:boolean,zone?:Zone}
+export type Action=Plan&{near?:Facility,nextDistance?:'line'|'route',oneOnly?:boolean,siting?:boolean,selected?:Place,pair?:Pair,comparison?:boolean,zone?:Zone}
 export type Task=Action|ThemeCommand
 export type Context={
   nearby?:Nearby,pair?:Pair,method?:'line'|'route',previous?:XY,
