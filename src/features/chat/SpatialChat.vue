@@ -15,7 +15,7 @@ import {siteInputs} from '../site/inputs'
 import {available,localIntent} from '../site/localIntent'
 import {checkMcp} from './dialogue'
 import {facilityLimit} from './facilityIntent'
-import {terrainQuestion} from './questionText'
+import {terrainPlan,type TerrainPlan} from './terrainChat'
 import {quickMap,type StatsRequest} from './quickMap'
 import FacilityRoadDialog from './FacilityRoadDialog.vue'
 import {roadQuestion,routeRows,type RoadComparison,type RoadQuestion} from './facilityRoads'
@@ -36,7 +36,7 @@ const props=defineProps<{
   applyTheme:(cmd:ThemeCommand)=>string
 }>()
 const emit=defineEmits<{draw:[data:Feature[]],privateRoute:[data:Feature[]],stats:[request:StatsRequest],reveal:[],locate:[],terrain:[mode:TerrainMode]}>()
-type Message={query:string,text:string,screenStats?:boolean,roadComparison?:boolean,stats?:CafeStat[],source?:Facility|'응급실',terrain?:TerrainMode,speeds?:Speeds,route?:boolean,map?:boolean,retry?:boolean,suggestions?:string[]}
+type Message={query:string,text:string,screenStats?:boolean,roadComparison?:boolean,stats?:CafeStat[],source?:Facility|'응급실',terrain?:TerrainMode,survey?:TerrainPlan,speeds?:Speeds,route?:boolean,map?:boolean,retry?:boolean,suggestions?:string[]}
 const question=ref(''),progress=ref(''),zone=ref<Zone>('seoul')
 const demoHost=location.hostname==='jsb3182.github.io'
 const messages=shallowRef<Message[]>([])
@@ -208,6 +208,19 @@ function recentTraffic(){
 }
 defineExpose({canCompare,reviewTrip,siteModel,start,state,close,recentTraffic})
 
+function openTerrain(message:Message){
+  if(!props.active||!message.terrain||message!==messages.value.at(-1))return
+  const plan=message.survey
+  if(!plan)return emit('terrain',message.terrain)
+  emit('terrain',{...plan,report(text,point){
+    // 초기 지점의 값만 채팅에 전달한다. 닫힌 분석이나 지운 대화에는 결과를 쓰지 않는다.
+    if(messages.value.at(-1)!==message)return
+    if(point)context={...context,previous:point}
+    const survey={...plan,point:point??plan.point}
+    messages.value=[...messages.value.slice(0,-1),{...message,survey,text:plan.title+' · '+text,
+      suggestions:point?['그럼 경사는?','같은 곳 3D 등고선','같은 곳 지형 단면']:undefined}]
+  }})
+}
 function offerStudy(query:string,action:Action){
   const settings=[]
   if(action.minute!==undefined)settings.push(Math.floor(action.minute/60)+'시 '+action.minute%60+'분')
@@ -248,15 +261,17 @@ async function send(input=question.value,chosen?:Zone){
   }
   // 현재 지도 요청만 처리한다. 다른 지명을 지도 중심으로 임의 대체하지 않는다.
   if(!checked&&!chosen&&!draft.value){
-    const terrain=terrainQuestion(original)
-    if(terrain==='relief'||terrain==='contour'){
+    const lastMessage=messages.value.at(-1)
+    const request=terrainPlan(original,context.previous,lastMessage?.survey)
+    if(request){
       question.value=''
-      append({query:original,terrain,text:'현재 지도 중심의 30 m 지형 격자에서 등고선을 만듭니다. 2D와 3D를 전환할 수 있습니다. 예제 지도는 서울시청에서 시작합니다.'})
-      return
-    }
-    if(/등고선|(?:3d|입체|삼차원)(?:로)?지형/i.test(original.replace(/\s/g,''))&&!/뜻|의미|설명|뭐야|뭔지|예시|차이/.test(original)){
-      question.value=''
-      append({query:original,text:'지도를 원하는 지역으로 옮긴 뒤 한 가지씩 요청하세요. 등고 간격은 화면에서 10·20·50·100 m 중 선택합니다.',suggestions:['여기 등고선 그려 줘','현재 지도에 3D 등고선 보여 줘']})
+      if('help' in request)append({query:original,text:request.help,suggestions:request.suggestions})
+      else{
+        const survey=request.plan
+        const gap=survey.interval?' · 등고 간격 '+survey.interval+' m':''
+        const location=survey.point?'':' 예제 지도는 서울시청에서 시작합니다.'
+        append({query:original,terrain:survey.mode,survey,text:survey.title+gap+'\n지형 분석을 열면 30 m 격자에서 고도와 경사를 확인합니다.'+location})
+      }
       return
     }
     const road=roadQuestion(original)
@@ -287,20 +302,16 @@ async function send(input=question.value,chosen?:Zone){
       heading.value?.focus()
       return
     }
-    const last=messages.value.at(-1)?.terrain
+    const last=lastMessage?.terrain
     try{
-      const action=await entry(original,typeof last==='object'?last:undefined)
+      const action=await entry(original,typeof last==='object'&&'tab' in last?last:undefined)
       if(action){offerStudy(original,action);return}
     }catch(e){
       append({query:original,text:reportError(e),retry:true})
       question.value=''
       return
     }
-    if(terrain){
-      question.value=''
-      append({query:original,terrain,text:'지형 분석을 열면 지도 중심 주변의 30 m 격자를 불러옵니다. 예제 지도는 서울시청에서 시작합니다. 원하는 지역은 위치 다시 선택에서 바꾸세요.'})
-      return
-    }
+
   }
   let answer:Answer|undefined
   proposal.value=false
@@ -534,7 +545,7 @@ async function execute(query:string,plan:Task,chosen?:Zone,checked=false){
           <button v-for="(example,name) in prompts" :key="name" :disabled="!!progress" @click="question=example;editor?.focus()">{{name}} 예문</button>
         </div>
         <div v-if="i===messages.length-1&&!deciding&&!draft&&!compare&&!progress&&(m.map||m.suggestions||m.terrain)" class="examples next-actions">
-          <button v-if="m.terrain" class="reveal" @click="emit('terrain',m.terrain)">{{terrainLabel(m.terrain)}}</button>
+          <button v-if="m.terrain" class="reveal" @click="openTerrain(m)">{{terrainLabel(m.terrain)}}</button>
           <button v-if="m.map" class="reveal" @click="m.roadComparison?(chooseRoad(chosenRoad),emit('reveal')):reveal()"><MapPin/>지도 보기</button>
           <button v-for="next in m.suggestions" :key="next" @click="send(next)">{{next}}</button>
         </div>

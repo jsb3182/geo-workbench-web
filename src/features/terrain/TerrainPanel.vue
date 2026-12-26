@@ -3,7 +3,7 @@ import {computed,defineAsyncComponent,onBeforeUnmount,onMounted,ref,shallowRef,w
 import {ArrowLeft,ChartNoAxesCombined,Download,MapPin,Route,Undo2} from 'lucide-vue-next'
 import type {XY} from '../../core/geo'
 import {terrainSurface} from '../street/nationalTiles'
-import {degrees,maxVertices,profile,step,type Surface,type TerrainMode} from './terrain'
+import {degrees,isTerrainRun,maxVertices,profile,step,type Surface,type TerrainMode} from './terrain'
 import {drawRelief} from './relief'
 import {contours,intervals,paintContours,triangulate} from './contours'
 import {downloadFile} from '../snap/downloadFile'
@@ -14,8 +14,10 @@ const emit=defineEmits<{back:[]}>()
 const map=shallowRef<Surface>()
 const canvas=ref<HTMLCanvasElement>()
 const built=ref(''),error=ref(''),note=ref('')
-const extent=ref(100),slopeMode=ref(props.mode==='slope')
-const drawing=ref(props.mode==='profile'||props.mode==='climb'),line=ref<XY[]>([])
+const request=isTerrainRun(props.mode)?props.mode:undefined
+const mode=request?.mode??props.mode
+const extent=ref(100),slopeMode=ref(mode==='slope')
+const drawing=ref(mode==='profile'||mode==='climb'),line=ref<XY[]>([])
 const cursor=ref<XY>([0,0])
 const index=ref(100)
 const legend=shallowRef<ReturnType<typeof drawRelief>>()
@@ -33,13 +35,22 @@ onMounted(async()=>{
     if(controller.signal.aborted)return
     built.value=loaded.built
     map.value=loaded.surface
+    if(request){
+      const h=loaded.surface.height(0,0),s=loaded.surface.slope(0,0)
+      const height=Number.isFinite(h)?h.toFixed(1)+' m':'자료 없음'
+      const slope=Number.isFinite(s)?degrees(s).toFixed(1)+'° ('+(s*100).toFixed(1)+'%)':'자료 없음'
+      request.report('선택 지점 고도 '+height+' · 경사 '+slope+'\n30 m 지형 격자 · 변환일 '+loaded.built+' · 건물과 수목의 영향을 받을 수 있습니다.',props.center)
+    }
   }catch{
-    if(!controller.signal.aborted)error.value='전국 지형 자료를 확인할 수 없습니다. 위치와 연결 상태를 확인해 주세요.'
+    if(!controller.signal.aborted){
+      error.value='전국 지형 자료를 확인할 수 없습니다. 위치와 연결 상태를 확인해 주세요.'
+      request?.report(error.value)
+    }
   }
 })
 const ReliefScene=defineAsyncComponent(()=>import('./ReliefScene.vue'))
-const volume=ref(props.mode==='relief'),showLines=ref(volume.value||props.mode==='contour')
-const interval=ref(20),exaggeration=ref(2)
+const volume=ref(mode==='relief'),showLines=ref(volume.value||mode==='contour')
+const interval=ref(request?.interval??20),exaggeration=ref(2)
 const grid=computed(()=>map.value&&(showLines.value||volume.value)?triangulate(map.value,extent.value):undefined)
 const result=computed(()=>grid.value&&showLines.value?contours(grid.value,interval.value):undefined)
 const levels=computed(()=>result.value?.lines??[])

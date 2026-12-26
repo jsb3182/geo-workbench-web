@@ -3,7 +3,7 @@ import {defineAsyncComponent,onMounted,onBeforeUnmount,ref,watch,computed,shallo
 import maplibre from 'maplibre-gl'
 import DeviceLocation from './DeviceLocation.vue'
 import ThemeLayers from './ThemeLayers.vue'
-import type {TerrainMode} from '../terrain/terrain'
+import {isTerrainRun,type TerrainMode} from '../terrain/terrain'
 import type {ThemeCommand} from '../chat/themeCommand'
 import {House,Plus,Minus,Compass,RotateCcw,RotateCw,Building2} from 'lucide-vue-next'
 import type {Feature,Geometry} from 'geojson'
@@ -47,10 +47,12 @@ const rainfall=ref(['#flood','#rain'].includes(window.location.hash))
 const standalone=ref(false),noWebGL=ref(false)
 const terrainMode=ref<TerrainMode>()
 function national(flood=false,mode?:TerrainMode){
-  terrainMode.value=noWebGL.value?undefined:mode
+  const survey=isTerrainRun(mode)?mode:undefined
+  terrainMode.value=noWebGL.value&&!survey?undefined:mode
   standalone.value=true
   openStreet(flood)
-  if(!real())street.value=seoul
+  if(survey?.point)street.value=survey.point
+  else if(!real())street.value=seoul
 }
 function closeStreet(){
   street.value=undefined
