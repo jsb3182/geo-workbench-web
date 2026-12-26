@@ -15,6 +15,7 @@ import {siteInputs} from '../site/inputs'
 import {available,localIntent} from '../site/localIntent'
 import {checkMcp} from './dialogue'
 import {facilityLimit} from './facilityIntent'
+import {terrainQuestion} from './questionText'
 import {quickMap,type StatsRequest} from './quickMap'
 import FacilityRoadDialog from './FacilityRoadDialog.vue'
 import {roadQuestion,routeRows,type RoadComparison,type RoadQuestion} from './facilityRoads'
@@ -282,11 +283,8 @@ async function send(input=question.value,chosen?:Zone){
       question.value=''
       return
     }
-    const match=/^(?:여기|이지점|현지도|지도중심|현재화면|이지역)?(?:의)?(표고|고도|해발고도|경사도?|경사율|지형단면도?|단면도?|고도그래프|누적상승|누적하강|지형분석)(?:를|을|는|이|가)?(?:분석|확인)?(?:해줘|보여줘|알려줘|열어줘|그려줘|봐줘|보여주세요|얼마야|얼마나돼)?[?!.]*$/.exec(original.replace(/\s/g,''))
-    if(match){
-      const term=match[1]
-      const terrain=term.startsWith('경사')?'slope':term.startsWith('누적')?'climb':
-        /단면|그래프/.test(term)?'profile':'elevation'
+    const terrain=terrainQuestion(original)
+    if(terrain){
       question.value=''
       append({query:original,terrain,text:'지형 분석을 열면 지도 중심 주변의 30 m 격자를 불러옵니다. 예제 지도는 서울시청에서 시작합니다. 원하는 지역은 위치 다시 선택에서 바꾸세요.'})
       return

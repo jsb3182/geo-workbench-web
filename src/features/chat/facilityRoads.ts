@@ -2,7 +2,7 @@ import {feature,type XY} from '../../core/geo'
 import type {RoadOutcome,RoadPath} from '../roads/publicGraph'
 import type {LocalSearch} from './nearby'
 import {facilityLimit} from './facilityIntent'
-import {compactQuestion} from './questionText'
+import {compactQuestion,spokenRequest} from './questionText'
 import {sensitive} from './chatPlan'
 
 export type RoadQuestion={query:string,term:'병원'|'대피소',radius:number}
@@ -12,7 +12,7 @@ export type RoadComparison={summary:string,routes:FacilityRoute[],unresolved:{ti
 // 내 위치를 출발지로 명시한 단일 시설 요청만 허용한다. 익숙하지 않은 수식어는 버리지 않는다.
 export function roadQuestion(query:string):RoadQuestion|undefined{
   if(query.length>160||sensitive(query)||facilityLimit(query)||/[\x00-\x1f<>]|\d\s+\d/.test(query))return
-  const q=compactQuestion(query)
+  const q=compactQuestion(spokenRequest(query))
     .replace(/^(?:가장|제일|젤)?가까운(병원|대피소)(?:을|를)?((?:내|제)위치(?:에서|기준으로|기준))/,'$2가까운$1')
   const from=q.match(/^(?:혹시)?(?:지금|현재)?(?:내위치|제위치|내주변|제주변|내근처|제근처|내가있는곳|제가있는곳|현위치|현재위치)(?:를?기준(?:으로)?|에서|로부터|주변|근처|인근)?(?:에)?/)
   if(!from)return

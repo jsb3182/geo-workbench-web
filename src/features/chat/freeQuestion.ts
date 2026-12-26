@@ -1,3 +1,4 @@
+import {spokenRequest} from './questionText'
 import {casualRoute} from './casualRoute'
 import {chatAnswer} from './chatAnswers'
 import {interpret,sensitive,type Answer,type Context,type Draft} from './chatPlan'
@@ -13,12 +14,9 @@ const placePrompt=/(?:\s*좀)?\s*(?:(?:위치|좌표|주소)\s*)?(?:찾아|검�
 
 // 말끝을 정리해도 숫자·단위와 지명 내부의 공백은 임의로 합치지 않는다.
 function spoken(input:string){
-  return input.replace(/\s+/g,' ').replace(/[?？!.~…]+$/,'').trim()
-    .replace(/^(?:(?:혹시|저기요|부탁인데|궁금한데|미안한데|있잖아)[, ]+)+/,'')
+  return spokenRequest(input)
     .replace(/^아까\s*(?=거기|그곳)/,'').replace(/부근(?=\s*(?:에|의|[가-힣]))/,'근처')
     .replace(/(근처|인근|주변)\s*에?\s*있는\s*/,'$1 ')
-    .replace(/(?:쥐|주셈|주라|줄\s*수\s*있(?:어|나요|니)요?|주실\s*수\s*있(?:어|나요)을?요?|주실래요|주실까요)$/,'줘')
-    .replace(/(찾아|보여|켜|꺼|알려|그려|재|계산해)\s*(?:줘요?|주세요|줄래요?)$/,'$1줘')
     .replace(/(차(?:가)?\s*)(?:많이\s*)?밀(?:려|리나|리니)요?$/,'차 막혀')
     .replace(/(위치|좌표)\s*어디(?:야|죠|에요|예요)?$/,'$1')
     .replace(/(동그라미|원형)(?:를|로)?(?=\s*(?:그려줘|표시해줘)?$)/,'원')

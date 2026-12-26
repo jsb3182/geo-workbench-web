@@ -1,0 +1,69 @@
+import {expect,test} from '@playwright/test'
+import {freeQuestion} from '../src/features/chat/freeQuestion'
+import {quickMap} from '../src/features/chat/quickMap'
+import {roadQuestion} from '../src/features/chat/facilityRoads'
+import type {Context} from '../src/features/chat/chatPlan'
+import {button,fixture} from './placeFixture'
+
+const ctx:Context={nearby:{center:{title:'부산역',point:[129.04,35.11]},items:[],term:'편의점',radius:700}}
+test('현재 지도를 가리키는 표현과 종류·집계 동작을 구별한다',()=>{
+  for(const [q,kind] of [
+    ['혹시, 지금 화면에 보이는 건물이 모두 몇 동인지 알려 주실 수 있을까요?','building'],
+    ['보고 있는 지도 안에 공사 중인 곳이 몇 군데나 돼?','work'],
+    ['지금 이 화면에서 차 사고 난 곳들 분포 좀 볼 수 있을까?','accident'],
+    ['현재 지도에서 씨씨티비가 어디에 몰려 있어요?','camera'],
+    ['여기 통제 구간이 총 몇 개인가요?','block']
+  ])expect.soft(quickMap(q),q).toMatchObject({stats:{kind,query:q}})
+  expect.soft(quickMap('이 화면에 있는 땅은 한 필지당 평균 몇 제곱미터야?')).toMatchObject({metric:{scope:'screen',metric:'mean'}})
+  expect.soft(quickMap('지금 보고 있는 지도에 지적도 좀 띄워 줄 수 있을까요?')).toMatchObject({theme:{action:'on',theme:{name:'연속지적도'}}})
+})
+
+test('주변 검색을 이어갈 때 이전 중심만 재사용하고 새 지명과 반경을 존중한다',()=>{
+  for(const [q,near,radius] of [
+    ['그럼 같은 곳에서 반경 1.5km 이내 약국도 찾아 줄래?', '약국',1500],
+    ['이번에는 주변 카페도 좀 보여 주실래요?', '카페',700],
+    ['아까 그 자리에서 800미터 안쪽에 있는 병원은?', '병원',800]
+  ] as const){
+    expect.soft(freeQuestion(q,ctx),q).toMatchObject({assembled:true,plan:{near,radius,selected:ctx.nearby!.center}})
+    expect.soft(freeQuestion(q,{}),q).toHaveProperty('reply')
+  }
+  const fresh=freeQuestion('강남역 기준 1킬로 안쪽에 있는 약국 어딨어?',ctx)
+  expect(fresh).toMatchObject({assembled:true,plan:{near:'약국',radius:1000,a:'강남역'}})
+  expect(fresh).not.toHaveProperty('plan.selected')
+})
+test('기기 위치를 요청한 자동차 거리와 두 지점 사이 거리를 구분한다',()=>{
+  expect.soft(roadQuestion('저기요, 제 위치에서 차로 제일 가까운 병원이 어딘지 알려 주실 수 있을까요?')).toMatchObject({term:'병원',radius:1000})
+  expect(freeQuestion('용산역에서 서울역까지 차로 가려면 몇 킬로야?',{})).toMatchObject({plan:{tool:'route',a:'용산역',b:'서울역'}})
+})
+
+test('기간·이름·부정·복수 조건과 범위 오류는 임의 보정하지 않는다',()=>{
+  for(const q of ['부산 공사 중인 곳이 몇 군데야?', '오늘 현재 화면에 건물 몇 동 있어?', '화면에 사고 말고 공사 분포 알려 줘',
+    '오늘 공사랑 교통사고 통계','실시간 통제 구간 건수','지도에서 지적도 안 켜 줘도 돼','지도에서 공사 분포 보지 마']){
+    const answer=quickMap(q)
+    expect(answer===undefined||'help' in answer,q).toBe(true)
+  }
+  for(const q of ['내 위치 기준 걸어서 가까운 병원 알려 주실래요?', '내 위치에서 가까운 병원 찾지 말아 줘',
+    '그럼 같은 곳에서 5.01km 약국도 찾아줘','그럼 같은 곳에서 1 5km 약국은?', '같은 곳에서 카페 말고 병원은?',
+    '같은 곳에서 700m 안에 약국이랑 카페', '같은 곳에서 500m 이내 2km 약국도 찾아줘','아까 그 자리에서 약국 검색하고 내 연락처 알려줘']){
+    expect(roadQuestion(q),q).toBeUndefined()
+    let answer
+    try{answer=freeQuestion(q,ctx)}catch{continue}
+    expect.soft(answer,q).not.toHaveProperty('plan')
+  }
+})
+
+test('모바일에서 지형과 화면 통계는 확인을 거치고 취소 시 검색하지 않는다',async({page})=>{
+  await page.setViewportSize({width:390,height:844})
+  const {ask,terms,last}=await fixture(page)
+  await ask('혹시 여기 경사가 얼마나 가파른지 알려 줄 수 있을까요?')
+  await expect(last).toContainText('지형 분석')
+  await ask('지금 이 화면에서 건물이 다 합쳐 몇 동이야?')
+  const stats=page.getByRole('region',{name:'통계지도 조건 확인'})
+  await expect(stats).toContainText('건물')
+  await stats.getByRole('button',{name:'취소',exact:true}).click()
+  await ask('지금 이 지도에 그린벨트 좀 띄워 주실래요?')
+  const review=page.getByRole('region',{name:'공간분석 조건 확인'})
+  await expect(review).toContainText('개발제한구역')
+  await button(page,'취소').click()
+  expect(terms).toEqual([])
+})
