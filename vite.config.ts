@@ -4,6 +4,8 @@ import vue from '@vitejs/plugin-vue'
 import {publicAssets} from './scripts/publicAssets'
 export default defineConfig({
  base:'./',
+ // 등고선 저장 워커가 처음 실행될 때 새 의존성으로 인식해 화면이 다시 열리지 않도록 한다.
+ optimizeDeps:{include:['jsts/org/locationtech/jts/operation/linemerge/LineMerger.js']},
  build:{rollupOptions:{input:['index.html','guides/geocoding/index.html','guides/coordinates/index.html',
    'guides/gis-data/index.html','guides/spatial-analysis/index.html','guides/chat/index.html',
    'guides/excel-geocoding/index.html','guides/distance-review/index.html','guides/creator/index.html','guides/about/index.html']}},
