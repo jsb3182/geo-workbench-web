@@ -47,6 +47,8 @@ const thinking=ref(false),proposal=ref(false)
 const deviceLabel=computed(()=>engine.value?'기기 AI 끄기':'기기 AI 켜기')
 const cancelLabel=computed(()=>thinking.value?'AI 답변 취소':progress.value.startsWith('장소')?'장소 검색 취소':'분석 취소')
 function terrainLabel(mode:TerrainMode){
+  if(mode==='relief')return '3D 지형 열기'
+  if(mode==='contour')return '등고선 지도 열기'
   return typeof mode==='object'||tabs.some(t=>t===mode)?'부지 비교 분석 열기':'지형 분석 열기'
 }
 const latest=ref<HTMLElement>(),editor=ref<HTMLTextAreaElement>(),heading=ref<HTMLElement>()
@@ -246,6 +248,17 @@ async function send(input=question.value,chosen?:Zone){
   }
   // 현재 지도 요청만 처리한다. 다른 지명을 지도 중심으로 임의 대체하지 않는다.
   if(!checked&&!chosen&&!draft.value){
+    const terrain=terrainQuestion(original)
+    if(terrain==='relief'||terrain==='contour'){
+      question.value=''
+      append({query:original,terrain,text:'현재 지도 중심의 30 m 지형 격자에서 등고선을 만듭니다. 2D와 3D를 전환할 수 있습니다. 예제 지도는 서울시청에서 시작합니다.'})
+      return
+    }
+    if(/등고선|(?:3d|입체|삼차원)(?:로)?지형/i.test(original.replace(/\s/g,''))&&!/뜻|의미|설명|뭐야|뭔지|예시|차이/.test(original)){
+      question.value=''
+      append({query:original,text:'지도를 원하는 지역으로 옮긴 뒤 한 가지씩 요청하세요. 등고 간격은 화면에서 10·20·50·100 m 중 선택합니다.',suggestions:['여기 등고선 그려 줘','현재 지도에 3D 등고선 보여 줘']})
+      return
+    }
     const road=roadQuestion(original)
     if(road){
       clearRoad()
@@ -264,7 +277,7 @@ async function send(input=question.value,chosen?:Zone){
       proposal.value=false
       question.value=''
       if('help' in quick){
-        append({query:original,text:quick.help,suggestions:['사고 분포 보여줘','공사 통계','필지 평균은?']})
+        append({query:original,text:quick.help,suggestions:quick.suggestions??['사고 분포 보여줘','공사 통계','필지 평균은?']})
         return
       }
       if('metric' in quick){pending.value={query:original,plan:quick.metric,checked:false};return}
@@ -283,7 +296,6 @@ async function send(input=question.value,chosen?:Zone){
       question.value=''
       return
     }
-    const terrain=terrainQuestion(original)
     if(terrain){
       question.value=''
       append({query:original,terrain,text:'지형 분석을 열면 지도 중심 주변의 30 m 격자를 불러옵니다. 예제 지도는 서울시청에서 시작합니다. 원하는 지역은 위치 다시 선택에서 바꾸세요.'})

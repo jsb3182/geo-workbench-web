@@ -1,7 +1,8 @@
 import type {Kind} from '../stats/statistics'
 import type {Intent} from './parcelAnalysis'
 import {screenSubject} from './questionText'
-import {themeCommand,type ThemeCommand} from './themeCommand'
+import {mapAction} from './mapAction'
+import {mapSubject,themeCommand,type ThemeCommand} from './themeCommand'
 
 const kinds=[
   ['accident','교통사고',/^(?:교통|도로|차)?사고(?:가?난곳들?)?$/],
@@ -14,9 +15,40 @@ const kinds=[
 ] as const satisfies readonly (readonly [Kind,string,RegExp])[]
 
 export type StatsRequest={kind:typeof kinds[number][0],label:string,query:string}
-type QuickMap={stats:StatsRequest}|{metric:Intent}|{theme:ThemeCommand}|{help:string}
+type QuickMap={stats:StatsRequest}|{metric:Intent}|{theme:ThemeCommand}|{help:string,suggestions?:string[]}
 
 const ask='어떤 자료를 볼까요? 현재 화면에서 한 종류씩 집계합니다. 필지 분석은 대상 레이어를 따로 확인하세요.'
+
+// 이미 지원하는 직접 명령과 수치 조건을 우선한다. 모델은 정확히 식별한 대상의 동작만 고른다.
+function suggestMap(query:string,raw:string):QuickMap|undefined{
+  if(!/^[가-힣a-zA-Z]+$/.test(raw)||/말고|제외|취소|말아|말자|지마|않|아니|삭제|공유|전송|저장|실시간|개인/.test(raw))return
+  if(/^(?:행정)?구역경계(?:선)?(?:를|을)?(?:좀)?(?:보여|띄워|켜|표시해)줘$/.test(raw))
+    return {help:'시도·시군구·읍면동 중 어느 행정경계를 볼까요?',suggestions:['시도 경계 켜줘','시군구 경계 켜줘','읍면동 경계 켜줘']}
+  const layer=raw.replace(/^(?:주제도|레이어)/,'')
+  const theme=mapSubject(layer)
+  if(theme){
+    const action=mapAction(theme.rest)
+    if(action==='on'||action==='off'){
+      try{if(themeCommand(query))return}catch{/* 새 표현은 아래에서 확인을 거친다. */}
+      return {theme:{tool:'theme',theme:theme.layer,action,label:theme.layer.name+(action==='on'?' 켜기':' 끄기')}}
+    }
+  }
+  // 명시한 화면 범위에서만 필지 집계로 보완한다. 이전 조건은 별도 대화 처리기가 맡는다.
+  if(/^(?:혹시|저기요|지금|현재|이|여기|내가|보고있는|보이는|보는|[, ])*(?:화면|지도|여기)/.test(query.replace(/\s/g,''))){
+    const p=raw.match(/^((?:가장|제일)(?:넓은|큰))?(?:땅|필지|토지)(.+)$/)
+    if(p){
+      const metric=mapAction((p[1]??'')+p[2])
+      if(metric==='count'||metric==='mean'||metric==='sum'||metric==='max')return {metric:{scope:'screen',metric}}
+    }
+  }
+  for(let i=Math.min(12,raw.length-1);i>0;i--){
+    const kind=kinds.find(([, ,re])=>re.test(raw.slice(0,i)))
+    if(!kind)continue
+    const action=mapAction(raw.slice(i))
+    if(action==='count'||action==='distribution')return {stats:{kind:kind[0],label:kind[1],query}}
+    break
+  }
+}
 
 // 기준 장소나 기간을 추측하지 않는다. 짧은 표현은 기존 분석기와 동일한 형식으로만 조립한다.
 export function quickMap(query:string,afterStats=false):QuickMap|undefined{
@@ -50,6 +82,8 @@ export function quickMap(query:string,afterStats=false):QuickMap|undefined{
       }catch{/* 지원하지 않는 레이어와 복합 명령은 기존 확인 흐름에서 처리한다. */}
     }
   }
-  if(/통계|밀집도|분포/.test(raw)&&!/필지|면적|침수|일조|강우|표고|경사|데이터출처/.test(raw))
+  const suggestion=suggestMap(query,raw)
+  if(suggestion)return suggestion
+  if(/통계|밀집도|분포|(?:집중됐|집중돼|모였|몰렸|밀집한)/.test(raw)&&!/필지|면적|침수|일조|강우|표고|경사|데이터출처/.test(raw))
     return {help:'지역·기간·실시간 정보나 여러 종류가 섞인 통계는 바로 계산할 수 없습니다. '+ask}
 }

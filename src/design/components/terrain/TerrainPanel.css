@@ -45,6 +45,22 @@ dt{color:var(--secondary)}
 dd{font-weight:600}
 .terrain .warning{color:var(--issue-new)}
 :focus-visible{outline:var(--focus-width) solid var(--action);outline-offset:2px}
+.contour-tools,.line-export,.line-export button{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-2)}
+.contour-tools{margin-top:var(--space-2);gap:var(--space-3)}
+.contour-toggle{min-height:38px;cursor:pointer;white-space:nowrap}
+.contour-toggle input{width:18px;height:18px;margin:0;accent-color:var(--action)}
+.line-export{margin-top:var(--space-3);justify-content:space-between;font-size:var(--type-13)}
+.line-export svg{width:16px;height:16px}
+.line-export button{color:var(--action);border-color:var(--action)}
+.line-export button:disabled{opacity:.55}
+.empty{display:grid;place-items:center;position:absolute;inset:0;font-size:var(--type-14)}
+@media(max-width:480px){
+  .contour-tools{gap:var(--space-2)}
+  .contour-toggle{min-height:40px}
+  .tools,.contour-tools{row-gap:var(--space-1)}
+  .tools button,.contour-tools select{min-height:40px}
+  .tools label,.contour-tools label{gap:var(--space-1)}
+}
 @media(max-width:1000px){
   dl{grid-template-columns:1fr 1fr}
   dd:nth-of-type(odd){padding-right:0}

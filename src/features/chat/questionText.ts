@@ -13,13 +13,16 @@ export function spokenRequest(input:string){
 
 // 정확한 지시어만 없애고, 지명이나 기간이 붙으면 화면 통계로 바꾸지 않는다.
 export function screenSubject(input:string){
-  return compactQuestion(spokenRequest(input)).replace(/^(?:혹시)?(?:지금|현재)?(?:(?:내가)?(?:보고있는|보이는|보는)?(?:이|현재|현)?(?:지도(?!중심)|화면)(?:안|위)?(?:에서|의|에|으로)?(?:있는|보이는|나오는)?|여기서?)?/,'')
+  return compactQuestion(spokenRequest(input)).replace(/^(?:혹시)?(?:지금|현재)?(?:(?:내가)?(?:보고있는|보이는|보는)?(?:이|현재|현)?(?:지도(?!중심)|화면)(?:안|위)?(?:에서|의|에|으로)?(?:있는|보이는|나오는|표시된)?|여기서?)?/,'')
 }
 
 export function terrainQuestion(input:string){
   if(input.length>160||/[\x00-\x1f<>@;]/.test(input))return
   const q=screenSubject(input).replace(/(?:좀)?(?:알려줘|보여줘|그려줘|열어줘|봐줘)$/,'')
   const local=q.replace(/^(?:이지점|지도중심|이지역)?(?:의)?/,'')
+  const terrain=local.replace(/(?:좀)?(?:표시해줘|그려봐|보고싶어|보기|볼래|볼수있어|로봐줘)$/,'')
+  if(/^등고선(?:을|이|도)?(?:표시|그리기)?$/.test(terrain))return 'contour'
+  if(/^(?:(?:3d|삼차원|입체)(?:로)?(?:지형|등고선)(?:을|으로|도|분석)?|(?:지형|등고선)(?:을|도)?(?:3d|삼차원|입체)(?:로|으로)?)(?:한번)?$/i.test(terrain))return 'relief'
   if(/^(?:경사(?:도)?[가이]?)?얼마나가파른(?:지|가요|가)$/.test(local))return 'slope'
   if(/^(?:해발(?:고도)?|고도|표고)(?:가|는)?몇(?:미터|m)(?:인지|야|에요|예요|인가요)?$/i.test(local))return 'elevation'
   const term=local.match(/^(표고|고도|해발고도|경사도?|경사율|지형단면도?|단면도?|고도그래프|누적상승|누적하강|지형분석)(?:를|을|는|이|가)?(?:분석|확인)?(?:해줘|얼마야|얼마나돼)?$/)?.[1]

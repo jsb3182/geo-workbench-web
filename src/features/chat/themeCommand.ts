@@ -5,6 +5,18 @@ export type ThemeCommand={tool:'theme',label:string,action:'on'|'off'|'clear'|'o
 const help='지적도·주제도는 한 번에 한 항목씩 “지적도 켜줘” 또는 “건물 꺼줘”처럼 요청하세요. “주제도 목록 열어줘”로 항목을 확인할 수 있습니다.'
 const aliases=new Map([['지적도','연속지적도'],['지구단위계획구역','지구단위계획'],['그린벨트','개발제한구역']])
 
+// 실제 주제도 목록의 이름과 별칭만 허용한다. 접두어가 겹치면 긴 이름부터 비교한다.
+const descriptions=new Map([...aliases,['땅경계선','연속지적도'],['필지경계선','연속지적도'],['건물윤곽선','건물']] as [string,string][])
+const subjects=[...themes.map(t=>t.name),...descriptions.keys()].sort((a,b)=>b.length-a.length)
+export function mapSubject(q:string){
+  const name=subjects.find(t=>q.startsWith(t))
+  if(!name)return
+  const layer=themes.find(t=>t.name===(descriptions.get(name)??name))
+  if(!layer)return
+  const rest=q.slice(name.length).replace(/^(?:경계선?)?(?:레이어|주제도)?/,'')
+  return {layer,rest}
+}
+
 // 장소명이나 필지 조건과 섞어 실행하지 않는다. 시도·건물은 ‘서울시 도봉구청’, ‘건물관리센터’ 같은 장소명도 고려한다.
 function mentionsLayer(q:string){
   return /주제도|지적도|레이어|용도지역|행정경계|그린벨트/.test(q)||

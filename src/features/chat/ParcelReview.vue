@@ -117,7 +117,7 @@ async function run(){
     <small v-if="anchor">직전에 확정한 위치를 다시 검색하지 않고 사용합니다.</small>
     <small v-else-if="plan.place">내장 장소 외에는 실행 시 브이월드에서 검색합니다. 여러 곳이면 지도에서 기준점을 고르세요.</small>
     <label v-if="!layer&&!checked" class="agree"><input type="checkbox" v-model="local" :disabled="busy">이 PC의 Qwen으로 조건 대조</label>
-    <small v-if="local">실행 시 질문만 127.0.0.1로 보냅니다. 이 PC에서 v0.5.0 모델이 실행 중이어야 합니다.</small>
+    <small v-if="local">실행 시 질문만 127.0.0.1로 보냅니다. 이 PC에서 필지 분석 모델이 실행 중이어야 합니다.</small>
     <div class="row"><button @click="emit('cancel')">취소</button><button v-if="!busy&&!layer" @click="emit('edit')">질문 수정</button><button class="primary" @click="run" :disabled="!source||busy">{{busy?'계산 중…':'분석 실행'}}</button></div>
   </section>
 </template>
