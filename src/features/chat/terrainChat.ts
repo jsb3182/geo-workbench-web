@@ -48,8 +48,8 @@ export function terrainPlan(input:string,previous?:XY,last?:TerrainPlan):Reply|u
   rest=rest.replace(/(?:좀)?(?:표시해줘|보여줘|그려줘|알려줘|열어줘|봐줘|보고싶어|볼래|바꿔줘|변경해줘|해줘|다시)$/,'')
   let mode=terrainQuestion(rest)||terrainQuestion(prefix?rest:q)
   if(!mode&&/^(?:3d|입체|삼차원)(?:로|으로)?(?:지형)?(?:의)?등고선(?:을|도|이)?$/i.test(rest))mode='relief'
-  if(!mode&&/^(?:2d|평면)(?:로|으로)?등고선(?:을|도)?$|^등고선(?:을|도)?(?:2d|평면)(?:로|으로)?$/i.test(rest))mode='contour'
-  if(!mode&&/^경사(?:도|율)?(?:는|은|가|이|도)?(?:어때|얼마나돼|몇도야)?$/.test(rest))mode='slope'
+  if(!mode&&/^(?:(?:2d|평면)(?:로|으로)?등고선(?:을|도)?|등고선(?:을|도)?(?:2d|평면|지도)(?:로|으로)?)$/i.test(rest))mode='contour'
+  if(!mode&&/^경사(?:도|율)?(?:는|은|가|이|도)?(?:어때|얼마나돼|얼마야|몇도야)?$/.test(rest))mode='slope'
   if(!mode&&/^(?:해발|고도|표고)(?:는|은|가|이|도)?(?:어때|얼마나돼|얼마야)?$/.test(rest))mode='elevation'
   if(last&&change)mode=/^(?:3d|입체)/i.test(q)?'relief':'contour'
   if(adjustment&&spacing&&!rest&&last)mode=last.mode==='relief'?'relief':'contour'
