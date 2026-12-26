@@ -44,10 +44,10 @@ function globeClick(p:XY){
   street.value=p
 }
 const rainfall=ref(['#flood','#rain'].includes(window.location.hash))
-const standalone=ref(false)
+const standalone=ref(false),noWebGL=ref(false)
 const terrainMode=ref<TerrainMode>()
 function national(flood=false,mode?:TerrainMode){
-  terrainMode.value=mode
+  terrainMode.value=noWebGL.value?undefined:mode
   standalone.value=true
   openStreet(flood)
   if(!real())street.value=seoul
@@ -61,7 +61,7 @@ function openStreet(flood=false){
   picked.value=undefined
   pickingStreet.value=false
   rainfall.value=flood
-  street.value=focus()
+  street.value=focus()??seoul
 }
 async function sampleTerrain(points:XY[]){
   if(!globe)throw Error('브이월드 지형을 사용할 수 없습니다.')
@@ -271,17 +271,26 @@ function fit(rows:Feature[],zoom=19){
     sync()
   }
 }
-function bbox(){if(globe)applyCamera(globe.view());const b=map.getBounds();return [b.getWest(),b.getSouth(),b.getEast(),b.getNorth()]}
+function bbox(){if(!map)return [];if(globe)applyCamera(globe.view());const b=map.getBounds();return [b.getWest(),b.getSouth(),b.getEast(),b.getNorth()]}
 function home(){
+  if(!map)return
   map.jumpTo({center:real()?seoul:center,zoom:real()?16:16.65,bearing:0})
   globe?.fly(camera())
   sync()
 }
-function focus(){return globe?.view().center??camera().center}
-function wider(){map.easeTo({zoom:Math.max(6,Math.min(12,map.getZoom()-1)),duration:260})}
+function focus(){return globe?.view().center??(map?camera().center:undefined)}
+function wider(){if(map)map.easeTo({zoom:Math.max(6,Math.min(12,map.getZoom()-1)),duration:260})}
 defineExpose({fit,bbox,home,focus,wider,requestPosition,applyTheme,national})
 onMounted(()=>{
-  map=new maplibre.Map({container:root.value!,style:style(props.mode,props.token),attributionControl:false,center:real()?seoul:center,zoom:real()?16:16.65,maxPitch:70,maxZoom:22})
+  try{
+    map=new maplibre.Map({container:root.value!,style:style(props.mode,props.token),attributionControl:false,center:real()?seoul:center,zoom:real()?16:16.65,maxPitch:70,maxZoom:22})
+  }catch(e){
+    // 3D 가속 없이도 전국 위치 선택과 2D 지형 분석은 열 수 있다.
+    if(!/webgl/i.test(String(e))&&document.createElement('canvas').getContext('webgl2'))throw e
+    noWebGL.value=true
+    if(location.hash==='#terrain')national()
+    return
+  }
   if(real()&&window.location.hash==='#3d'){
     tilt.value=0
     const {clientWidth:w,clientHeight:h}=root.value!
@@ -328,6 +337,7 @@ onMounted(()=>{
 watch(()=>props.statistics,rows=>{if(map)showOverlays(rows||[])})
 watch(()=>props.features,()=>{draw();globe?.draw(props.features,props.location)})
 watch(()=>[props.mode,props.token,props.three] as const,([m,k],[old,prior,was3D])=>{
+  if(!map)return
   if(!active.value||k!==prior){pickingStreet.value=false;picked.value=undefined}
   const crossing=(old==='예제')!==(m==='예제')
   if(globe&&(!active.value||k!==prior))stopGlobe()
@@ -346,18 +356,23 @@ watch(()=>[props.mode,props.token,props.three] as const,([m,k],[old,prior,was3D]
   else if(globe&&m!==old)globe.layer(m)
 })
 watch(()=>props.location,p=>{
+  if(!map)return
   globe?.draw(props.features,p)
   pin?.remove()
   if(p)pin=new maplibre.Marker({color:'#135ad7'}).setLngLat(p).addTo(map)
 })
-onBeforeUnmount(()=>{animate=undefined;tagVisibility.disconnect();observer.disconnect();deviceMarker?.remove();stopGlobe();map.remove()})
+onBeforeUnmount(()=>{animate=undefined;tagVisibility.disconnect();observer?.disconnect();deviceMarker?.remove();stopGlobe();map?.remove()})
 </script>
 <template>
   <div class="map" ref="root" :data-ready="ready&&!loading" :data-selection="sheets?.find(s=>s.rows.length&&s.shown&&s.transparency<100&&s.selected)?.selected?.length||0" :data-view="label" aria-label="공간정보 지도" :aria-hidden="active" :inert="active"></div>
   <ThemeLayers ref="themeLayers" v-if="themeMap&&real()" :view="themeMap" :token="token" :active="!three"/>
   <div ref="host" v-show="active" class="globe-host"></div>
   <div v-if="loading" class="map-loading" role="status">브이월드 3D 지형 로딩 중…</div>
-  <div class="controls" :class="{turn:three}">
+  <div v-if="noWebGL" class="no-webgl" role="status">
+    <span>기본 지도를 열려면 WebGL이 필요합니다.</span>
+    <button @click="national()">전국 지형 선택</button>
+  </div>
+  <div v-else class="controls" :class="{turn:three}">
     <button aria-label="북쪽 정렬" title="북쪽 정렬" @click="navigate(0,0)"><Compass :style="{transform:'rotate('+(-angle)+'deg)'}"/></button>
     <button aria-label="확대" title="확대" @click="navigate(1)"><Plus/></button>
     <button aria-label="축소" title="축소" @click="navigate(-1)"><Minus/></button>
@@ -371,7 +386,7 @@ onBeforeUnmount(()=>{animate=undefined;tagVisibility.disconnect();observer.disco
   <button v-if="pickingStreet" class="street-pick" @click="openStreet()">거리 중심을 지도에서 누르세요 · 선택 취소</button>
   <StreetView v-if="(three||standalone)&&street" :standalone="standalone" :terrain-mode="terrainMode" :picked="picked" @pick="pickStreet" :center="street" :token="token" :real="active" :flood="rainfall" :terrain="sampleTerrain" :terrain-ready="ready&&!loading" @target="streetTarget" @original="originalStreet" @close="closeStreet"/>
   <SceneClock ref="clock" v-show="!pickingStreet" v-if="three&&ready&&!loading" :key="String(active)" :real="active" :suspended="!!street||pickingStreet" @frame="frame" @locate="locate" @simulate="openStreet(true)"/>
-  <div v-if="three" class="scene-tools" aria-label="3D 보기 설정">
+  <div v-if="three&&!noWebGL" class="scene-tools" aria-label="3D 보기 설정">
     <select v-if="active" aria-label="전국 주요 시점" class="region" :disabled="loading" @change="region">
       <option value="" disabled selected>지역 이동</option>
       <option v-for="(_,name) in places" :key="name" :value="name">{{name}}</option>
