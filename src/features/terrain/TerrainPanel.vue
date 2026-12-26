@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import {computed,onBeforeUnmount,onMounted,ref,shallowRef,watchEffect} from 'vue'
-import {ArrowLeft,ChartNoAxesCombined,MapPin,Route,Undo2} from 'lucide-vue-next'
+import {computed,defineAsyncComponent,onBeforeUnmount,onMounted,ref,shallowRef,watch,watchEffect} from 'vue'
+import {ArrowLeft,ChartNoAxesCombined,Download,MapPin,Route,Undo2} from 'lucide-vue-next'
 import type {XY} from '../../core/geo'
 import {terrainSurface} from '../street/nationalTiles'
 import {degrees,maxVertices,profile,step,type Surface,type TerrainMode} from './terrain'
 import {drawRelief} from './relief'
+import {contours,intervals,paintContours,triangulate} from './contours'
+import {downloadFile} from '../snap/downloadFile'
 import TerrainChart from './TerrainChart.vue'
 
 const props=defineProps<{center:XY,mode:TerrainMode}>()
@@ -35,8 +37,62 @@ onMounted(async()=>{
     if(!controller.signal.aborted)error.value='전국 지형 자료를 확인할 수 없습니다. 위치와 연결 상태를 확인해 주세요.'
   }
 })
+const ReliefScene=defineAsyncComponent(()=>import('./ReliefScene.vue'))
+const volume=ref(props.mode==='relief'),showLines=ref(volume.value||props.mode==='contour')
+const interval=ref(20),exaggeration=ref(2)
+const grid=computed(()=>map.value&&(showLines.value||volume.value)?triangulate(map.value,extent.value):undefined)
+const result=computed(()=>grid.value&&showLines.value?contours(grid.value,interval.value):undefined)
+const levels=computed(()=>result.value?.lines??[])
+const mapRevision=ref(0),sceneWarning=ref(''),fileWarning=ref(''),saving=ref(false)
+function fallback(){
+  volume.value=false
+  sceneWarning.value='WebGL을 사용할 수 없어 2D 지형을 표시합니다.'
+}
+let worker:Worker|undefined,deadline:number|undefined
+function stopSaving(){
+  worker?.terminate()
+  worker=undefined
+  window.clearTimeout(deadline)
+  saving.value=false
+}
+watch([interval,extent,showLines],()=>{stopSaving();fileWarning.value=''})
+onBeforeUnmount(stopSaving)
+function saveLines(){
+  if(saving.value||!levels.value.length)return
+  function fail(){
+    stopSaving()
+    fileWarning.value='파일을 만들 수 없습니다. 분석 폭을 줄이거나 등고 간격을 넓혀 보세요.'
+  }
+  try{
+    saving.value=true
+    fileWarning.value=''
+    const job=new Worker(new URL('./contour.worker.ts',import.meta.url),{type:'module'})
+    worker=job
+    job.onmessage=({data})=>{
+      if(job!==worker)return
+      if(!(data instanceof Uint8Array)||!data.length){fail();return}
+      stopSaving()
+      downloadFile(data,'contours-'+interval.value+'m.geojson')
+    }
+    job.onerror=job.onmessageerror=()=>{if(job===worker)fail()}
+    deadline=window.setTimeout(fail,30000)
+    job.postMessage({center:[...props.center],lines:levels.value,built:built.value,interval:interval.value})
+  }catch{fail()}
+}
+
+const raw=document.createElement('canvas')
 watchEffect(()=>{
-  if(map.value&&canvas.value)legend.value=drawRelief(canvas.value,map.value,extent.value,slopeMode.value)
+  if(map.value)legend.value=drawRelief(raw,map.value,extent.value,slopeMode.value)
+})
+watchEffect(()=>{
+  const target=canvas.value
+  if(!legend.value||!target)return
+  const ctx=target.getContext('2d')!
+  target.width=target.height=1200
+  // 30m 표본의 중심과 등고선·3D 정점의 위치를 맞춘다.
+  ctx.drawImage(raw,.5,.5,raw.width-1,raw.height-1,0,0,target.width,target.height)
+  paintContours(ctx,levels.value,extent.value,interval.value)
+  mapRevision.value++
 },{flush:'post'})
 
 const metres=(n?:number)=>n!==undefined&&Number.isFinite(n)?n.toFixed(1)+' m':'자료 없음'
@@ -113,15 +169,38 @@ function key(event:KeyboardEvent){
             <button :aria-pressed="!slopeMode" @click="slopeMode=false">고도</button>
             <button :aria-pressed="slopeMode" @click="slopeMode=true">경사도</button>
           </div>
+          <div class="options" role="group" aria-label="지형 차원">
+            <button :aria-pressed="!volume" @click="volume=false">2D</button>
+            <button :aria-pressed="volume" :disabled="!!sceneWarning||!Number.isFinite(legend?.min)" @click="volume=true">3D</button>
+          </div>
           <label>분석 폭
             <select aria-label="분석 폭" v-model.number="extent" @change="resize">
               <option v-for="r in [30,50,100,200]" :key="r" :value="r" :disabled="outside(r)">{{r*step*2/1000}} km</option>
             </select>
           </label>
         </div>
+        <div class="contour-tools">
+          <label class="contour-toggle"><input type="checkbox" v-model="showLines">등고선</label>
+          <label v-if="showLines">등고 간격
+            <select aria-label="등고 간격" v-model.number="interval">
+              <option v-for="d in intervals" :key="d" :value="d">{{d}} m</option>
+            </select>
+          </label>
+          <label v-if="volume">높이 배율
+            <select aria-label="높이 배율" v-model.number="exaggeration">
+              <option v-for="n in [1,2,3]" :key="n" :value="n">{{n}}배</option>
+            </select>
+          </label>
+        </div>
+        <p v-if="sceneWarning" class="warning" role="status">{{sceneWarning}}</p>
         <div class="land" tabindex="0" role="application" aria-label="상세 지형도" aria-describedby="terrain-help"
-          @click="pick" @keydown="key">
-          <canvas ref="canvas" aria-hidden="true"/>
+          @click="!volume&&pick($event)" @keydown="key">
+          <canvas v-show="!volume" ref="canvas" aria-hidden="true"/>
+          <ReliefScene v-if="volume&&grid&&grid.indices.length&&canvas" :key="extent" :grid="grid"
+            :atlas="canvas" :revision="mapRevision" :cursor="cursor" :height="elevation??NaN"
+            :exaggeration="exaggeration" :points="localLine" @pick="choose" @unavailable="fallback"/>
+          <div v-else-if="volume" class="empty">연결할 수 있는 육지 격자가 없습니다.</div>
+          <template v-else>
           <svg viewBox="0 0 600 600" aria-hidden="true">
             <polyline class="casing" :points="points"/>
             <polyline :points="points"/>
@@ -130,6 +209,7 @@ function key(event:KeyboardEvent){
           </svg>
           <span class="north">↑ 북</span>
           <span class="ruler">{{distance(extent*step/2)}}</span>
+          </template>
         </div>
         <div v-if="legend&&Number.isFinite(legend.min)" class="terrain-key">
           <span>{{slopeMode?'0°':Math.floor(legend.min)+' m'}}</span>
@@ -138,13 +218,22 @@ function key(event:KeyboardEvent){
           <span class="blank">자료 없음</span>
         </div>
         <p v-else-if="legend" class="warning">분석할 육지 자료가 없습니다. 위치나 분석 폭을 바꾸세요.</p>
+        <div v-if="showLines" class="line-export">
+          <div role="status">
+            <span v-if="result?.limited" class="warning">등고선이 너무 많습니다. 간격을 넓히거나 분석 폭을 줄이세요.</span>
+            <span v-else-if="levels.length"><strong>{{levels[0].height}}<template v-if="levels.length>1">–{{levels[levels.length-1].height}}</template> m</strong> · {{levels.length}}개 높이 · 굵은 선 {{interval*5}} m 간격</span>
+            <span v-else>이 간격에서 등고선이 없습니다.</span>
+          </div>
+          <button :disabled="!levels.length||saving" @click="saveLines"><Download/>{{saving?'저장 준비 중':'등고선 GeoJSON 저장'}}</button>
+          <p v-if="fileWarning" role="alert" class="warning">{{fileWarning}}</p>
+        </div>
       </div>
       <div class="results">
         <div class="options" role="group" aria-label="지도 조작">
           <button :aria-pressed="!drawing" @click="drawing=false;note=''"><MapPin/>지점 확인</button>
           <button :aria-pressed="drawing" @click="drawing=true;note=''"><Route/>단면 그리기</button>
         </div>
-        <p id="terrain-help">{{drawing?'지도에서 순서대로 최대 32개 지점을 선택하세요.':'지도에서 지점을 선택하세요. 단면은 아래 그래프에서 확인합니다.'}} 방향키로 이동하고 Enter로 선택할 수 있습니다.</p>
+        <p id="terrain-help"><template v-if="volume">드래그로 회전하고 휠 또는 두 손가락으로 확대합니다. 높이 배율은 화면에만 적용됩니다. </template>{{drawing?'지도에서 순서대로 최대 32개 지점을 선택하세요.':'지도에서 지점을 선택하세요. 단면은 아래 그래프에서 확인합니다.'}} 방향키로 이동하고 Enter로 선택할 수 있습니다.</p>
         <div class="readout" aria-live="polite">
           <div>선택 고도<strong>{{metres(elevation)}}</strong></div>
           <div>지형 경사<strong>{{grade!==undefined&&Number.isFinite(grade)?degrees(grade).toFixed(1)+'°':'자료 없음'}}</strong></div>

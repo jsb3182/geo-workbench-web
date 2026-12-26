@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import {computed,defineAsyncComponent,onBeforeUnmount,onMounted,ref,watch} from 'vue'
-import {Building2,ChartNoAxesCombined,CloudRain,MapPin,Minus,Plus} from 'lucide-vue-next'
+import {Building2,ChartNoAxesCombined,CloudRain,Mountain,MapPin,Minus,Plus} from 'lucide-vue-next'
 import type {TerrainMode} from '../terrain/terrain'
 import type {XY} from '../../core/geo'
-import {streets} from '../scene/sceneTime'
+import {places} from '../scene/sceneTime'
 import {overview} from './nationalTiles'
 
 const props=defineProps<{center:XY,terrainMode?:TerrainMode,busy:boolean,flood:boolean}>()
@@ -19,11 +19,11 @@ const point=computed<XY|undefined>(()=>{
   if(typeof x==='number'&&typeof y==='number'&&x>=124&&x<132.5&&y>=32&&y<40)return [x,y]
 })
 const analysis=ref(point.value?props.terrainMode:undefined)
-const names=Object.keys(streets) as (keyof typeof streets)[]
-const region=computed(()=>names.find(name=>streets[name][0]===lon.value&&streets[name][1]===lat.value)??'')
+const names=Object.keys(places).filter(name=>name!=='전국') as (keyof typeof places)[]
+const region=computed(()=>names.find(name=>places[name][0]===lon.value&&places[name][1]===lat.value)??'')
 function choose(event:Event){
   const name=names.find(n=>n===(event.target as HTMLSelectElement).value)
-  if(name&&!props.busy)select(streets[name])
+  if(name&&!props.busy)select(places[name])
 }
 function select([x,y]:XY){lon.value=x;lat.value=y}
 function load(simulation:boolean){
@@ -100,7 +100,7 @@ function draw(){
   ctx.font='700 '+(width<480?'12':'14')+'px "Pretendard GOV Variable", sans-serif'
   ctx.textBaseline='middle';ctx.lineJoin='round'
   for(const [label,name] of cities){
-    const [x,y]=pixel(streets[name])
+    const [x,y]=pixel(places[name])
     if(x<0||y<0||x>width||y>height)continue
     const gap=pin&&Math.hypot(pin[0]-x,pin[1]-y)<17?16:8
     const dir=x+gap+ctx.measureText(label).width>width-6?-1:1
@@ -163,6 +163,7 @@ onBeforeUnmount(()=>{resize.disconnect();controller.abort()})
       <p v-if="!point" role="alert">경도는 124° 이상 132.5° 미만, 위도는 32° 이상 40° 미만으로 입력하세요.</p>
       <small v-else>WGS84 경위도 · 십진수 단위</small>
       <button class="terrain-open" :disabled="busy||!point" @click="analysis='elevation'"><ChartNoAxesCombined/>고도·경사·단면 분석</button>
+      <button class="terrain-open" :disabled="busy||!point" @click="analysis='relief'"><Mountain/>3D 지형·등고선</button>
       <button class="terrain-open" :disabled="busy||!point" @click="analysis='조망'"><Building2/>부지 비교 분석</button>
       <div class="official-option">
         <label><input type="checkbox" :disabled="busy" v-model="official" aria-describedby="official-note">국토부 건물로 보완</label>
