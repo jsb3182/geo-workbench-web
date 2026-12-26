@@ -4,7 +4,13 @@ import type {StyleSpecification} from 'maplibre-gl'
 
 proj4.defs('EPSG:5186','+proj=tmerc +lat_0=38 +lon_0=127 +k=1 +x_0=200000 +y_0=600000 +ellps=GRS80 +units=m +no_defs')
 export type XY=[number,number]
-export const xy=(p:number[],from=5186,to=4326)=>proj4('EPSG:'+from,'EPSG:'+to,p) as XY
+// 매 꼭짓점마다 같은 투영을 초기화하지 않는다. 사용자 좌표나 임의의 좌표계는 저장하지 않는다.
+const koreanGrid=proj4('EPSG:4326','EPSG:5186')
+export function xy(p:number[],from=5186,to=4326):XY{
+  if(from===4326&&to===5186)return koreanGrid.forward(p) as XY
+  if(from===5186&&to===4326)return koreanGrid.inverse(p) as XY
+  return proj4('EPSG:'+from,'EPSG:'+to,p) as XY
+}
 export const shape=(g:Geometry,from=5186,to=4326):Geometry=>{
   const walk=(a:any):any=>typeof a[0]==='number'?xy(a,from,to):a.map(walk)
   if(g.type==='GeometryCollection')return {...g,geometries:g.geometries.map(v=>shape(v,from,to))}
