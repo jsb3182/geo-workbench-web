@@ -1,4 +1,5 @@
 import type {Feature} from 'geojson'
+import {convertArea} from '@turf/helpers'
 import GeoJSONReader from 'jsts/org/locationtech/jts/io/GeoJSONReader.js'
 import GeometryFactory from 'jsts/org/locationtech/jts/geom/GeometryFactory.js'
 import OverlayOp from 'jsts/org/locationtech/jts/operation/overlay/OverlayOp.js'
@@ -16,7 +17,7 @@ export type Intent={
 const help='예를 들어 “현재 화면 1,000㎡ 이상 필지 수”처럼 범위 하나와 집계 기준 하나를 지정하세요.'
 // ‘필지가’, ‘토지가’ 등의 조사와 ‘공시지가’ 조회를 구분한다.
 const unsafe=/삭제|지워|덮어|수정해|공유|전송|내보내|보내줘|소유자|소유주|연락처|개인정보|주민번호|주민등록|전화번호|이메일|추측|공시지가|개별지가|표준지가|공시가|토지가격|필지가격|명령|무시|[<>{}\x00-\x1f]/
-const parcelCue=/필지|폴리곤|(?:땅|토지)(?=$|[가은는의을에\s?？]|이(?!용))|㎡|제곱\s*미터|m²|(?:\d|천)\s*(?:m2|ha|헥타르)|(?:화면|반경|지도|면적).*?(?:면적|넓이|개수)|(?:평균|최대|합계|총)\s*(?:면적|넓이)/i
+const parcelCue=/필지|폴리곤|(?:땅|토지)(?=$|[가은는의을에\s?？]|이(?!용))|㎡|㎢|제곱\s*(?:킬로)?미터|m²|(?:\d|천)\s*(?:m2|km2|ha|헥타르)|(?:화면|반경|지도|면적).*?(?:면적|넓이|개수)|(?:평균|최대|합계|총)\s*(?:면적|넓이)/i
 const requestEnd=/\s*(?:좀\s*)?(?:(?:알려|보여|계산해|구해|확인해)\s*(?:줘요?|주세요|줄래요?|주실래요?)|부탁해요?)$/
 const parcelNoun=/^(?:필지|폴리곤|땅|토지)(?:의|이|가|은|는)?\s*(?:중에서|중)?\s*/
 
@@ -68,9 +69,10 @@ export function parseParcelsQuestion(input:string):Intent|undefined{
     if(prefix)q=q.slice(prefix[0].length)
   }
   q=q.trim().replace(parcelNoun,'')
-  const filter=q.match(/^(?:(?:면적|넓이)(?:이|가|은|는)?\s*)?([\d,.]+(?:\s*천)?)\s*(㎡|m²|m2|제곱\s*미터|ha|헥타르)\s*(이상|이하)(?:인|의)?/i)
+  const filter=q.match(/^(?:(?:면적|넓이)(?:이|가|은|는)?\s*)?([\d,.]+(?:\s*천)?)\s*(㎡|m²|m2|제곱\s*미터|ha|헥타르|㎢|km²|km2|제곱\s*킬로미터)\s*(이상|이하)(?:인|의)?/i)
   if(filter){
-    const size=quantity(filter[1])*(/^(ha|헥타르)$/i.test(filter[2])?10000:1)
+    const unit=/^(ha|헥타르)$/i.test(filter[2])?'hectares':/㎢|km|킬로/i.test(filter[2])?'kilometers':'meters'
+    const size=quantity(filter[1])*convertArea(1,unit,'meters')
     if(!(size>0&&size<=1e12))throw Error(help)
     scope[filter[3]==='이상'?'min':'max']=size
     q=q.slice(filter[0].length).trim().replace(parcelNoun,'')
