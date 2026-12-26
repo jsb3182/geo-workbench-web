@@ -8,6 +8,7 @@ h2{font-size:15px;margin:0 0 var(--space-2)}
 .panel-head button,.tally button,.subheading button{border:0;background:transparent;padding:var(--space-1);min-height:32px;font-size:var(--type-13)}
 .panel-head button:last-child,.panel-head button:first-child,.subheading button{width:32px}
 .paused,.overview,section{padding:var(--space-3) var(--space-4)}
+.overview .chat-return{margin-top:var(--space-2);min-height:40px;background:#fff;color:var(--primary,#003675);border:1px solid currentColor}
 .overview .stamp,.overview .delay{display:block;margin-top:var(--space-1)}
 .overview .delay{color:#903b06;font-size:var(--type-13)}
 .overview{background:var(--selected);font-size:var(--type-13);border-bottom:1px solid var(--edge)}

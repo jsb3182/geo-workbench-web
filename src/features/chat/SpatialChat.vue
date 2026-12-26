@@ -35,7 +35,7 @@ const props=defineProps<{
   features:Feature[],parcelIncomplete?:boolean,box:number[],active:boolean,sources:{name:string,features:Feature[]}[],
   applyTheme:(cmd:ThemeCommand)=>string
 }>()
-const emit=defineEmits<{draw:[data:Feature[]],privateRoute:[data:Feature[]],stats:[request:StatsRequest],reveal:[],locate:[],terrain:[mode:TerrainMode]}>()
+const emit=defineEmits<{draw:[data:Feature[]],privateRoute:[data:Feature[]],stats:[request:StatsRequest,report:(summary:string)=>void],reveal:[],locate:[],terrain:[mode:TerrainMode]}>()
 type Message={query:string,text:string,screenStats?:boolean,roadComparison?:boolean,stats?:CafeStat[],source?:Facility|'응급실',terrain?:TerrainMode,survey?:TerrainPlan,speeds?:Speeds,route?:boolean,map?:boolean,retry?:boolean,suggestions?:string[]}
 const question=ref(''),progress=ref(''),zone=ref<Zone>('seoul')
 const demoHost=location.hostname==='jsb3182.github.io'
@@ -63,8 +63,13 @@ function openStats(){
   if(!task||!props.active)return
   statsPending.value=undefined
   clearRoad()
-  append({query:task.query,screenStats:true,text:task.label+' · 통계지도에서 현재 화면 건수와 밀집도 격자를 확인하세요. 화면을 이동하면 다시 집계합니다.'})
-  emit('stats',task)
+  let message:Message={query:task.query,screenStats:true,text:task.label+' · 통계지도에서 현재 화면 건수와 밀집도 격자를 확인하세요. 화면을 이동하면 다시 집계합니다.'}
+  append(message)
+  emit('stats',task,summary=>{
+    if(messages.value.at(-1)!==message)return
+    message={...message,text:task.label+' '+summary}
+    messages.value=[...messages.value.slice(0,-1),message]
+  })
 }
 const roadPending=shallowRef<RoadQuestion>()
 const roadResult=shallowRef<RoadComparison>()
@@ -287,7 +292,13 @@ async function send(input=question.value,chosen?:Zone){
       append({query:original,...limit.reply})
       return
     }
-    const quick=quickMap(original,messages.value.at(-1)?.screenStats)
+    if(/^(?:그래서|그럼|그러면|방금|아까)?(?:총|모두)?몇(?:건|개|곳)(?:이었어|이야|이었지|이죠|이었나요|이었더라)요?[?？!]*$/.test(original.replace(/\s/g,''))){
+      question.value=''
+      if(lastMessage?.screenStats)append({query:original,screenStats:true,text:lastMessage.text})
+      else append({query:original,text:'직전 통계가 없습니다. 집계할 자료를 먼저 알려 주세요.',suggestions:['사고 분포 보여줘','공사 통계']})
+      return
+    }
+    const quick=quickMap(original,lastMessage?.screenStats)
     if(quick){
       proposal.value=false
       question.value=''

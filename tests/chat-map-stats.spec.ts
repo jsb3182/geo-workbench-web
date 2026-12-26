@@ -59,3 +59,50 @@ test('주제도를 말로 지정하고 뜻이 모호한 통계는 실행 전에 
   await expect(last).toContainText('평균 면적')
   expect(terms).toEqual([])
 })
+
+test('채팅으로 돌아가면 승인한 범주의 실제 건수와 자료 시각을 읽고 오류와 0건을 구별한다',async({page})=>{
+  await page.setViewportSize({width:390,height:844})
+  await page.route('**/map-config',r=>r.fulfill({status:404}))
+  const at=Date.now()-36*3600000
+  await page.route('**/map-layers?*',r=>r.request().url().includes('layer=camera')?r.abort():r.fulfill({
+    json:{at,previous:true,items:[
+      {id:'w1',kind:'work',name:'예제 공사',x:127,y:38},
+      {id:'w2',kind:'work',name:'범위 밖',x:130,y:36}
+    ]}
+  }))
+  await page.goto('/#chat')
+  const ask=async(q:string)=>{
+    const field=page.locator('#analysis-query')
+    await field.fill(q)
+    await field.press('Enter')
+  }
+  const panel=page.locator('.stats-panel')
+  const last=page.locator('.conversation article').last()
+  await ask('도로 공사 분포 보여줘')
+  await button(page,'통계지도에서 분석').click()
+  await expect(panel.locator('[data-total]')).toHaveText('1')
+  await button(panel,'집계 결과와 함께 채팅으로').click()
+  await expect(last).toContainText('도로 공사 1건')
+  await expect(last).toContainText('이전 자료')
+  await expect(last).toContainText('갱신 지연')
+  await expect(last).toContainText('한국 시간')
+  await ask('그래서 몇 건이었어?')
+  await expect(last).toContainText('도로 공사 1건')
+  await ask('그럼 사고는?')
+  await button(page,'통계지도에서 분석').click()
+  await expect(panel.locator('[data-total]')).toHaveText('0')
+  await button(panel,'집계 결과와 함께 채팅으로').click()
+  await expect(last).toContainText('교통사고 0건')
+  await ask('그러면 CCTV는요?')
+  await button(page,'통계지도에서 분석').click()
+  await expect(panel.getByRole('alert')).toContainText('조회 실패')
+  await button(panel,'집계 결과와 함께 채팅으로').click()
+  await expect(last).toContainText('조회 실패')
+  await expect(last).not.toContainText('0건')
+  await button(page,'새 대화').click()
+  await ask('그래서 몇 건이었어?')
+  await expect(last).toContainText('직전 통계가 없습니다')
+  await expect(page.getByRole('region',{name:'공간분석 조건 확인'})).toBeHidden()
+  await expect(last).not.toContainText('도로 공사 1건')
+  await expect(last).not.toContainText('조회 실패')
+})
