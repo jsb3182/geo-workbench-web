@@ -220,7 +220,10 @@ function openTerrain(message:Message){
   emit('terrain',{...plan,report(text,point){
     // 초기 지점의 값만 채팅에 전달한다. 닫힌 분석이나 지운 대화에는 결과를 쓰지 않는다.
     if(messages.value.at(-1)!==message)return
-    if(point)context={...context,previous:point}
+    if(point){
+      context={previous:point}
+      memory.remember(context)
+    }
     const survey={...plan,point:point??plan.point}
     messages.value=[...messages.value.slice(0,-1),{...message,survey,text:plan.title+' · '+text,
       suggestions:point?['그럼 경사는?','같은 곳 3D 등고선','같은 곳 지형 단면']:undefined}]
