@@ -67,3 +67,37 @@ test('모바일에서 지형과 화면 통계는 확인을 거치고 취소 시 
   await button(page,'취소').click()
   expect(terms).toEqual([])
 })
+
+test('직전 통계지도를 이어서 다른 한 종류를 제안하고 다른 범위를 넘겨짚지 않는다',()=>{
+  for(const [q,kind] of [['그럼 공사는?','work'],['이번엔 교통사고도?','accident'],['같은 화면에서 건물은요?','building']]){
+    expect.soft(quickMap(q,true),q).toMatchObject({stats:{kind,query:q}})
+    expect.soft(quickMap(q,false)??{},q).not.toHaveProperty('stats')
+  }
+  for(const q of ['그럼 부산 공사는?', '그럼 지난달 사고는?', '그럼 건물이랑 CCTV는?', '이번엔 사고 빼고 통제는?']){
+    expect(quickMap(q,true)??{},q).not.toHaveProperty('stats')
+  }
+})
+
+test('통계 화면에서 돌아와 항목만 바꿔 말해도 실행 전 다시 확인한다',async({page})=>{
+  await page.route('**/map-config',r=>r.fulfill({status:404}))
+  const calls:string[]=[]
+  await page.route('**/map-layers?*',r=>{
+    calls.push(new URL(r.request().url()).search)
+    return r.fulfill({json:{at:Date.now(),items:[{id:'a',kind:'accident',name:'예시',x:127,y:38}]}})
+  })
+  await page.goto('/#chat')
+  const q=page.locator('#analysis-query')
+  await q.fill('사고 통계')
+  await q.press('Enter')
+  await button(page,'통계지도에서 분석').click()
+  await expect(page.locator('.stats-panel [data-total]')).toHaveText('1')
+  await button(page,'작업 도구로 돌아가기').click()
+  await page.getByRole('button',{name:/AI 브리핑/}).click()
+  const before=calls.slice()
+  await q.fill('그럼 공사는?')
+  await q.press('Enter')
+  const stats=page.getByRole('region',{name:'통계지도 조건 확인'})
+  await expect(stats).toContainText('도로 공사')
+  await stats.getByRole('button',{name:'취소',exact:true}).click()
+  expect(calls).toEqual(before)
+})

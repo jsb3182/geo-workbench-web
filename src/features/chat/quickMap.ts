@@ -19,12 +19,18 @@ type QuickMap={stats:StatsRequest}|{metric:Intent}|{theme:ThemeCommand}|{help:st
 const ask='어떤 자료를 볼까요? 현재 화면에서 한 종류씩 집계합니다. 필지 분석은 대상 레이어를 따로 확인하세요.'
 
 // 기준 장소나 기간을 추측하지 않는다. 짧은 표현은 기존 분석기와 동일한 형식으로만 조립한다.
-export function quickMap(query:string):QuickMap|undefined{
+export function quickMap(query:string,afterStats=false):QuickMap|undefined{
   if(!query||query.length>160||/[<>@;\x00-\x1f]/.test(query))return
   const raw=screenSubject(query).replaceAll('·','')
   const q=raw.replace(/(?:총|모두|다합쳐|전부)(?=몇)/,'')
     .replace(/(?:좀)?(?:보고싶어|보고싶다|볼래|알고싶어|궁금해|볼수있(?:을까|나요|어)|(?:표시해|분석해|보여|알려|세|띄워|열어|그려)(?:줘|쥐|주세요|줄래|주라))요?$/,'')
     .replace(/(?:좀|를|을)$/,'')
+  // 직전에 열었던 화면 통계만 이어간다. 위치·자료·조회 결과를 저장하거나 자동으로 요청하지 않는다.
+  if(afterStats){
+    const short=q.match(/^(?:그럼|그러면|이번엔|이번에는|같은화면에서)?(.+?)(?:은|는|도)요?$/)
+    const layer=short&&kinds.find(([, ,re])=>re.test(short[1]))
+    if(layer)return {stats:{kind:layer[0],label:layer[1],query}}
+  }
   if(/^(?:공간)?통계(?:분석|지도)?$/.test(q))return {help:ask}
   const target=q.match(/^(.+?)(?:이|가|은|는|의|를|을)?(?:몇(?:건|곳|개|채|동|군데)(?:이나|나)?(?:이야|이죠|있어|있나|있나요|야|인가요|인지|돼|되나|되는지)?|어디(?:에|가)?(?:몰려있어|몰려있나|밀집해있어)|얼마나있어|통계(?:지도|분석)?|(?:밀집도|분포|밀도)(?:지도|도)?|건수|개수)(?:가|는|은|를|을|야|요)?$/)
   if(target){

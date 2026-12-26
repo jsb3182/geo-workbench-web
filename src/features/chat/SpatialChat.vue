@@ -36,7 +36,7 @@ const props=defineProps<{
   applyTheme:(cmd:ThemeCommand)=>string
 }>()
 const emit=defineEmits<{draw:[data:Feature[]],privateRoute:[data:Feature[]],stats:[request:StatsRequest],reveal:[],locate:[],terrain:[mode:TerrainMode]}>()
-type Message={query:string,text:string,roadComparison?:boolean,stats?:CafeStat[],source?:Facility|'응급실',terrain?:TerrainMode,speeds?:Speeds,route?:boolean,map?:boolean,retry?:boolean,suggestions?:string[]}
+type Message={query:string,text:string,screenStats?:boolean,roadComparison?:boolean,stats?:CafeStat[],source?:Facility|'응급실',terrain?:TerrainMode,speeds?:Speeds,route?:boolean,map?:boolean,retry?:boolean,suggestions?:string[]}
 const question=ref(''),progress=ref(''),zone=ref<Zone>('seoul')
 const demoHost=location.hostname==='jsb3182.github.io'
 const messages=shallowRef<Message[]>([])
@@ -61,7 +61,7 @@ function openStats(){
   if(!task||!props.active)return
   statsPending.value=undefined
   clearRoad()
-  append({query:task.query,text:task.label+' · 통계지도에서 현재 화면 건수와 밀집도 격자를 확인하세요. 화면을 이동하면 다시 집계합니다.'})
+  append({query:task.query,screenStats:true,text:task.label+' · 통계지도에서 현재 화면 건수와 밀집도 격자를 확인하세요. 화면을 이동하면 다시 집계합니다.'})
   emit('stats',task)
 }
 const roadPending=shallowRef<RoadQuestion>()
@@ -259,7 +259,7 @@ async function send(input=question.value,chosen?:Zone){
       append({query:original,...limit.reply})
       return
     }
-    const quick=quickMap(original)
+    const quick=quickMap(original,messages.value.at(-1)?.screenStats)
     if(quick){
       proposal.value=false
       question.value=''
