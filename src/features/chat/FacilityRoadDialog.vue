@@ -3,7 +3,7 @@ import {nextTick,onBeforeUnmount,onMounted,ref,shallowRef} from 'vue'
 import type {XY} from '../../core/geo'
 import type {createRoadClient} from '../roads/roadClient'
 import {scanNearby} from './nearby'
-import {rankFacilities,type RoadComparison,type RoadQuestion} from './facilityRoads'
+import {compareRoads,type RoadComparison,type RoadQuestion} from './facilityRoads'
 
 const props=defineProps<{question:RoadQuestion,token:string,roads:ReturnType<typeof createRoadClient>}>()
 const emit=defineEmits<{cancel:[edit?:boolean],done:[result:RoadComparison,radius:number,accuracy:number]}>()
@@ -67,14 +67,8 @@ async function calculate(){
   progress.value='검색 범위 안의 시설을 확인하고 있습니다.'
   const message=(text:string)=>{if(!signal.aborted)progress.value=text}
   try{
-    const {found,partial}=await scanNearby(props.token,props.question.term,{title:'내 위치',point:start.point},radius.value,signal,true)
-    signal.throwIfAborted()
-    let n=0
-    const result=await rankFacilities(found,partial,targets=>{
-      n+=targets.length
-      message('자동차 도로 최단거리 계산 중 · '+n+' / '+found.length+'곳')
-      return props.roads.paths(start.point,targets,signal,message,true)
-    },signal)
+    const search=await scanNearby(props.token,props.question.term,{title:'내 위치',point:start.point},radius.value,signal,true)
+    const result=await compareRoads(search,props.roads,signal,message)
     signal.throwIfAborted()
     emit('done',result,radius.value,start.accuracy)
   }catch(e){

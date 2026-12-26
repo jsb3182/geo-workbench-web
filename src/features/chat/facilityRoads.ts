@@ -1,5 +1,6 @@
 import {feature,type XY} from '../../core/geo'
 import type {RoadOutcome,RoadPath} from '../roads/publicGraph'
+import type {createRoadClient} from '../roads/roadClient'
 import type {LocalSearch} from './nearby'
 import {facilityLimit} from './facilityIntent'
 import {compactQuestion,spokenRequest} from './questionText'
@@ -63,6 +64,17 @@ export async function rankFacilities(found:Candidates,partial:boolean,paths:Sear
   const offset=routes[0]?.path
   const note=offset?.alternateStart?'\n가장 가까운 노드의 연결이 제한되어 '+offset.startGap+' m 떨어진 도로에서 모두 출발합니다. 그곳까지 이동 가능한지 확인하세요.':''
   return {summary:summary+note,unresolved,routes}
+}
+
+// 같은 출발 노드를 모든 묶음에 고정한다. 기기 위치와 지정 장소에서 같은 비교 규칙을 사용한다.
+export function compareRoads(search:LocalSearch,roads:ReturnType<typeof createRoadClient>,signal:AbortSignal,message:(s:string)=>void){
+  const {found,partial,center}=search
+  let n=0
+  return rankFacilities(found,partial,targets=>{
+    n+=targets.length
+    message('자동차 도로 최단거리 계산 중 · '+n+' / '+found.length+'곳')
+    return roads.paths(center.point,targets,signal,message,true)
+  },signal)
 }
 
 // 지도에는 도로망의 연결점만 그린다. 기기의 원본 좌표나 미연결 구간을 경로에 덧붙이지 않는다.

@@ -1,12 +1,13 @@
 import {nearbyPlaces,nearbyTerms} from '../../api/vworld'
 import {feature} from '../../core/geo'
 import {circle,endpointName,straight,understand} from './spatial'
-import type {Answer,Context,Place} from './chatPlan'
+import {compactQuestion,spokenRequest} from './questionText'
+import type {Action,Answer,Context,Place} from './chatPlan'
 import {nearWords} from './facilityIntent'
 
 export type Facility=typeof nearbyTerms[number]
 type Candidate=Place&{meters:number,detail?:string}
-export type Nearby={center:Place,items:Candidate[],uniqueNearest?:boolean,term?:Facility,radius?:number,siting?:boolean}
+export type Nearby={roadSearch?:LocalSearch,center:Place,items:Candidate[],uniqueNearest?:boolean,term?:Facility,radius?:number,siting?:boolean}
 const aliases:Record<string,Facility>={까페:'카페',커피숍:'카페',커피집:'카페',커피전문점:'카페',식당:'음식점',공중화장실:'화장실',정류장:'버스정류장'}
 const categories=new Map<string,Facility>([...nearbyTerms.map(t=>[t,t] as const),...Object.entries(aliases)])
 const names=[...categories.keys()].sort((a,b)=>b.length-a.length).join('|')
@@ -48,6 +49,48 @@ function nearbyHelp(input:string):Answer|undefined{
   const options=food?['음식점']:['카페','약국','편의점','주차장']
   return {reply:{text:food?'별점이나 후기는 제공하지 않습니다. 가까운 음식점을 거리순으로 찾아볼까요?':
     '어떤 장소가 궁금하세요? 종류를 고르면 기준점과 반경을 확인할 수 있어요.',suggestions:options.map(term=>a+' 주변 '+term)}}
+}
+
+// 시설이 앞뒤 어느 쪽에 오든 자동차 거리 순위가 명시된 경우만 처리한다.
+// 두 지점 길찾기와 "찾고 1번까지 길찾기"는 원래의 단계별 확인을 그대로 사용한다.
+const drive='(?:자동차로?|차량으로|차로|도로(?:최단)?거리(?:로)?|도로로)'
+const facilityWord=new RegExp(names)
+const nearest='(?:(?:어디가|어느곳이)?(?:가장|제일|젤)?(?:가까운(?:곳|데)?|가까워|가깝나요?|가깝죠|가까울까|가까운지))'
+const order=drive+'(?:는|가|기준으로)?(?:'+nearest+'|순(?:으로|서대로)?(?:비교|정렬)?|비교|정렬)'
+const before=new RegExp('('+drive+nearest+')('+names+')$')
+const after=new RegExp('('+names+')(?:들)?(?:은|는|을|를|중에서|중에|중)?(?:어디가)?('+order+')$')
+const again=new RegExp('^(?:이중|그중|이중에|그중에|이중에서|그중에서|방금찾은곳중|여기서)?(?:어디가)?'+order+'$')
+
+export function roadRanking(input:string,last?:Nearby):{plan:Action}|{help:string}|undefined{
+  const q=compactQuestion(spokenRequest(input)).replace(/^(?:그럼|그러면|이번에는|이번엔)/,'')
+  if(!/(?:자동차|차량으로|(?<!교)차로|도로거리|도로최단거리|도로로)/.test(q)||!/가까|가깝|순|비교|정렬/.test(q))return
+  if(/찾고|찾아서|찾은다음|검색하고|찾은후|찾은뒤|검색한/.test(q)&&/까지(?:의)?(?:도로최단거리|도로거리|길찾기|가는길)/.test(q))return
+  const help='기준점과 시설 한 종류를 정해 주세요. 예를 들어 “서울역 반경 1km 주유소 도로거리 비교”라고 물어보세요.'
+  if(input.length>160||/[\x00-\x1f<>{}@;]|\d\s+\d/.test(input))return {help}
+  const text=q.replace(/(?:좀)?(?:알려줘|보여줘|찾아줘|해줘|해주세요|부탁해|요)$/,'')
+    .replace(/(?:은|는|이|가|을|를)?(?:어디야|어디인가|어딘지|어딘가|어디에있어|어디|어디지)?$/,'')
+  if(again.test(text)){
+    if(!last?.term||!last.radius||!last.roadSearch)
+      return {help:'직전 주변 장소 검색에 비교할 전체 후보가 없습니다. 반경을 줄여 주변 장소를 다시 찾아 주세요.'}
+    return {plan:{tool:'place',near:last.term,radius:last.radius,a:last.center.title,selected:last.center,roadOrder:'previous'}}
+  }
+  const first=text.match(before),match=first??text.match(after)
+  if(!match&&!facilityWord.test(text))return
+  if(/내위치|제위치|현위치|현재위치|내가있는|제가있는|우리집|내주변|내근처|제근처|제주변/.test(q))
+    return {help:'내 위치 도로 비교는 병원과 대피소를 지원합니다. 다른 시설은 “내 위치 조회” 후 지도를 맞추고 “지도 중심에서 차로 제일 가까운 약국”처럼 물어보세요.'}
+  if(/시간|빠른|빨리|분안|분이내|정체|실시간|도보|자전거|걸어|대중교통/.test(q))
+    return {help:'자동차 도로 거리만 비교할 수 있습니다. 소요시간과 실시간 교통, 보행 조건은 확인할 수 없습니다.'}
+  if(!match||/아닌|말고|제외|빼고|하지마|하지말|경유|그리고|어제|내일|지난|영업|안전|찾고|찾아서|개인|입원|환자/.test(q))return {help}
+  const facility=categories.get(first?first[2]:match[1])!
+  const prefix=text.slice(0,match.index)
+  if(!prefix)return {help:'어디에서 출발하나요? '+help}
+  const scope=prefix.replace(/^(?:지금|현재)?지도중심(?:에서)?/,'여기').replace(/에서$/,'주변')
+  if(!marker.test(scope)&&!/^(?:거기서?|그곳|여기서?|이곳)$/.test(scope))return {help}
+  try{
+    const request=nearbyRequest(scope+facility)
+    if(!request||!('plan' in request)||!('tool' in request.plan)||request.plan.tool!=='place'||request.plan.near!==facility)return {help}
+    return {plan:{...request.plan,roadOrder:'new'}}
+  }catch{return {help:help+' 반경은 50m부터 5km까지입니다.'}}
 }
 
 // 직선거리 순위와 도로 거리를 섞지 않는다. 두 번째 계산은 실제 후보 확인 뒤 별도로 승인한다.
@@ -135,7 +178,8 @@ export async function scanNearby(token:string,term:Facility,center:Place,radius:
 }
 
 export async function findNearby(token:string,term:Facility,center:Place,radius:number,signal:AbortSignal,oneOnly=false){
-  const {found,partial}=await scanNearby(token,term,center,radius,signal)
+  const search=await scanNearby(token,term,center,radius,signal)
+  const {found,partial}=search
   const items=found.slice(0,oneOnly?1:5)
   const rows=[feature({type:'Polygon',coordinates:[circle(center.point,radius)]}),
     feature({type:'Point',coordinates:center.point},{terminal:'start'}),
@@ -150,6 +194,9 @@ export async function findNearby(token:string,term:Facility,center:Place,radius:
       '\n가까운 순서로 '+items.length+'곳을 표시했습니다. 번호를 누르면 직선 또는 도로 거리를 확인할 수 있습니다.':
       (partial?'처음 1,000건 안에서 찾지 못했습니다.':'반경을 넓히거나 다른 종류로 찾아보세요.'))+
     '\n브이월드 명칭 검색 · 직선거리 기준'
-  const suggestions=radius<5000?[Math.min(5,Math.max(1,Math.ceil(radius/500)))+'km로 넓혀줘']:undefined
-  return {text,rows,suggestions,source:term,context:{previous:center.point,nearby:{items,center,term,radius,uniqueNearest:!partial&&tie===1}}}
+  const roadSearch=!partial&&count>0&&count<=90?search:undefined
+  const suggestions:string[]=[]
+  if(roadSearch)suggestions.push('도로 거리순으로 비교해 줘')
+  if(radius<5000)suggestions.push(Math.min(5,Math.max(1,Math.ceil(radius/500)))+'km로 넓혀줘')
+  return {text,rows,suggestions,source:term,context:{previous:center.point,nearby:{items,center,term,radius,roadSearch,uniqueNearest:!partial&&tie===1}}}
 }
