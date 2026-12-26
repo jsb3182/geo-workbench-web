@@ -11,7 +11,7 @@ export default defineConfig({
    name:'dependency-licenses',
    generateBundle(){
      for(const [name,path] of Object.entries({
-       'Pretendard-GOV':'pretendard-gov/dist/LICENSE.txt',
+       three:'three/LICENSE','Pretendard-GOV':'pretendard-gov/dist/LICENSE.txt',
        'JetBrains-Mono':'@fontsource-variable/jetbrains-mono/LICENSE',
        shpjs:'shpjs/LICENSE.md',fflate:'fflate/LICENSE',fastpriorityqueue:'fastpriorityqueue/LICENSE',
        parsedbf:'parsedbf/LICENSE','but-unzip':'but-unzip/LICENSE'
