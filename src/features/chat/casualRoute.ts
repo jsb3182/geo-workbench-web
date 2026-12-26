@@ -12,12 +12,12 @@ function distanceMode(raw:string):Method|undefined{
   const q=raw.replaceAll(' ','').replace(/^(?:까지|사이(?:의|가|는)?)/,'')
   if(/^(?:가고싶어|갈래|가는길|길찾기|경로)요?$/.test(q))return 'route'
   if(/^(?:어떻게가|가는법)요?$/.test(q))return 'ask'
-  const mode=q.match(/^(일?직선|자동차|차량|차|도로)(?:으로|로)?(?:가면|갈때|재면)?/)?.[0]
+  const mode=q.match(/^(일?직선|자동차|차량|차|도로)(?:으로|로)?(?:가면|갈때|가려면|갔을때|이동하면|재면)?/)?.[0]
   const tail=q.slice(mode?.length??0)
   const shortest=tail.match(/^(?:최단|제일짧은|가장짧은)/)?.[0]
   if(shortest&&mode?.includes('직선'))return
   const question=tail.slice(shortest?.length??0).replace(/^(?:거리|길이|경로)(?:를|가|는요?|요)?/,'')
-  if(question&&!/^(?:얼마나(?:멀어|먼가|되나|돼|떨어져있어)|몇(?:km|키로|킬로|킬로미터|미터)(?:정도)?(?:야|인가|예|돼|되나)?)요?$/i.test(question))return
+  if(question&&!/^(?:얼마나(?:멀어|먼가|되나|돼|떨어져있어)|몇(?:km|키로|킬로|킬로미터|미터)(?:정도)?(?:야|인가|예|돼|되나|나와|되죠|정도야)?)요?$/i.test(question))return
   return mode?.includes('직선')?'line':mode||shortest?'route':'ask'
 }
 
