@@ -101,3 +101,25 @@ test('통계 화면에서 돌아와 항목만 바꿔 말해도 실행 전 다시
   await stats.getByRole('button',{name:'취소',exact:true}).click()
   expect(calls).toEqual(before)
 })
+
+test('새 표현을 화면·거리·이동 수단으로 구분하고 범위 밖 조건을 버리지 않는다',()=>{
+  const stats='저기요, 지금 보는 화면에 공사 현장 몇 곳이나 있어요?'
+  expect.soft(quickMap(stats)).toMatchObject({stats:{kind:'work'}})
+  for(const q of ['지금 내 위치에서 걸어갈 수 있는 병원 찾아줘','내 위치에서 걸어가면 제일 가까운 대피소는?']){
+    expect.soft(roadQuestion(q)).toBeUndefined()
+    expect.soft(freeQuestion(q,{})).toMatchObject({reply:{text:expect.stringContaining('도보')}})
+  }
+  for(const radius of [50,51,750,4999,5000]){
+    const q='대전역 기준으로 '+radius+'미터 이내의 약국 찾아 주세요'
+    expect(freeQuestion(q,ctx)).toMatchObject({assembled:true,plan:{near:'약국',radius,a:'대전역'}})
+    expect(freeQuestion('이번에는 같은 곳에서 '+radius+'m 이내의 카페는?',ctx))
+      .toMatchObject({assembled:true,plan:{near:'카페',radius,selected:ctx.nearby!.center}})
+  }
+  for(const radius of [49,5001]){
+    expect(()=>freeQuestion('대전역 기준으로 '+radius+'미터 이내의 약국 찾아 주세요',ctx)).toThrow()
+    expect(freeQuestion('그럼 '+radius+'m 이내의 카페는?',ctx)).not.toHaveProperty('plan')
+  }
+  const fresh=freeQuestion('그럼 수원역 근처에서 카페 찾아 줘',ctx)
+  expect(fresh).toMatchObject({assembled:true,plan:{a:'수원역',near:'카페'}})
+  expect(fresh).not.toHaveProperty('plan.selected')
+})

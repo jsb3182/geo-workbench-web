@@ -55,6 +55,8 @@ function nearbyHelp(input:string):Answer|undefined{
 
 // 범위를 먼저 확인한다. 시설 유형은 정해진 검색어 한 개만 사용한다.
 export function nearbyRequest(input:string):Answer|undefined{
+  // 이전 장소를 가리키는 후속 질문은 먼저 처리했다. 새 지명 앞의 연결어는 검색어에서 뺀다.
+  input=input.replace(/^(?:그럼|그러면|이번엔|이번에는)[, ]+(?=.+(?:근처|주변|인근|반경|기준))/,'')
   const help=nearbyHelp(input)
   if(help)return help
   const q=nearWords(input)
