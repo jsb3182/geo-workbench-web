@@ -209,6 +209,8 @@ test('도로 순위 질문은 출발지와 반경을 유지하고 임의 조건 
     ['서울역 반경 2km 주유소 도로거리 순으로 비교해줘','서울역','주유소','2 km'],
     ['강남역 주변 약국 중 자동차로 제일 가까운 곳','강남역','약국','500 m'],
     ['여기서 차량으로 가장 가까운 주차장 알려쥐','지도 중심','주차장','500 m'],
+    ['혹시 강남역 근방 약국 자동차로 제일 가까운 곳이 어디인지 알려줘','강남역','약국','500 m'],
+    ['강남역에서 자동차로 제일 가까운 커피샵은 어디야?','강남역','카페','500 m'],
     ['거기에서 차로 제일 가까운 도서관은 어디인가요?','거기','도서관','500 m'],
     ['지금 지도 중심에서 카페 도로거리 비교','지도 중심','카페','500 m'],
     ['혹시 부산역 근처 1.5km 안에 병원 중 어디가 차로 제일 가까워요?','부산역','병원','1.5 km']
@@ -223,6 +225,10 @@ test('도로 순위 질문은 출발지와 반경을 유지하고 임의 조건 
     '서울역 반경 6km 카페 도로 거리 비교','서울역 근처 카페와 약국 중 차로 제일 가까운 곳']){
     await ask(query)
     await expect(review,query).toHaveCount(0)
+    if(query.startsWith('내 위치에서')){
+      await expect(button(page,'내 위치 확인')).toBeVisible()
+      await button(page,'취소').click()
+    }else await expect(button(page,'내 위치 확인')).toHaveCount(0)
   }
   expect(await calls()).toBe(0)
   expect(terms).toEqual([])
@@ -242,5 +248,52 @@ test('상한을 넘으면 일부만 도로거리로 정렬하지 않고 기존 �
   await button(page,'분석 실행').click()
   await expect(review).toContainText('2단계')
   expect(terms).toEqual(['카페','약국'])
+  expect(requests()).toBe(0)
+})
+
+test('명시한 내 위치와 주유소도 두 번 확인하며 위치 확인만으로는 전송하지 않는다',async({page})=>{
+  const {ask,terms,calls,last,requests,leaks}=await setup(page)
+  const review=page.getByRole('region',{name:'내 위치 도로 비교'})
+  await ask('제 위치에서 반경 1.5km 주유소 도로 거리순으로 알려줘')
+  await expect(review).toContainText('주유소')
+  await expect(review).not.toContainText('재난')
+  await expect(page.getByLabel('시설 검색 반경')).toHaveValue('1500')
+  expect(await calls()).toBe(0)
+  await button(page,'내 위치 확인').click()
+  await expect(review).toContainText('위치 확인 완료')
+  expect(await calls()).toBe(1)
+  expect(terms).toEqual([])
+  expect(requests()).toBe(0)
+  await button(page,'시설 조회 및 도로 비교').click()
+  await expect(last.locator('.road-choice').first()).toContainText('나주유소')
+  expect(terms).toEqual(['주유소'])
+  expect(leaks).toEqual([])
+  await ask('7번 경로 보여줘')
+  await expect(page.getByRole('alert').filter({hasText:'경로 목록'})).toBeVisible()
+  await expect(last.locator('.road-choice').first()).toHaveAttribute('aria-pressed','true')
+  await ask('두 번째 경로 보여줘')
+  await expect(last.locator('.road-choice').nth(1)).toHaveAttribute('aria-pressed','true')
+  await ask('1번 경로로 바꿔줘')
+  await expect(last.locator('.road-choice').first()).toHaveAttribute('aria-pressed','true')
+  expect(await calls()).toBe(1)
+  expect(terms).toEqual(['주유소'])
+  expect(requests()).toBe(1)
+})
+
+test('복수 기준, 부정문, 도보, 연속된 숫자, 기기 반경 상한 초과는 위치 확인을 제안하지 않는다',async({page})=>{
+  const {ask,terms,calls,requests}=await setup(page)
+  await ask('서울역 가까운 병원 중 차로 가장 가까운 곳까지 몇 분이야?')
+  await expect(page.locator('.conversation article').last()).toContainText('소요시간')
+  for(const query of ['내 위치에서 4km 이내 주차장 도로거리 비교','내 위치 1 2km 약국 도로거리 비교',
+    '내 위치 말고 부산역에서 차로 제일 가까운 주유소','내 위치에서 자동차로 제일 가까운 공원 찾지 마',
+    '내 위치에서 약국 도로 거리로 비교하지 마','내 주변 약국과 주유소 도로 거리 비교',
+    '우리집 근처 카페 도로 거리순으로 보여줘','제 위치에서 도보로 가장 가까운 약국 도로거리 비교',
+    '현 위치에서 반경 1km 2km 카페 도로거리 비교','내 위치 50m 약국 도로거리 비교']){
+    await ask(query)
+    await expect(button(page,'내 위치 확인'),query).toHaveCount(0)
+    await expect(button(page,'분석 실행'),query).toHaveCount(0)
+  }
+  expect(terms).toEqual([])
+  expect(await calls()).toBe(0)
   expect(requests()).toBe(0)
 })

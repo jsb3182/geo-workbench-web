@@ -18,7 +18,7 @@ import {facilityLimit} from './facilityIntent'
 import {terrainPlan,type TerrainPlan} from './terrainChat'
 import {quickMap,type StatsRequest} from './quickMap'
 import FacilityRoadDialog from './FacilityRoadDialog.vue'
-import {roadQuestion,routeRows,type RoadComparison,type RoadQuestion} from './facilityRoads'
+import {roadQuestion,roadChoice,routeRows,type RoadComparison,type RoadQuestion} from './facilityRoads'
 import {freeQuestion} from './freeQuestion'
 import {analysisMemory} from './analysisMemory'
 import {useDeviceChat,mayNeedModel} from './useDeviceChat'
@@ -116,7 +116,9 @@ function completeRoad(result:RoadComparison,radius:number,accuracy:number){
   const route=!!result.routes.length
   append({query:request.query,roadComparison:true,source:request.term,route,map:route,
     text:'반경 '+distance(radius)+' · 검색 '+count+'곳 · 경로 '+result.routes.length+'곳 · 위치 오차 약 '+accuracy+' m\n'+result.summary,
-    suggestions:['내 위치 근처 '+request.term,request.term==='병원'?'내 위치 근처 대피소':'내 위치 근처 병원']})
+    suggestions:request.term==='병원'||request.term==='대피소'?
+      ['내 위치 근처 '+request.term,request.term==='병원'?'내 위치 근처 대피소':'내 위치 근처 병원']:
+      ['내 위치에서 차로 가장 가까운 '+request.term]})
   nextTick(()=>editor.value?.focus({preventScroll:true}))
 }
 function reveal(){
@@ -273,6 +275,16 @@ async function send(input=question.value,chosen?:Zone){
   // 현재 지도 요청만 처리한다. 다른 지명을 지도 중심으로 임의 대체하지 않는다.
   if(!checked&&!chosen&&!draft.value){
     const lastMessage=messages.value.at(-1)
+    const number=lastMessage?.roadComparison&&roadResult.value?roadChoice(original):undefined
+    if(number!==undefined){
+      if(!roadResult.value?.routes[number-1]){
+        clarify.value='계산된 경로 목록에 있는 번호를 골라 주세요.'
+        return
+      }
+      question.value=''
+      chooseRoad(number-1)
+      return
+    }
     const request=terrainPlan(original,context.previous,lastMessage?.survey)
     if(request){
       question.value=''
@@ -302,7 +314,10 @@ async function send(input=question.value,chosen?:Zone){
     if(ranking){
       proposal.value=false
       question.value=''
-      if('help' in ranking)append({query:original,text:ranking.help})
+      if('device' in ranking){
+        clearRoad()
+        roadPending.value=ranking.device
+      }else if('help' in ranking)append({query:original,text:ranking.help})
       else{
         review.value={query:original,plan:ranking.plan,checked:false,choose:false}
         nextTick(()=>heading.value?.focus())
@@ -544,6 +559,7 @@ async function execute(query:string,plan:Task,chosen?:Zone,checked=false){
         <strong>{{m.query}}</strong><p>{{m.text}}</p>
         <div v-if="m.roadComparison&&i===messages.length-1&&roadResult" class="road-results">
           <small>브이월드 명칭 검색 · 자동차 도로 연결점 사이의 최단거리입니다. 출발 지점과 시설에서 도로까지의 거리는 제외했습니다.</small>
+          <small v-if="roadResult.routes.length" role="status">지도에 {{chosenRoad+1}}번 경로 표시 중<span v-if="roadResult.routes.length>1"> · 다른 번호를 누르거나 “2번 경로 보여줘”라고 입력하세요.</span></small>
           <ol v-if="roadResult.routes.length" aria-label="시설별 도로 최단거리">
             <li v-for="(item,n) in roadResult.routes" :key="n">
               <button class="road-choice" :disabled="deciding||!!progress" :aria-pressed="chosenRoad===n" @click="chooseRoad(n)">
@@ -656,7 +672,7 @@ async function execute(query:string,plan:Task,chosen?:Zone,checked=false){
         <p v-if="clarify" role="alert">{{clarify}}</p>
         <button type="button" @click="cancel()">추가 질문 취소</button>
       </section>
-      <p v-if="askMethod&&clarify" role="alert">{{clarify}}</p>
+      <p v-if="!draft&&clarify" role="alert">{{clarify}}</p>
       <label for="analysis-query">공간분석 질문</label>
       <template v-if="compare">
         <small>도구에 넣은 질문과 결과 객체만 입력하세요. 설정 파일과 인증키는 제외하세요. <a href="./guides/chat/#openmausbot" target="_blank" rel="noopener">사용법</a></small>

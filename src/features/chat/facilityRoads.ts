@@ -1,12 +1,12 @@
 import {feature,type XY} from '../../core/geo'
 import type {RoadOutcome,RoadPath} from '../roads/publicGraph'
 import type {createRoadClient} from '../roads/roadClient'
-import type {LocalSearch} from './nearby'
+import type {Facility,LocalSearch} from './nearby'
 import {facilityLimit} from './facilityIntent'
 import {compactQuestion,spokenRequest} from './questionText'
 import {sensitive} from './chatPlan'
 
-export type RoadQuestion={query:string,term:'병원'|'대피소',radius:number}
+export type RoadQuestion={query:string,term:Facility,radius:number}
 export type FacilityRoute={title:string,detail?:string,straight:number,path:RoadPath}
 export type RoadComparison={summary:string,routes:FacilityRoute[],unresolved:{title:string,reason:string}[]}
 
@@ -75,6 +75,14 @@ export function compareRoads(search:LocalSearch,roads:ReturnType<typeof createRo
     message('자동차 도로 최단거리 계산 중 · '+n+' / '+found.length+'곳')
     return roads.paths(center.point,targets,signal,message,true)
   },signal)
+}
+
+// 이미 계산한 목록의 경로만 전환한다. 새 목적지나 다른 출발지가 섞이면 재사용하지 않는다.
+export function roadChoice(input:string){
+  if(/\d\s+\d/.test(input))return
+  const q=compactQuestion(spokenRequest(input))
+  const match=q.match(/^(?:그럼|이번엔)?(?:(\d{1,2})번(?:째)?|(첫|두|세|네|다섯)번째)(?:의)?(?:도로)?경로(?:를|로|도)?(?:지도에)?(?:바꿔줘|보여줘|표시해줘|볼래|봐줘)?$/)
+  if(match)return match[1]?Number(match[1]):['첫','두','세','네','다섯'].indexOf(match[2])+1
 }
 
 // 지도에는 도로망의 연결점만 그린다. 기기의 원본 좌표나 미연결 구간을 경로에 덧붙이지 않는다.
