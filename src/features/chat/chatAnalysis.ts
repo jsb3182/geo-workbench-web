@@ -9,7 +9,7 @@ import {findNearby,scanNearby,type Facility} from './nearby'
 import {compareCafeSites,type CafeStat} from './cafeSiting'
 import {sensitive,type Action,type Context,type Place,type Pair} from './chatPlan'
 
-const landmarks:Record<string,XY>={'서울역':[126.9707,37.5547],'용산역':[126.9648,37.5298],'서울시청':[126.9784,37.5664],'강남역':[127.0276,37.4981],'부산역':[129.0414,35.115]}
+export const landmarks:Record<string,XY>={'서울역':[126.9707,37.5547],'용산역':[126.9648,37.5298],'서울시청':[126.9784,37.5664],'강남역':[127.0276,37.4981],'부산역':[129.0414,35.115]}
 const fmt=(n:number)=>n.toLocaleString('ko-KR',{maximumFractionDigits:2})
 export const distance=(m:number)=>m>=1000?fmt(m/1000)+' km':fmt(m)+' m'
 export const names={route:'도로 최단거리',line:'직선거리',area:'표시된 면의 합계',buffer:'반경 그리기',position:'좌표 확인',place:'장소 찾기',traffic:'도심 교통소통'}

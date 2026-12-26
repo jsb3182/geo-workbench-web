@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {siteInputs} from './features/site/inputs'
-import {provide,computed,onBeforeUnmount,onMounted,ref,nextTick,watch,defineAsyncComponent,shallowRef} from 'vue'
+import {provide,computed,toRaw,onBeforeUnmount,onMounted,ref,nextTick,watch,defineAsyncComponent,shallowRef} from 'vue'
 import {Layers3,MapPin,Scan,FileDown,Waypoints,Search,Download,ChevronRight,PanelLeft,Flag,Locate,Combine,X,FolderOpen,FileSpreadsheet} from 'lucide-vue-next'
 import WorkbenchHeader from './shell/WorkbenchHeader.vue'
 import StatusBar from './shell/StatusBar.vue'
@@ -36,9 +36,18 @@ const StatsPanel=defineAsyncComponent(()=>import('./features/stats/StatsPanel.vu
 const statsMode=ref(false),statsStarted=ref(false),showResults=ref(true),picked=ref('')
 const bounds=ref<number[]>([]),overlays=shallowRef<Feature[]>([])
 const emptyRows:Feature[]=[],emptyBounds:number[]=[]
-const requestedStats=shallowRef<Pick<StatsRequest,'kind'>>()
-function askForStats({kind}:StatsRequest){
-  requestedStats.value={kind}
+const requestedStats=shallowRef<{kind:StatsRequest['kind'],report:(summary:string)=>void}>()
+watch(statsMode,active=>{if(!active)requestedStats.value=undefined})
+function returnToChat(){
+  statsMode.value=false
+  analysisMode.value=true
+  routeMode.value=false
+  drawer.value=true
+  if(innerWidth<900)sidebar.value=false
+  nextTick(()=>document.getElementById('analysis-query')?.focus({preventScroll:true}))
+}
+function askForStats({kind}:StatsRequest,report:(summary:string)=>void){
+  requestedStats.value={kind,report}
   showStats()
 }
 function showStats(id=''){
@@ -246,6 +255,10 @@ function changeMode(m:string){
       input.value=m==='예제'?'수림동 4-1':''
       if(tab.value===3)nextTick(()=>snapPanel.value?.restore())
       else if(tab.value===0&&sub.value==='파일 일괄')restoreRows()
+    }else if(m!=='예제'){
+      // 로컬 서버에서도 합성 필지가 실제 검색 결과로 표시되지 않도록 분리한다.
+      if(toRaw(features.value)===sample)features.value=[]
+      if(toRaw(parcels.value)===sample){parcels.value=[];parcelJob.value=undefined}
     }
   }
   if(m==='예제'&&!crossing)view.value?.home()
@@ -575,7 +588,7 @@ onMounted(async()=>{
   @settings="config?closeKey():config=true" @panel="panel"/>
 <main aria-label="공간정보 작업실" :aria-busy="busy" :class="{expanded:sidebar,statistics:statsMode}">
   <section v-show="sidebar" class="side">
-    <StatsPanel v-if="statsStarted" :requested="requestedStats" v-show="statsMode" :box="statsMode?bounds:emptyBounds" :rows="features" :three="three"
+    <StatsPanel v-if="statsStarted" @chat="returnToChat" :requested="requestedStats" v-show="statsMode" :box="statsMode?bounds:emptyBounds" :rows="features" :three="three"
       :token="real?key:''" :picked="picked" @close="statsMode=false" @hide="sidebar=false" @flat="three=false"
       @wider="view?.wider()" @fit="rows=>view?.fit(rows,16)" @draw="rows=>overlays=rows"
       @results="visible=>showResults=visible" @clear="picked=''"/>

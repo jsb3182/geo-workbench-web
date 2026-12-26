@@ -6,7 +6,7 @@ import {nearWords} from './facilityIntent'
 
 export type Facility=typeof nearbyTerms[number]
 type Candidate=Place&{meters:number,detail?:string}
-export type Nearby={center:Place,items:Candidate[],term?:Facility,radius?:number,siting?:boolean}
+export type Nearby={center:Place,items:Candidate[],uniqueNearest?:boolean,term?:Facility,radius?:number,siting?:boolean}
 const aliases:Record<string,Facility>={까페:'카페',커피숍:'카페',커피집:'카페',커피전문점:'카페',식당:'음식점',공중화장실:'화장실',정류장:'버스정류장'}
 const categories=new Map<string,Facility>([...nearbyTerms.map(t=>[t,t] as const),...Object.entries(aliases)])
 const names=[...categories.keys()].sort((a,b)=>b.length-a.length).join('|')
@@ -50,6 +50,19 @@ function nearbyHelp(input:string):Answer|undefined{
     '어떤 장소가 궁금하세요? 종류를 고르면 기준점과 반경을 확인할 수 있어요.',suggestions:options.map(term=>a+' 주변 '+term)}}
 }
 
+// 직선거리 순위와 도로 거리를 섞지 않는다. 두 번째 계산은 실제 후보 확인 뒤 별도로 승인한다.
+export function nearbySequence(input:string):Answer|undefined{
+  const steps=input.match(/^(.+?)\s*(?:찾고|찾아서|찾은\s*(?:다음|뒤|후)|검색하고|검색한\s*(?:뒤|후|다음))\s*[,，]?\s*(.*)$/)
+  if(!steps)return
+  const end=steps[2].replace(/\s/g,'')
+  const pair=end.match(/^(?:그중(?:에서)?|거기서)?(?:(?:직선(?:거리)?으로)?(?:가장|제일)가까운(?:곳|데|한곳)|1번|첫번째)(?:까지|으로|로)(?:의)?(직선거리|도로최단거리|도로거리|길찾기|가는길)(?:도|를)?(?:좀)?(?:알려줘|보여줘|해줘|계산해줘|찾아줘)?$/)
+  if(!pair)return
+  if(/도보|자전거|걸어|경유|시간|어제|오늘|내일|영업|아닌|제외|말고|개인|회사|우리집|내위치/.test(input.replace(/\s/g,'')))return
+  const search=nearbyRequest(steps[1])
+  if(!search||!('plan' in search)||!('tool' in search.plan)||search.plan.tool!=='place'||!search.plan.near)return
+  return {query:input,assembled:true,plan:{...search.plan,nextDistance:pair[1]==='직선거리'?'line':'route'}}
+}
+
 // 범위를 먼저 확인한다. 시설 유형은 정해진 검색어 한 개만 사용한다.
 export function nearbyRequest(input:string):Answer|undefined{
   // 이전 장소를 가리키는 후속 질문은 먼저 처리했다. 새 지명 앞의 연결어는 검색어에서 뺀다.
@@ -57,6 +70,9 @@ export function nearbyRequest(input:string):Answer|undefined{
   const help=nearbyHelp(input)
   if(help)return help
   const q=nearWords(input)
+    .replace(/(?:이|가|은|는)?(?:총|모두|다합쳐)?몇(?:군데|곳|개|개소)(?:나|이나)?(?:인지|야|이야|있니|있어|있나|있나요|인가요|돼|되는지)?(?:세어|알려|찾아)?(?:줘|주세요)?요?$/,'')
+    .replace(/(?:의)?(?:목록|리스트)(?:을|를)?(?:좀)?(?:보여줘|알려줘|찾아줘|뽑아줘)?$/,'')
+    .replace(/있나$/,'있어')
     .replace(/커피(?:를)?마실(?:곳|데)(?:가)?(?:있어|있나|있나요|찾아줘)?요?$/,'카페')
     .replace(/(?:어디에?)?주차(?:를)?할(?:수있어|수있나|수있나요|곳|데)요?$/,'주차장')
   const match=q.match(near)
@@ -69,7 +85,7 @@ export function nearbyRequest(input:string):Answer|undefined{
   const parts=prefix.match(/^(.*?)(?:(?:에서|의|기준으로|기준))?(?:주변|근처|인근)?(?:에|의)?(?:반경)?(?:([\d,.]+|[일이삼사오육칠팔구십백천만반]+)(km|m|미터|킬로미터|키로|킬로))?(?:(?:이내|안|내)(?:에)?(?:있는)?)?(?:제일|가장)?(?:가까운)?$/i)
   if(!parts)throw Error(missing)
   const [,raw,amount,unit]=parts
-  if((!amount&&/반경|이내/.test(prefix))||marker.test(raw)||/에서|까지|부터|도보|영업|문연|열린|추천|24시|검색|찾아|근방|(?:\d|[백천])(?:m|km|미터|키로)/i.test(raw))throw Error(missing)
+  if((!amount&&/반경|이내/.test(prefix))||marker.test(raw)||/어제|그제|지난|내일|다음주|오늘|지금문|최근|시간대|전국|에서|까지|부터|도보|영업|문연|열린|추천|24시|검색|찾아|근방|(?:\d|[백천])(?:m|km|미터|키로)/i.test(raw))throw Error(missing)
   // 지명의 공백은 유지하고 검색 요청·거리 표현은 떼어 낸다.
   const center=input.match(/^(.*?)(?=\s*(?:기준으로|기준|에서|근처|주변|인근|반경|가까운))/)?.[1]?.trim()
   const name=center?.replace(/\s/g,'')===raw?center:raw
@@ -135,5 +151,5 @@ export async function findNearby(token:string,term:Facility,center:Place,radius:
       (partial?'처음 1,000건 안에서 찾지 못했습니다.':'반경을 넓히거나 다른 종류로 찾아보세요.'))+
     '\n브이월드 명칭 검색 · 직선거리 기준'
   const suggestions=radius<5000?[Math.min(5,Math.max(1,Math.ceil(radius/500)))+'km로 넓혀줘']:undefined
-  return {text,rows,suggestions,source:term,context:{previous:center.point,nearby:{items,center,term,radius}}}
+  return {text,rows,suggestions,source:term,context:{previous:center.point,nearby:{items,center,term,radius,uniqueNearest:!partial&&tie===1}}}
 }

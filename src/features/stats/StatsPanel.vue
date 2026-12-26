@@ -9,8 +9,8 @@ import {batchTime} from '../../api/snapshot'
 import {useTraffic,useBuildings} from './statSources'
 import ForecastLayer from './ForecastLayer.vue'
 
-const props=defineProps<{box:number[],rows:Feature[],three:boolean,token:string,picked:string,requested?:{kind:Kind}}>()
-const emit=defineEmits<{close:[],hide:[],flat:[],wider:[],fit:[rows:Feature[]],draw:[rows:Feature[]],results:[visible:boolean],clear:[]}>()
+const props=defineProps<{box:number[],rows:Feature[],three:boolean,token:string,picked:string,requested?:{kind:Kind,report:(summary:string)=>void}}>()
+const emit=defineEmits<{close:[],chat:[],hide:[],flat:[],wider:[],fit:[rows:Feature[]],draw:[rows:Feature[]],results:[visible:boolean],clear:[]}>()
 const age=useBatchAge()
 const initial=!!props.token&&!props.rows.length
 const on=reactive({result:true,building:false,accident:initial,work:initial,block:initial,other:false,safe:false,camera:false,forecast:false})
@@ -74,6 +74,25 @@ const notice=computed(()=>{
   if(!Object.values(on).some(Boolean))return '집계할 레이어를 켜세요.'
   return ''
 })
+// 지도와 같은 집계값을 공유한다. 다른 레이어·필터가 섞이거나 실패하면 확정 건수를 남기지 않는다.
+const reply=computed(()=>{
+  const task=props.requested
+  if(!task||props.three||busy.value)return ''
+  if(mode.value!=='all'||!on[task.kind]||Object.values(on).filter(Boolean).length!==1)
+    return '· 레이어 또는 범위가 바뀌어 집계를 보류했습니다.'
+  const traffic=task.kind!=='building'&&task.kind!=='result'
+  const suffix=traffic&&time.value?[
+    'ITS '+batchTime(time.value)+' 수집 (한국 시간)',previous.value?'이전 자료 포함':'',
+    age(time.value,'map'),checkFailed.value?'자동 갱신 확인 실패':''
+  ].filter(Boolean).join(' · '):''
+  const hold=notice.value||(traffic&&!time.value?'교통 수집 시각 확인 필요':'')
+  const value=hold?'· 집계 보류 · '+hold:total.value+'건'
+  const scope=task.kind==='result'?'작업 결과 · 예제 포함 가능':traffic?'저장된 교통 자료':'브이월드 건물'
+  return [value+' · 통계지도에서 마지막으로 본 범위',suffix||scope].join('\n')
+})
+watch([()=>props.requested,reply],([task,text])=>{
+  if(task&&text)task.report(text)
+},{immediate:true,flush:'post'})
 function countFor(k:Kind){
   if(!on[k]||props.three||k==='forecast'&&!forecasts.value.length)return '–'
   if(k==='building'&&waiting.value||k!=='building'&&k!=='result'&&k!=='forecast'&&loading.value)return '…'
@@ -127,6 +146,7 @@ watch(()=>on.result&&mode.value==='all',visible=>emit('results',visible),{immedi
         <small v-if="time" class="stamp">교통 자료 기준 {{batchTime(time)}} (한국)</small>
         <strong v-if="age(time,'map')" class="delay">{{age(time,'map')}}</strong>
         <strong v-if="previous" class="delay">이전 자료 포함</strong>
+        <button v-if="requested" class="chat-return" :disabled="!reply" @click="emit('chat')">집계 결과와 함께 채팅으로</button>
         <details v-if="box.length===4" class="extent"><summary>화면 이동 시 다시 집계 · BBOX</summary>
           서 {{box[0].toFixed(5)}} · 남 {{box[1].toFixed(5)}}<br>동 {{box[2].toFixed(5)}} · 북 {{box[3].toFixed(5)}}<br>경위도 기준 · EPSG:4326
         </details>

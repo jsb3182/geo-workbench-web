@@ -1,3 +1,5 @@
+import type {GroundMode} from '../terrain/terrain'
+
 // 위치와 통계 질의의 끝 부호만 정리한다. 가운데의 소수점·부정어·복합 조건은 보존한다.
 export function compactQuestion(query:string){
   return query.replace(/\s/g,'').replace(/[?？!！。.…~]+$/,'')
@@ -16,7 +18,7 @@ export function screenSubject(input:string){
   return compactQuestion(spokenRequest(input)).replace(/^(?:혹시)?(?:지금|현재)?(?:(?:내가)?(?:보고있는|보이는|보는)?(?:이|현재|현)?(?:지도(?!중심)|화면)(?:안|위)?(?:에서|의|에|으로)?(?:있는|보이는|나오는|표시된)?|여기서?)?/,'')
 }
 
-export function terrainQuestion(input:string){
+export function terrainQuestion(input:string):GroundMode|undefined{
   if(input.length>160||/[\x00-\x1f<>@;]/.test(input))return
   const q=screenSubject(input).replace(/(?:좀)?(?:알려줘|보여줘|그려줘|열어줘|봐줘)$/,'')
   const local=q.replace(/^(?:이지점|지도중심|이지역)?(?:의)?/,'')

@@ -64,10 +64,10 @@ export function quickMap(query:string,afterStats=false):QuickMap|undefined{
     if(layer)return {stats:{kind:layer[0],label:layer[1],query}}
   }
   if(/^(?:공간)?통계(?:분석|지도)?$/.test(q))return {help:ask}
-  const target=q.match(/^(.+?)(?:이|가|은|는|의|를|을)?(?:몇(?:건|곳|개|채|동|군데)(?:이나|나)?(?:이야|이죠|있어|있나|있나요|야|인가요|인지|돼|되나|되는지)?|어디(?:에|가)?(?:몰려있어|몰려있나|밀집해있어)|얼마나있어|통계(?:지도|분석)?|(?:밀집도|분포|밀도)(?:지도|도)?|건수|개수)(?:가|는|은|를|을|야|요)?$/)
+  const target=q.match(/^(.+?)(?:이|가|은|는|의|를|을)?(?:몇(?:건|곳|개|채|동|군데|대)(?:이나|나)?(?:이야|이죠|있어|있나|있나요|야|인가요|인지|돼|되나|되는지)?|어디(?:에|가)?(?:몰려있어|몰려있나|밀집해있어)|얼마나있어|통계(?:지도|분석)?|(?:밀집도|분포|밀도)(?:지도|도)?|건수|개수)(?:가|는|은|를|을|야|요)?$/)
   if(target){
     const layer=kinds.find(([, ,re])=>re.test(target[1]))
-    if(layer)return {stats:{kind:layer[0],label:layer[1],query}}
+    if(layer&&(layer[0]==='camera'||!q.includes('몇대')))return {stats:{kind:layer[0],label:layer[1],query}}
   }
   if(/^(?:땅|토지|필지)(?:은|는|의)?(?:한?필지당)?평균(?:면적|넓이)?(?:이|가)?(?:몇(?:제곱미터|㎡)|얼마)(?:야|인가요|인지|예요)?$/.test(q))
     return {metric:{scope:'screen',metric:'mean'}}

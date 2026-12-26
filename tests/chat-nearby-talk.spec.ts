@@ -208,3 +208,77 @@ test('한 곳만 요청하면 확인 후 검색한 전체 후보에서 가장 �
   await expect(last.locator('.near-place')).toContainText('가상5')
   expect(terms).toEqual(['카페'])
 })
+
+const conversational:[string,string,string,number,('route'|'line')?][]=[
+  ['서울역 근처에 커피숍이 몇 군데나 있어?','카페','서울역',500],
+  ['용산역 반경 800미터 안에 약국 몇 개야?','약국','용산역',800],
+  ['부산역에서 1km 이내에 있는 주차장 목록 좀 보여줘','주차장','부산역',1000],
+  ['근처 편의점이 총 몇 곳인지 세어줘','편의점','',500],
+  ['여기 주변에 책을 빌릴 수 있는 곳 찾아줘','도서관','',500],
+  ['이 근처에서 차를 세울 만한 데 있어?','주차장','',500],
+  ['강남역 주변에 기름 넣을 데 있나요?','주유소','강남역',500],
+  ['서울시청 주위에 커피 한 잔 할 곳 어디야?','카페','서울시청',500],
+  ['서울역 주변 카페 찾고 제일 가까운 곳까지 길찾기','카페','서울역',500,'route'],
+  ['여기 반경 1km 약국을 찾아서 가장 가까운 곳까지 직선거리도 알려줘','약국','',1000,'line'],
+  ['강남역 근처 주차장 검색한 다음 1번까지 도로 최단거리 보여줘','주차장','강남역',500,'route'],
+  ['서울역 근처에 지하철역 있나?','지하철역','서울역',500]
+]
+test('시설 일상어·건수·목록과 후속 거리의 기준점과 범위를 그대로 유지한다',()=>{
+  for(const [q,near,a,radius,nextDistance] of conversational){
+    const result=freeQuestion(q,{})
+    expect(result,q).toMatchObject({assembled:true,plan:{tool:'place',near,a,radius}})
+    if('plan' in result)expect('nextDistance' in result.plan?result.plan.nextDistance:undefined,q).toBe(nextDistance)
+  }
+})
+test('영업·기간·교통수단·두 종류·개인정보·부정이 섞이면 순차 분석으로 진행하지 않는다',()=>{
+  for(const q of ['서울역 주변 영업 중인 약국 찾고 1번까지 직선거리','어제 주변 카페 몇 곳이었어?',
+    '서울역 근처 약국 찾고 도보로 가까운 곳까지 길찾기','카페랑 병원 찾고 1번까지 도로거리',
+    '서울역 2 0m 안에 카페가 몇 군데야?','커피숍 찾지 말고 1번까지 길찾기',
+    '근처 카페 찾고 1번 전화번호 알려줘','서울역 주변 카페 찾고 첫 번째까지 자전거로 가는 길',
+    '집 근처 약국 말고 카페 몇 곳이야?','내 위치 주변의 약국 찾고 주소를 전송해줘']){
+    let result
+    try{result=freeQuestion(q,{})}catch{continue}
+    expect(result,q).not.toHaveProperty('plan')
+  }
+})
+const chain='서울역 근처 약국을 찾고 가장 가까운 곳까지 직선거리 알려줘'
+test('한 문장의 두 분석은 각각 확인하고, 두 번째는 새 조회 없이 고른 결과로만 계산한다',async({page})=>{
+  const {terms,ask,last,leaks}=await fixture(page,true,()=>rows([
+    {title:'멀리약국',point:{x:126.9737,y:37.5547}},
+    {title:'가까이약국',point:{x:126.9717,y:37.5547}}
+  ]))
+  const review=page.getByRole('region',{name:'공간분석 조건 확인'})
+  await ask(chain)
+  await expect(review).toContainText('1단계')
+  await expect(review).toContainText('반경 500 m')
+  expect(terms).toEqual([])
+  await button(review,'분석 실행').click()
+  await expect(review).toContainText('2단계')
+  await expect(review).toContainText('서울역 → 가까이약국')
+  await expect(last).toContainText('검색 결과 2곳')
+  await button(review,'취소').click()
+  await expect(review).toBeHidden()
+  await expect(last).not.toContainText('서울역 → 가까이약국')
+  await ask(chain)
+  await button(review,'분석 실행').click()
+  await expect(review).toContainText('직선거리')
+  await button(review,'분석 실행').click()
+  await expect(last).toContainText('서울역 → 가까이약국')
+  await expect(last).toContainText('직선거리 약 88')
+  expect(terms).toEqual(['약국','약국'])
+  expect(leaks).toEqual([])
+})
+test('같은 거리의 후보를 한 곳으로 확정하거나 결과가 비었을 때 예전 장소를 재사용하지 않는다',async({page})=>{
+  let tie=true
+  const {ask,last}=await fixture(page,true,()=>tie?rows([
+    {title:'가약국',point:{x:126.9717,y:37.5547}},
+    {title:'나약국',point:{x:126.9697,y:37.5547}}
+  ]):{status:'NOT_FOUND'})
+  for(const text of ['후보를 직접 선택','찾을 수 없어']){
+    await ask(chain)
+    await button(page,'분석 실행').click()
+    await expect(last).toContainText(text)
+    await expect(page.getByRole('region',{name:'공간분석 조건 확인'})).toBeHidden()
+    tie=false
+  }
+})
