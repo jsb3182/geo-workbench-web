@@ -41,9 +41,6 @@ export function nearbyFollowUp(input:string,context:Context):Answer|undefined{
 
 // 두루뭉술한 질문에도 기준점을 그대로 살려 다음에 고를 수 있는 요청을 만든다.
 function nearbyHelp(input:string):Answer|undefined{
-  const q=input.replace(/\s/g,'')
-  if(/영업중|영업시간|문열었|문연곳|지금열린|24시간/.test(q))
-    return {reply:{text:'영업 여부와 영업시간은 제공되지 않습니다. 업소에 직접 확인하세요. 위치는 “근처 약국”처럼 검색할 수 있어요.'}}
   const m=input.match(/^(.*?)(?:근처|주변|인근)\s*에?\s*(뭐|무엇|어떤\s*곳|맛집)(?:가|이|을)?\s*(?:있어|있나요|있지|추천해\s*줘|알려줘)?요?$/)
   if(!m)return
   const a=m[1].trim()?endpointName(m[1]):'여기'

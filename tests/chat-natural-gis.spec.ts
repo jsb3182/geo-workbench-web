@@ -1,4 +1,5 @@
 import {expect,test} from '@playwright/test'
+import {deviceAnswer} from '../src/features/chat/deviceDialogue'
 import {freeQuestion} from '../src/features/chat/freeQuestion'
 import {quickMap} from '../src/features/chat/quickMap'
 import {roadQuestion} from '../src/features/chat/facilityRoads'
@@ -122,4 +123,19 @@ test('새 표현을 화면·거리·이동 수단으로 구분하고 범위 밖 
   const fresh=freeQuestion('그럼 수원역 근처에서 카페 찾아 줘',ctx)
   expect(fresh).toMatchObject({assembled:true,plan:{a:'수원역',near:'카페'}})
   expect(fresh).not.toHaveProperty('plan.selected')
+})
+
+test('개방·영업 조건은 위치 조회나 기기 모델 제안으로 바뀌지 않는다',async()=>{
+  let calls=0
+  const model=async()=>{calls++;return '약국'}
+  for(const [q,notice] of [
+    ['이 근처에서 문 연 약국 있어?', '영업'],['주변에 지금 여는 카페는?', '영업'],
+    ['현재 문을 연 병원 찾아 줘', '진료'],['열려 있는 대피소 어디야?', '개방'],
+    ['가까운 약국 중 24시간 운영하는 데 있나요?', '영업']
+  ]){
+    expect(roadQuestion(q)).toBeUndefined()
+    expect(freeQuestion(q,ctx)).toMatchObject({reply:{text:expect.stringContaining(notice)}})
+    expect(await deviceAnswer(q,ctx,[],new AbortController().signal,model)).toMatchObject({reply:{text:expect.stringContaining(notice)}})
+  }
+  expect(calls).toBe(0)
 })
