@@ -6,6 +6,7 @@ import {addressLookup,placePage,type PlaceResult} from '../../api/vworld'
 import {nearestZone,traffic,zones,type Zone,type Speeds} from '../../api/traffic'
 import {circle,straight,surface} from './spatial'
 import {findNearby,scanNearby,type Facility} from './nearby'
+import {compareRoads,type RoadComparison} from './facilityRoads'
 import {compareCafeSites,type CafeStat} from './cafeSiting'
 import {sensitive,type Action,type Context,type Place,type Pair} from './chatPlan'
 
@@ -19,6 +20,7 @@ type Environment={
   focus?:XY,features:Feature[],context:Context,progress:(s:string)=>void
 }
 export type Result={
+  roadComparison?:RoadComparison
   stats?:CafeStat[],source?:Facility,suggestions?:string[]
   text:string,rows?:Feature[],context:Context,route?:boolean,zone?:Zone,speeds?:Speeds,retry?:boolean
 }
@@ -114,6 +116,16 @@ export async function analyze(env:Environment,plan:Action,signal:AbortSignal,che
   if(plan.near&&plan.radius){
     if(!env.token)throw Error('주변 장소를 찾으려면 브이월드 지도를 연결해 주세요.')
     const center=plan.selected??await findPlace(env,plan.a,signal,'주변 검색 기준점')
+    if(plan.roadOrder){
+      const last=env.context.nearby
+      const search=plan.roadOrder==='previous'?last?.roadSearch:await scanNearby(env.token,plan.near,center,plan.radius,signal)
+      if(!search||search.center!==center||plan.roadOrder==='previous'&&(last?.radius!==plan.radius||last.term!==plan.near))
+        throw Error('검색 조건이 달라졌습니다. 주변 장소를 다시 찾아 주세요.')
+      const result=await compareRoads(search,env.roads,signal,env.progress)
+      const label=center.title+' 반경 '+distance(plan.radius)+' · '+plan.near+' '+search.found.length+'곳 · 경로 '+result.routes.length+'곳'
+      return {context:{previous:center.point},source:plan.near,roadComparison:result,route:!!result.routes.length,
+        text:label+'\n'+result.summary}
+    }
     if(plan.siting){
       if(plan.near!=='카페')throw Error('입지 비교는 카페만 지원합니다.')
       const other=plan.b?await findPlace(env,plan.b,signal,'두 번째 입지 후보'):undefined

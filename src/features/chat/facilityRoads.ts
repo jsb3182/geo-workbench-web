@@ -1,11 +1,12 @@
 import {feature,type XY} from '../../core/geo'
 import type {RoadOutcome,RoadPath} from '../roads/publicGraph'
-import type {LocalSearch} from './nearby'
+import type {createRoadClient} from '../roads/roadClient'
+import type {Facility,LocalSearch} from './nearby'
 import {facilityLimit} from './facilityIntent'
 import {compactQuestion,spokenRequest} from './questionText'
 import {sensitive} from './chatPlan'
 
-export type RoadQuestion={query:string,term:'병원'|'대피소',radius:number}
+export type RoadQuestion={query:string,term:Facility,radius:number}
 export type FacilityRoute={title:string,detail?:string,straight:number,path:RoadPath}
 export type RoadComparison={summary:string,routes:FacilityRoute[],unresolved:{title:string,reason:string}[]}
 
@@ -63,6 +64,25 @@ export async function rankFacilities(found:Candidates,partial:boolean,paths:Sear
   const offset=routes[0]?.path
   const note=offset?.alternateStart?'\n가장 가까운 노드의 연결이 제한되어 '+offset.startGap+' m 떨어진 도로에서 모두 출발합니다. 그곳까지 이동 가능한지 확인하세요.':''
   return {summary:summary+note,unresolved,routes}
+}
+
+// 같은 출발 노드를 모든 묶음에 고정한다. 기기 위치와 지정 장소에서 같은 비교 규칙을 사용한다.
+export function compareRoads(search:LocalSearch,roads:ReturnType<typeof createRoadClient>,signal:AbortSignal,message:(s:string)=>void){
+  const {found,partial,center}=search
+  let n=0
+  return rankFacilities(found,partial,targets=>{
+    n+=targets.length
+    message('자동차 도로 최단거리 계산 중 · '+n+' / '+found.length+'곳')
+    return roads.paths(center.point,targets,signal,message,true)
+  },signal)
+}
+
+// 이미 계산한 목록의 경로만 전환한다. 새 목적지나 다른 출발지가 섞이면 재사용하지 않는다.
+export function roadChoice(input:string){
+  if(/\d\s+\d/.test(input))return
+  const q=compactQuestion(spokenRequest(input))
+  const match=q.match(/^(?:그럼|이번엔)?(?:(\d{1,2})번(?:째)?|(첫|두|세|네|다섯)번째)(?:의)?(?:도로)?경로(?:를|로|도)?(?:지도에)?(?:바꿔줘|보여줘|표시해줘|볼래|봐줘)?$/)
+  if(match)return match[1]?Number(match[1]):['첫','두','세','네','다섯'].indexOf(match[2])+1
 }
 
 // 지도에는 도로망의 연결점만 그린다. 기기의 원본 좌표나 미연결 구간을 경로에 덧붙이지 않는다.

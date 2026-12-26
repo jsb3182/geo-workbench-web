@@ -3,7 +3,7 @@ import {nextTick,onBeforeUnmount,onMounted,ref,shallowRef} from 'vue'
 import type {XY} from '../../core/geo'
 import type {createRoadClient} from '../roads/roadClient'
 import {scanNearby} from './nearby'
-import {rankFacilities,type RoadComparison,type RoadQuestion} from './facilityRoads'
+import {compareRoads,type RoadComparison,type RoadQuestion} from './facilityRoads'
 
 const props=defineProps<{question:RoadQuestion,token:string,roads:ReturnType<typeof createRoadClient>}>()
 const emit=defineEmits<{cancel:[edit?:boolean],done:[result:RoadComparison,radius:number,accuracy:number]}>()
@@ -67,14 +67,8 @@ async function calculate(){
   progress.value='검색 범위 안의 시설을 확인하고 있습니다.'
   const message=(text:string)=>{if(!signal.aborted)progress.value=text}
   try{
-    const {found,partial}=await scanNearby(props.token,props.question.term,{title:'내 위치',point:start.point},radius.value,signal,true)
-    signal.throwIfAborted()
-    let n=0
-    const result=await rankFacilities(found,partial,targets=>{
-      n+=targets.length
-      message('자동차 도로 최단거리 계산 중 · '+n+' / '+found.length+'곳')
-      return props.roads.paths(start.point,targets,signal,message,true)
-    },signal)
+    const search=await scanNearby(props.token,props.question.term,{title:'내 위치',point:start.point},radius.value,signal,true)
+    const result=await compareRoads(search,props.roads,signal,message)
     signal.throwIfAborted()
     emit('done',result,radius.value,start.accuracy)
   }catch(e){
@@ -98,7 +92,7 @@ async function calculate(){
       <p v-else>위치 확인 완료 · 예상 오차 반경 {{fix.accuracy}} m</p>
       <small>시설 조회 시 0.01도 단위로 넓힌 검색 영역과 시설 종류를 브이월드로 보냅니다. 대략적인 위치를 알 수 있습니다. 원본 좌표는 서버로 보내지 않고 도로망 계산은 이 기기에서 합니다.</small>
       <small>첫 비교 때 전국 도로망을 받습니다. 같은 출발 도로에서 반경 안의 명칭 검색 후보를 최대 90곳까지 비교합니다.</small>
-      <small>{{question.term==='병원'?'진료 가능 여부는 별도로 확인하세요. 긴급 상황은 119입니다.':'재난별 적합성과 개방 여부는 확인할 수 없습니다. 현장 안내를 따르세요.'}}</small>
+      <small v-if="question.term==='병원'||question.term==='대피소'">{{question.term==='병원'?'진료 가능 여부는 별도로 확인하세요. 긴급 상황은 119입니다.':'재난별 적합성과 개방 여부는 확인할 수 없습니다. 현장 안내를 따르세요.'}}</small>
     </template>
     <p v-if="warning" role="alert">{{warning}}</p>
     <p v-if="progress" role="status">{{progress}}</p>
